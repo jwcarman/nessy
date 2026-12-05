@@ -1,11 +1,6 @@
 name: CI with Maven
 
 on:
-  # Keeps the SonarCloud token alive. A token is "never expires, if used", so a project that goes
-  # quiet for a month loses it and every build after that fails on a credential nobody revoked.
-  # Twice a month leaves plenty of margin against that.
-  schedule:
-    - cron: '0 9 1,15 * *'
   push:
     branches: [ "main" ]
   pull_request:
@@ -42,6 +37,10 @@ jobs:
   build:
     needs: check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # lets the job request a GitHub OIDC token for secretless SonarQube Cloud analysis
+      id-token: write
     steps:
     - name: Checkout Code
       uses: actions/checkout@v7
@@ -55,18 +54,25 @@ jobs:
         distribution: 'liberica'
         cache: maven
 
+    # Secretless: GitHub's OIDC token is exchanged for a short-lived token scoped to this project,
+    # so there is no SONAR_TOKEN to expire. Fork and Dependabot PRs get no id-token, so they skip
+    # this step and build without the analysis instead of failing.
+    - name: Authenticate to SonarQube Cloud
+      id: auth
+      if: >-
+        github.actor != 'dependabot[bot]' &&
+        (github.event_name != 'pull_request' ||
+         github.event.pull_request.head.repo.full_name == github.repository)
+      uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
+
     - name: Build with Maven
-      env:
-        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      # One build, analysed in place — the same job shape substrate, codec, odyssey,
-      # continuum and accent use. Dependabot-triggered workflows cannot see repository
-      # secrets, so the SonarCloud goal only runs when a token is present.
+      # One build, analysed in place.
       #
       # And the build WAITS on the gate. Without that, this job goes green while the gate goes
       # red and the only way to find out is to visit the website -- which is how this project
       # sat at reliability D on an assertion that could never fail, uploaded and read by nobody.
       run: |
-        if [ -n "$SONAR_TOKEN" ]; then
+        if [ "${{ steps.auth.outcome }}" = "success" ]; then
           # The sonar: prefix resolves against the reactor root, which declares the plugin,
           # so every module inheriting from it (nessy-bom included) reaches the goal too.
           ./mvnw -Pci -B verify \
