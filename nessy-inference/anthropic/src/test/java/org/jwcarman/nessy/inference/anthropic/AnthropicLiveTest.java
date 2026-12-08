@@ -233,8 +233,12 @@ class AnthropicLiveTest {
   @Test
   void reasoning_is_replayed_intact_on_the_next_turn() {
     try (AnthropicInferenceProvider provider =
+        // At the highest effort, because adaptive thinking may answer an easy question without
+        // thinking, and then there is nothing to replay.
         provider(config ->
-            config.property(AnthropicProperties.THINKING_TYPE, AnthropicThinkingType.ADAPTIVE))) {
+            config
+                .property(AnthropicProperties.THINKING_TYPE, AnthropicThinkingType.ADAPTIVE)
+                .property(AnthropicProperties.EFFORT, AnthropicEffort.MAX))) {
       InferenceResult first =
           provider.infer(
               asking(
@@ -288,7 +292,8 @@ class AnthropicLiveTest {
     String question =
         "Privately work out 17 x 23 + 41 x 19 and check it twice. Reply with the number only.";
     InferenceOptions thinking =
-        new InferenceOptions(MODEL, 4096, Map.of("anthropic.thinking.type", "adaptive"));
+        new InferenceOptions(
+            MODEL, 4096, Map.of("anthropic.thinking.type", "adaptive", "anthropic.effort", "max"));
     try (AnthropicInferenceProvider provider = provider()) {
       InferenceResult first =
           provider.infer(
@@ -832,7 +837,12 @@ class AnthropicLiveTest {
    */
   @Test
   void an_answer_cut_off_at_the_output_limit_is_truncated_and_keeps_what_was_written() {
-    try (AnthropicInferenceProvider provider = provider()) {
+    // Thinking off, as this model spells it: adaptive thinking can spend the whole limit before a
+    // word of the listing is written, and that is the empty answer, not a truncated one.
+    try (AnthropicInferenceProvider provider =
+        provider(config ->
+            config.property(
+                AnthropicProperties.THINKING_TYPE, AnthropicThinkingType.BETWEEN_TOOLS))) {
       InferenceResult result = provider.infer(limited(LISTING, Toolset.none()));
 
       assertThat(result)
