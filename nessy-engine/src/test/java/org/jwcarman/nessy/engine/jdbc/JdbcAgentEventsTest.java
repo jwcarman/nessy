@@ -27,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.PayloadRef;
@@ -37,11 +38,9 @@ import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.backend.event.AgentEventConflict;
 import org.jwcarman.nessy.backend.event.AgentEvents;
 import org.jwcarman.nessy.backend.jdbc.JdbcAgentEvents;
-import org.jwcarman.nessy.backend.jdbc.Migrations;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Reading an agent back costs the last turn, not the whole life. */
@@ -52,18 +51,10 @@ class JdbcAgentEventsTest {
   private static final AgentType TYPE = new AgentType("chat");
   private static final Instant AT = Instant.parse("2026-01-01T00:00:00Z");
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   private static DataSource database() {
-    DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
-    return database;
+    return new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
   }
 
   private final AgentEvents events =

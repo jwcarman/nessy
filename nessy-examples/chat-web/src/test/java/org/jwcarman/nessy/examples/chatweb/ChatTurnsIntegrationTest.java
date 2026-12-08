@@ -33,6 +33,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.MimeoDatabase;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentWork;
 import org.jwcarman.nessy.inference.InferenceProvider;
@@ -42,12 +43,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = "nessy.provider=scriptedModels")
-@Import(PostgresBacked.class)
+@MimeoDatabase
 class ChatTurnsIntegrationTest {
 
   /** Opens while a test lets a held turn go. */

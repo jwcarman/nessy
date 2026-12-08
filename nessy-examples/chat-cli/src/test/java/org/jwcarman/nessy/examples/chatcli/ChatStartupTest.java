@@ -22,6 +22,7 @@ import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.MimeoDatabase;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.AskOutcome;
@@ -35,10 +36,8 @@ import org.jwcarman.nessy.inference.InferenceResult;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * The whole application, started: the starter's factory, the database the notebook and the plan
@@ -46,6 +45,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * chat.terminal=false} leaves the terminal runner out.
  */
 @Tag("container")
+@MimeoDatabase
 @SpringBootTest(
     properties = {
       "chat.terminal=false",
@@ -58,12 +58,6 @@ class ChatStartupTest {
 
   @TestConfiguration(proxyBeanMethods = false)
   static class Infrastructure {
-
-    @Bean
-    @ServiceConnection
-    PostgreSQLContainer postgres() {
-      return new PostgreSQLContainer("postgres:18-alpine");
-    }
 
     // Declared, so no preset is lit and nothing here talks to a model.
     @Bean

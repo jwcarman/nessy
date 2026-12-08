@@ -65,14 +65,6 @@
       <version>${project.version}</version>
       <scope>test</scope>
     </dependency>
-    <!-- Test only: Migrations, the fixture that creates the tables with migratory's own runner. -->
-    <dependency>
-      <groupId>org.jwcarman.nessy</groupId>
-      <artifactId>nessy-backend-jdbc</artifactId>
-      <classifier>tests</classifier>
-      <type>test-jar</type>
-      <scope>test</scope>
-    </dependency>
     <!-- Test only: a CodecFactory to hand the store, which is what an application's is built on. -->
     <dependency>
       <groupId>org.jwcarman.codec</groupId>
@@ -87,8 +79,8 @@
     <!-- Real PostgreSQL: H2 coerces a UUID into a TEXT column that PostgreSQL refuses, and hid
          exactly that bug in this store. -->
     <dependency>
-      <groupId>org.testcontainers</groupId>
-      <artifactId>testcontainers-postgresql</artifactId>
+      <groupId>org.jwcarman.mimeo</groupId>
+      <artifactId>mimeo</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

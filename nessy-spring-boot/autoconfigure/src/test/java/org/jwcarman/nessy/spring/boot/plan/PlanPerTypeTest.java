@@ -24,12 +24,12 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Ambient;
 import org.jwcarman.nessy.api.AmbientSource;
 import org.jwcarman.nessy.api.block.Block;
-import org.jwcarman.nessy.backend.jdbc.Migrations;
 import org.jwcarman.nessy.planning.Plan;
 import org.jwcarman.nessy.planning.PlanTools;
 import org.jwcarman.nessy.spring.boot.JdbcBackendAutoConfiguration;
@@ -43,7 +43,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * The feature builds one plan store per agent type: a plan written through the tool one type got is
@@ -54,22 +53,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DisplayName("The plan feature, per agent type")
 class PlanPerTypeTest {
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   @Configuration(proxyBeanMethods = false)
   static class ADatabase {
 
     @Bean
     DataSource dataSource() {
-      DataSource database =
-          new DriverManagerDataSource(
-              POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-      Migrations.run(database);
-      return database;
+      return new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
     }
 
     @Bean

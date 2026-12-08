@@ -28,6 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.MimeoDatabase;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentStatus.Activity;
 import org.jwcarman.nessy.api.AgentWork;
@@ -44,18 +45,17 @@ import org.jwcarman.nessy.inference.InferenceRequest;
 import org.jwcarman.nessy.inference.InferenceResult;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = "nessy.provider=edgeModels")
-@Import(PostgresBacked.class)
+@MimeoDatabase
 class ChatApprovalEdgesIntegrationTest {
 
   /** Asks for the email in a turn whose input says "Email"; answers everything else "Noted.". */
@@ -96,7 +96,7 @@ class ChatApprovalEdgesIntegrationTest {
   @Autowired private SendEmailTool email;
   @Autowired private QueuedHarness<String> harness;
   @Autowired private AgentWork work;
-  @Autowired private PostgreSQLContainer postgres;
+  @Autowired private DataSourceProperties database;
 
   private ChatClient.Card asked(ChatClient chat, String agentId) {
     assertThat(chat.say(agentId, "Email Jim about dinner")).isEqualTo(202);
@@ -143,9 +143,9 @@ class ChatApprovalEdgesIntegrationTest {
             .run(
                 "--spring.main.web-application-type=none",
                 "--nessy.provider=edgeModels",
-                "--spring.datasource.url=" + postgres.getJdbcUrl(),
-                "--spring.datasource.username=" + postgres.getUsername(),
-                "--spring.datasource.password=" + postgres.getPassword())) {
+                "--spring.datasource.url=" + database.getUrl(),
+                "--spring.datasource.username=" + database.getUsername(),
+                "--spring.datasource.password=" + database.getPassword())) {
       Replies replies = second.getBean(Replies.class);
 
       ReplyOutcome outcome =

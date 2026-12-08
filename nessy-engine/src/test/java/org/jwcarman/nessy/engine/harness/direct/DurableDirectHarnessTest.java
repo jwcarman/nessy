@@ -27,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.AskOutcome;
@@ -45,7 +46,6 @@ import org.jwcarman.nessy.backend.inmemory.InMemoryLocks;
 import org.jwcarman.nessy.backend.jdbc.JdbcAgentEvents;
 import org.jwcarman.nessy.backend.jdbc.JdbcDirectBackend;
 import org.jwcarman.nessy.backend.jdbc.JdbcPayloads;
-import org.jwcarman.nessy.backend.jdbc.Migrations;
 import org.jwcarman.nessy.backend.lease.Leases;
 import org.jwcarman.nessy.backend.lock.Locks;
 import org.jwcarman.nessy.backend.payload.Payloads;
@@ -59,7 +59,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -76,20 +75,12 @@ class DurableDirectHarnessTest {
   /** Stands in for a tally nobody is asserting on, and is never compared. */
   private static final TurnStats ANY_STATS = TurnStats.opened(Instant.EPOCH);
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   private static final AgentType TYPE = new AgentType("chat");
 
   private static DataSource database() {
-    DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
-    return database;
+    return new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
   }
 
   private final DataSource database = database();

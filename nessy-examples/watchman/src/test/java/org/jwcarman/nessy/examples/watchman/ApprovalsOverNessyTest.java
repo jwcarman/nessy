@@ -29,6 +29,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.MimeoDatabase;
 import org.jwcarman.nessy.api.AgentWork;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +37,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 
 @SpringBootTest(
@@ -46,7 +46,7 @@ import org.springframework.context.annotation.Primary;
       "nessy.provider=scripted",
       "watchman.approval-term=PT4S"
     })
-@Import(PostgresBacked.Connection.class)
+@MimeoDatabase
 @DisplayName("Review: the page over the real Nessy")
 class ApprovalsOverNessyTest {
 

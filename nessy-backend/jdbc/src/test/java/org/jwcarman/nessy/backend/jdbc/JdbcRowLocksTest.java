@@ -30,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.backend.lock.LockKind;
@@ -37,27 +38,20 @@ import org.jwcarman.nessy.backend.lock.Locks;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Exclusion that is exact: a caller waits for it, and never guesses whether it was granted. */
 @Tag("container")
 @DisplayName("A row lock in a database")
 class JdbcRowLocksTest {
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   private static final AgentType TYPE = new AgentType("chat");
   private static final LockKind KIND = new LockKind("turn");
 
   private static DataSource database() {
     DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
+        new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
     return database;
   }
 

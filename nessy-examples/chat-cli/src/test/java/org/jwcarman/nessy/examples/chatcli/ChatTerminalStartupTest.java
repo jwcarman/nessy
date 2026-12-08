@@ -21,6 +21,7 @@ import java.io.ByteArrayInputStream;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.MimeoDatabase;
 import org.jwcarman.nessy.api.block.Block;
 import org.jwcarman.nessy.inference.InferenceNarrator;
 import org.jwcarman.nessy.inference.InferenceProvider;
@@ -30,10 +31,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * The terminal itself, started: its runner builds the chat harness from the starter's factory and
@@ -41,6 +40,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * whole assertion -- a harness that refuses to build fails the context.
  */
 @Tag("container")
+@MimeoDatabase
 @SpringBootTest(
     properties = {
       "chat.terminal=true",
@@ -58,12 +58,6 @@ class ChatTerminalStartupTest {
 
   @TestConfiguration(proxyBeanMethods = false)
   static class Infrastructure {
-
-    @Bean
-    @ServiceConnection
-    PostgreSQLContainer postgres() {
-      return new PostgreSQLContainer("postgres:18-alpine");
-    }
 
     @Bean
     InferenceProvider scriptedModel() {

@@ -92,8 +92,8 @@
          PostgreSQL's own: FOR UPDATE SKIP LOCKED, LEAST, and parameters H2 accepts that
          PostgreSQL refuses. A test on H2 would pass against exactly the bugs that matter. -->
     <dependency>
-      <groupId>org.testcontainers</groupId>
-      <artifactId>testcontainers-postgresql</artifactId>
+      <groupId>org.jwcarman.mimeo</groupId>
+      <artifactId>mimeo</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -115,16 +115,6 @@
             </manifestEntries>
           </archive>
         </configuration>
-        <!-- The test-jar carries Migrations, the fixture every module's container tests create
-             their tables with: migratory's own runner, over whatever migrations are on the test
-             class path. -->
-        <executions>
-          <execution>
-            <goals>
-              <goal>test-jar</goal>
-            </goals>
-          </execution>
-        </executions>
       </plugin>
     </plugins>
   </build>

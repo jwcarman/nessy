@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.ModelUsage;
@@ -37,10 +38,8 @@ import org.jwcarman.nessy.api.UsageReport;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.backend.event.AgentEvents;
 import org.jwcarman.nessy.backend.jdbc.JdbcAgentEvents;
-import org.jwcarman.nessy.backend.jdbc.Migrations;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /** On PostgreSQL the two doors' stores are views of the same tables: an agent counts once. */
@@ -49,18 +48,10 @@ import tools.jackson.databind.json.JsonMapper;
 class EventUsageReportsJdbcTest {
 
   private static final AgentType TYPE = new AgentType("desk");
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   private static DataSource database() {
-    DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
-    return database;
+    return new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
   }
 
   private static AgentEvents store(DataSource database) {

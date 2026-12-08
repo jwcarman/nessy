@@ -24,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.codec.CodecFactory;
+import org.jwcarman.mimeo.MimeoDatabase;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.StorageCodecConfigurer;
 import org.jwcarman.nessy.inference.InferenceProvider;
@@ -36,7 +37,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -45,7 +45,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * what they store is not readable without it.
  */
 @SpringBootTest(properties = "nessy.provider=scriptedModels")
-@Import(PostgresBacked.class)
+@MimeoDatabase
 @DisplayName("The application's storage codec")
 class StorageCodecWiringTest {
 

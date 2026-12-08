@@ -27,17 +27,16 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Narrated;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.backend.jdbc.JdbcAgentEvents;
 import org.jwcarman.nessy.backend.jdbc.JdbcDirectBackend;
-import org.jwcarman.nessy.backend.jdbc.Migrations;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /** A clock can say nanoseconds and PostgreSQL keeps microseconds; the story must not notice. */
@@ -46,18 +45,12 @@ import tools.jackson.databind.json.JsonMapper;
 class EventAgentStoriesJdbcTest {
 
   private static final AgentType TYPE = new AgentType("desk");
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   @Test
   void a_clock_finer_than_the_database_keeps_still_hears_what_the_replay_reads() {
     DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
+        new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
     JacksonCodecFactory codecs = new JacksonCodecFactory(JsonMapper.builder().build());
     Instant nanos = Instant.parse("2026-01-01T00:00:00.123456789Z");
     AgentId agent = AgentId.random();
