@@ -289,6 +289,7 @@ class AnthropicInferenceProviderTest {
                 .outputTokensDetails(Optional.empty())
                 .serverToolUse(Optional.empty())
                 .serviceTier(Optional.empty())
+                .speed(Optional.empty())
                 .build());
   }
 
@@ -798,16 +799,50 @@ class AnthropicInferenceProviderTest {
       // SDK's own environment table (API key, auth token, base URL, profiles, ...) is honored in
       // full at build() time. The failure this test cares about — nothing at all is configured —
       // moves to build() accordingly.
-      assumeTrue(
-          System.getenv("ANTHROPIC_API_KEY") == null
-              && System.getenv("ANTHROPIC_AUTH_TOKEN") == null,
-          "ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set in this shell");
-
-      var config = new AnthropicProviderConfig().fromEnv();
+      var config =
+          new AnthropicProviderConfig().environment(Map.<String, String>of()::get).fromEnv();
 
       assertThatThrownBy(config::build)
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("ANTHROPIC_API_KEY");
+    }
+
+    @Test
+    void from_env_counts_a_blank_key_and_token_as_unset() {
+      var config =
+          new AnthropicProviderConfig()
+              .environment(Map.of("ANTHROPIC_API_KEY", "", "ANTHROPIC_AUTH_TOKEN", "  ")::get)
+              .fromEnv();
+
+      assertThatThrownBy(config::build)
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("ANTHROPIC_API_KEY");
+    }
+
+    @Test
+    void from_env_builds_when_the_api_key_variable_is_set() {
+      var config =
+          new AnthropicProviderConfig()
+              .environment(Map.of("ANTHROPIC_API_KEY", "sk-from-env")::get)
+              .fromEnv();
+
+      AnthropicInferenceProvider provider = config.build();
+
+      assertThat(provider.name()).isEqualTo("Anthropic");
+      provider.close();
+    }
+
+    @Test
+    void from_env_builds_when_only_the_auth_token_variable_is_set() {
+      var config =
+          new AnthropicProviderConfig()
+              .environment(Map.of("ANTHROPIC_AUTH_TOKEN", "token-from-env")::get)
+              .fromEnv();
+
+      AnthropicInferenceProvider provider = config.build();
+
+      assertThat(provider.name()).isEqualTo("Anthropic");
+      provider.close();
     }
 
     @Test

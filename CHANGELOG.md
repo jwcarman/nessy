@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used to take separately (agent type and id, effect, timeout, undispatchable outcome, deadline,
   trace context, time) and checks them for null. A custom `Effects` implementation changes its
   signature; a caller wraps its arguments in `new PendingEffect(...)`.
+- **The Anthropic adapter sends its API key as `Authorization: Bearer`**, not `X-Api-Key`: anthropic-java
+  3.x does, like every Anthropic SDK now. Anthropic's API accepts either. A custom `baseUrl` whose
+  gateway or proxy reads only `X-Api-Key` must change to read `Authorization`, or the application
+  hands the adapter its own client, built with `putHeader("X-Api-Key", key)`, through `client(...)`.
 
 ### Added
 
@@ -23,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **anthropic-java 3.18.0** (from 2.68.0), which speaks API version `2026-10-21`. Nessy sent none
+  of what that version refuses (`temperature`, `top_p`, `top_k`, a document in an assistant message,
+  citations in a user message). An empty `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` now counts as
+  unset. The SDK is licensed under Apache 2.0 from 3.0.0, where it was MIT.
 - **migratory 0.2.0**, which declares itself to [mimeo](https://github.com/jwcarman/mimeo) so a
   test template holds Nessy's tables.
 - **`JdbcBackendAutoConfiguration.NessySchema` carries its `DataSource`**, the database whose
