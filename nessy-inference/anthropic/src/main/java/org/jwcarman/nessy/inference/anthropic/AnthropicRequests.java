@@ -321,15 +321,11 @@ public final class AnthropicRequests {
     }
   }
 
-  /** A message for the role a draft was written for: only users and the assistant draft one. */
+  /** A message for the role a draft was written for: the assistant's, or else the user's. */
   private static MessageParam message(MessageParam.Role role, List<ContentBlockParam> blocks) {
-    if (MessageParam.Role.ASSISTANT.equals(role)) {
-      return MessageParam.ofAssistantOfContentBlockParams(blocks);
-    }
-    if (MessageParam.Role.USER.equals(role)) {
-      return MessageParam.ofUserOfContentBlockParams(blocks);
-    }
-    throw new IllegalStateException("no draft is written for the role " + role);
+    return MessageParam.Role.ASSISTANT.equals(role)
+        ? MessageParam.ofAssistantOfContentBlockParams(blocks)
+        : MessageParam.ofUserOfContentBlockParams(blocks);
   }
 
   /**

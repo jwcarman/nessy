@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.VendorProperties;
 import org.jwcarman.nessy.api.VendorProperty;
@@ -44,6 +45,9 @@ public final class AnthropicProviderConfig {
   private boolean useEnv;
   private Duration timeout;
 
+  /** Where variables are read from: the process environment, unless a test supplies its own. */
+  private UnaryOperator<String> environment = System::getenv;
+
   /**
    * Reads the JSON text that schemas, arguments and provider payloads travel as.
    *
@@ -54,6 +58,12 @@ public final class AnthropicProviderConfig {
   private JsonMapper mapper = JsonMapper.builder().build();
 
   AnthropicProviderConfig() {}
+
+  /** Test seam: reads variables from {@code environment} instead of the process environment. */
+  AnthropicProviderConfig environment(UnaryOperator<String> environment) {
+    this.environment = Objects.requireNonNull(environment, "environment");
+    return this;
+  }
 
   public AnthropicProviderConfig apiKey(String apiKey) {
     this.apiKey = apiKey;
@@ -236,8 +246,8 @@ public final class AnthropicProviderConfig {
   }
 
   /** Absent or blank: the SDK treats an empty key or token as no credential at all. */
-  private static boolean unset(String variable) {
-    String value = System.getenv(variable);
+  private boolean unset(String variable) {
+    String value = environment.apply(variable);
     return value == null || value.isBlank();
   }
 
