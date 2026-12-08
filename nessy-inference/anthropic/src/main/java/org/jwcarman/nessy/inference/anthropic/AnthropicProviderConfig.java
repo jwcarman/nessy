@@ -215,9 +215,7 @@ public final class AnthropicProviderConfig {
    * shape.
    */
   private AnthropicClient buildFromEnv() {
-    if (apiKey == null
-        && System.getenv(API_KEY_ENV_VAR) == null
-        && System.getenv(AUTH_TOKEN_ENV_VAR) == null) {
+    if (apiKey == null && unset(API_KEY_ENV_VAR) && unset(AUTH_TOKEN_ENV_VAR)) {
       throw missingEnvCredentials();
     }
     try {
@@ -235,6 +233,12 @@ public final class AnthropicProviderConfig {
     } catch (RuntimeException e) {
       throw new IllegalStateException("could not resolve credentials from the environment", e);
     }
+  }
+
+  /** Absent or blank: the SDK treats an empty key or token as no credential at all. */
+  private static boolean unset(String variable) {
+    String value = System.getenv(variable);
+    return value == null || value.isBlank();
   }
 
   private static IllegalStateException missingEnvCredentials() {

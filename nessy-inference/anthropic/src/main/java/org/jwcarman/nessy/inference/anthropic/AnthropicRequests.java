@@ -237,7 +237,7 @@ public final class AnthropicRequests {
           marked.contains(i)
               ? endingOnMarker(draft.blocks(), marker.orElseThrow())
               : draft.blocks();
-      params.add(MessageParam.builder().role(draft.role()).contentOfBlockParams(blocks).build());
+      params.add(message(draft.role(), blocks));
     }
     List<ContentBlockParam> background = background(context.ambient());
     if (!background.isEmpty()) {
@@ -312,18 +312,24 @@ public final class AnthropicRequests {
       List<MessageParam> params, List<ContentBlockParam> background) {
     int last = params.size() - 1;
     if (last >= 0 && MessageParam.Role.USER.equals(params.get(last).role())) {
-      List<ContentBlockParam> blocks = new ArrayList<>(params.get(last).content().asBlockParams());
+      List<ContentBlockParam> blocks =
+          new ArrayList<>(params.get(last).content().asContentBlockParams());
       blocks.addAll(background);
-      params.set(
-          last,
-          MessageParam.builder().role(MessageParam.Role.USER).contentOfBlockParams(blocks).build());
+      params.set(last, MessageParam.ofUserOfContentBlockParams(blocks));
     } else {
-      params.add(
-          MessageParam.builder()
-              .role(MessageParam.Role.USER)
-              .contentOfBlockParams(background)
-              .build());
+      params.add(MessageParam.ofUserOfContentBlockParams(background));
     }
+  }
+
+  /** A message for the role a draft was written for: only users and the assistant draft one. */
+  private static MessageParam message(MessageParam.Role role, List<ContentBlockParam> blocks) {
+    if (MessageParam.Role.ASSISTANT.equals(role)) {
+      return MessageParam.ofAssistantOfContentBlockParams(blocks);
+    }
+    if (MessageParam.Role.USER.equals(role)) {
+      return MessageParam.ofUserOfContentBlockParams(blocks);
+    }
+    throw new IllegalStateException("no draft is written for the role " + role);
   }
 
   /**
