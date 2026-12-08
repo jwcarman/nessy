@@ -20,14 +20,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Set;
 import java.util.TreeSet;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.nessy.backend.jdbc.Migrations;
+import org.jwcarman.mimeo.Mimeo;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Every table Nessy creates, as this application sees them: the backend's, the notebook's and the
@@ -80,23 +78,13 @@ class ContentColumnsTest {
           // Observability plumbing: a W3C trace parent, never what anybody said.
           "nessy_agent_effect.trace_context");
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
   private static JdbcClient jdbc;
 
   @BeforeAll
   static void startDatabase() {
-    POSTGRES.start();
-    DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
+    Mimeo.Database copy = Mimeo.newDatabase();
+    DataSource database = new DriverManagerDataSource(copy.url(), copy.username(), copy.password());
     jdbc = JdbcClient.create(database);
-  }
-
-  @AfterAll
-  static void stopDatabase() {
-    POSTGRES.stop();
   }
 
   private static Set<String> columnsOfType(String condition) {

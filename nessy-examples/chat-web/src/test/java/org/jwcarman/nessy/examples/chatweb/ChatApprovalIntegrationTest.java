@@ -22,21 +22,21 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.MimeoDatabase;
 import org.jwcarman.nessy.inference.InferenceProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = "nessy.provider=scriptedModels")
-@Import(PostgresBacked.class)
+@MimeoDatabase
 class ChatApprovalIntegrationTest {
 
   @TestConfiguration(proxyBeanMethods = false)
@@ -55,7 +55,7 @@ class ChatApprovalIntegrationTest {
 
   @LocalServerPort private int port;
   @Autowired private SendEmailTool email;
-  @Autowired private PostgreSQLContainer postgres;
+  @Autowired private DataSourceProperties database;
 
   private ChatClient chat() {
     return new ChatClient(port);
@@ -107,9 +107,9 @@ class ChatApprovalIntegrationTest {
             .run(
                 "--spring.main.web-application-type=none",
                 "--nessy.provider=scriptedModels",
-                "--spring.datasource.url=" + postgres.getJdbcUrl(),
-                "--spring.datasource.username=" + postgres.getUsername(),
-                "--spring.datasource.password=" + postgres.getPassword())) {
+                "--spring.datasource.url=" + database.getUrl(),
+                "--spring.datasource.username=" + database.getUsername(),
+                "--spring.datasource.password=" + database.getPassword())) {
       ChatController controller = second.getBean(ChatController.class);
 
       var state = controller.state(agentId);

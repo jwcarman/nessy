@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.migratory.autoconfigure.MigratoryAutoConfiguration;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.StorageCodecConfigurer;
@@ -44,7 +45,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * The JDBC backends the starter builds, over a real database, given a storage transform that never
@@ -55,11 +55,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DisplayName("The storage transform in the JDBC backends")
 class JdbcStorageTransformWiringTest {
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   private static final List<Block> BLOCKS = List.of(new Block.Text("say it again"));
 
@@ -78,8 +74,7 @@ class JdbcStorageTransformWiringTest {
 
     @Bean
     DataSource dataSource() {
-      return new DriverManagerDataSource(
-          POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+      return new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
     }
 
     /** A counter byte, from 1 to 100, in front: never the same bytes twice, never a brace. */

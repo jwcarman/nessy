@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.migratory.autoconfigure.MigratoryAutoConfiguration;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentStatus.Activity;
 import org.jwcarman.nessy.api.AgentType;
@@ -54,7 +55,6 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Review proofs for the starter's agent work. */
@@ -62,11 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
 @DisplayName("Review proofs: the starter's agent work")
 class AgentWorkOverBackendsTest {
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   record Query(String q) {}
 
@@ -90,8 +86,7 @@ class AgentWorkOverBackendsTest {
 
     @Bean
     DataSource dataSource() {
-      return new DriverManagerDataSource(
-          POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+      return new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
     }
   }
 

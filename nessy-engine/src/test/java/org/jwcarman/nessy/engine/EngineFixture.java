@@ -29,6 +29,7 @@ import org.jwcarman.codec.Codec;
 import org.jwcarman.codec.CodecFactory;
 import org.jwcarman.codec.TypeRef;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.AgentWork;
@@ -49,7 +50,6 @@ import org.jwcarman.nessy.backend.event.AgentEvents;
 import org.jwcarman.nessy.backend.jdbc.JdbcAgentEvents;
 import org.jwcarman.nessy.backend.jdbc.JdbcPayloads;
 import org.jwcarman.nessy.backend.jdbc.JdbcQueuedBackend;
-import org.jwcarman.nessy.backend.jdbc.Migrations;
 import org.jwcarman.nessy.backend.payload.Payloads;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.engine.harness.queued.DefaultQueuedHarnessFactory;
@@ -63,7 +63,6 @@ import org.jwcarman.nessy.inference.InferenceOptions;
 import org.jwcarman.nessy.inference.InferenceProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.JdbcTransactionManager;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -79,16 +78,13 @@ import tools.jackson.databind.json.JsonMapper;
  * PostgreSQL refuses as a bare {@code Instant} while H2 accepts them happily. A test on H2 would
  * pass against exactly the bugs that matter.
  *
- * <p>One container for the whole class, and agents are addressed by fresh random ids, so tests do
- * not have to clean up after each other.
+ * <p>One database for every fixture in the run, copied by mimeo from a template migratory has
+ * already migrated. Agents are addressed by fresh random ids, so tests do not have to clean up
+ * after each other.
  */
 public final class EngineFixture implements AutoCloseable {
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   private final HikariDataSource dataSource;
   private final DefaultQueuedHarnessFactory harnesses;
@@ -164,14 +160,10 @@ public final class EngineFixture implements AutoCloseable {
       UnaryOperator<QueuedBackend> wrapped,
       Customizer<QueuedHarnessFactoryConfig> extra) {
     HikariConfig config = new HikariConfig();
-    config.setJdbcUrl(POSTGRES.getJdbcUrl());
-    config.setUsername(POSTGRES.getUsername());
-    config.setPassword(POSTGRES.getPassword());
+    config.setJdbcUrl(DATABASE.url());
+    config.setUsername(DATABASE.username());
+    config.setPassword(DATABASE.password());
     this.dataSource = new HikariDataSource(config);
-
-    // Opt-in, and the whole point of the convention: an application says when its schema is
-    // created rather than having a framework run a file named schema.sql behind its back.
-    Migrations.run(dataSource);
 
     // Held for assertions only. The engine builds its own from the same DataSource; these are
     // stateless readers over the same tables, and a test that reached into the engine's would be

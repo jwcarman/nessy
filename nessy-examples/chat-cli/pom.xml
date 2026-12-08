@@ -107,13 +107,8 @@
     </dependency>
     <!-- The engine's schema is PostgreSQL's, so the startup test runs against one in a container. -->
     <dependency>
-      <groupId>org.testcontainers</groupId>
-      <artifactId>testcontainers-postgresql</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-testcontainers</artifactId>
+      <groupId>org.jwcarman.mimeo</groupId>
+      <artifactId>mimeo</artifactId>
       <scope>test</scope>
     </dependency>
 

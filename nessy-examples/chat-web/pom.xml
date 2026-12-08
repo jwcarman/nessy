@@ -94,14 +94,6 @@
       <artifactId>nessy-backend-jdbc</artifactId>
       <version>${project.version}</version>
     </dependency>
-    <!-- Test only: Migrations, the fixture that creates the tables with migratory's own runner. -->
-    <dependency>
-      <groupId>org.jwcarman.nessy</groupId>
-      <artifactId>nessy-backend-jdbc</artifactId>
-      <classifier>tests</classifier>
-      <type>test-jar</type>
-      <scope>test</scope>
-    </dependency>
     <dependency>
       <groupId>org.jwcarman.nessy</groupId>
       <artifactId>nessy-inference-openai</artifactId>
@@ -206,13 +198,8 @@
     </dependency>
     <!-- The engine's schema is PostgreSQL's, so the tests run against one in a container. -->
     <dependency>
-      <groupId>org.testcontainers</groupId>
-      <artifactId>testcontainers-postgresql</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-testcontainers</artifactId>
+      <groupId>org.jwcarman.mimeo</groupId>
+      <artifactId>mimeo</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

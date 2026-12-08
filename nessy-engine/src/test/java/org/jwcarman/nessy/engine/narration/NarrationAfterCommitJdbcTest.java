@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.DirectHarness;
 import org.jwcarman.nessy.api.Narration;
@@ -41,7 +42,6 @@ import org.jwcarman.nessy.backend.event.AgentEvents;
 import org.jwcarman.nessy.backend.jdbc.JdbcAgentEvents;
 import org.jwcarman.nessy.backend.jdbc.JdbcDirectBackend;
 import org.jwcarman.nessy.backend.jdbc.JdbcQueuedBackend;
-import org.jwcarman.nessy.backend.jdbc.Migrations;
 import org.jwcarman.nessy.engine.harness.direct.DefaultDirectHarnessFactory;
 import org.jwcarman.nessy.engine.harness.queued.DefaultQueuedHarnessFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -49,7 +49,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.DefaultTransactionStatus;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -63,11 +62,7 @@ class NarrationAfterCommitJdbcTest {
   private static final Duration PATIENCE = Duration.ofSeconds(30);
   private static final Duration PATIENCE_FOR_THE_LISTENER = Duration.ofMillis(500);
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   /** A transaction manager whose next commit on one thread fails, after which it is real again. */
   private static final class FailingCommits extends JdbcTransactionManager {
@@ -122,11 +117,7 @@ class NarrationAfterCommitJdbcTest {
   private final Heard heard = new Heard();
 
   private static DataSource database() {
-    DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
-    return database;
+    return new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
   }
 
   /**
