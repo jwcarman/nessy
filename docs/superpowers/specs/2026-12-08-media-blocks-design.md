@@ -261,9 +261,11 @@ The cost, stated so it is chosen rather than discovered:
 - **Every window rebuild reads the rows back**, so a 5 MB PDF in the third turn is read and sent on
   every turn after it until a chapter summarises it away.
 - **Deduplication is per list, not per image.** The same screenshot in two inputs is two rows.
-- **Readers that want no bytes get them anyway.** `StoredContent` backs the agent story
-  (`EventAgentStories`), so a UI listing an agent's history — `chat-web`'s page — reads every
-  image and PDF in it to show a line of text.
+
+What the claim check already gives: events carry a `PayloadRef` and a short line, never the
+content, so the event, effect and backlog rows stay small however large the media. A story lists
+events without resolving payloads; `StoryContent.turn(TurnId)` resolves one turn's payloads on
+demand, and a reader asking for a turn holding an image wants the image.
 
 The alternative — hoist each media block's bytes into its own payload row and store the block with
 a reference — dedups per image and keeps event-adjacent rows small, but it gives the block two
