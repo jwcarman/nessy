@@ -88,8 +88,16 @@ class AnthropicLiveTest {
     return new Exchange(seq, request, outcomes, actions, results);
   }
 
-  /** The cheapest model that still calls tools and thinks, because this runs on somebody's bill. */
-  private static final String MODEL = "claude-sonnet-4-5";
+  /** The current Sonnet: what a deployment starting today would pick. */
+  private static final String MODEL = "claude-sonnet-5-5";
+
+  /**
+   * For the features the newest models refuse with a 400: a forced tool choice ({@code any} or a
+   * named tool) and a manual thinking budget. The adapter still sends both, so they are proven
+   * where they are still accepted. Haiku 4.5 is the cheapest active model that takes both; when it
+   * retires, so do these features on this vendor, and the tests that use it go with it.
+   */
+  private static final String LEGACY_MODEL = "claude-haiku-4-5";
 
   private static final SystemPrompt SYSTEM =
       new SystemPrompt("You are a terse assistant. Answer in one short sentence.");
@@ -118,11 +126,16 @@ class AnthropicLiveTest {
 
   private static InferenceRequest asking(
       List<Turn> turns, List<ToolOffer> tools, ToolChoice choice) {
+    return asking(MODEL, turns, tools, choice);
+  }
+
+  private static InferenceRequest asking(
+      String model, List<Turn> turns, List<ToolOffer> tools, ToolChoice choice) {
     return new InferenceRequest(
         SYSTEM,
         InferenceContext.of(turns),
         new Toolset(tools, choice),
-        new InferenceOptions(MODEL, 2048));
+        new InferenceOptions(model, 2048));
   }
 
   private static InferenceRequest askingFor(List<Turn> turns, JsonSchema shape) {
@@ -221,11 +234,14 @@ class AnthropicLiveTest {
   void reasoning_is_replayed_intact_on_the_next_turn() {
     try (AnthropicInferenceProvider provider =
         provider(config ->
-            config.property(AnthropicProperties.THINKING_TYPE, AnthropicThinkingType.ENABLED))) {
+            config.property(AnthropicProperties.THINKING_TYPE, AnthropicThinkingType.ADAPTIVE))) {
       InferenceResult first =
           provider.infer(
               asking(
-                  List.of(open(1, "Think about it, then say how many continents there are.")),
+                  List.of(
+                      open(
+                          1,
+                          "Privately work out 17 x 23 + 41 x 19 and check it twice. Reply with the number only.")),
                   List.of()));
 
       assertThat(first).isInstanceOf(InferenceResult.Answer.class);
@@ -241,12 +257,13 @@ class AnthropicLiveTest {
               new Input(
                   new Seq(1),
                   List.of(
-                      new Block.Text("Think about it, then say how many continents there are."))),
+                      new Block.Text(
+                          "Privately work out 17 x 23 + 41 x 19 and check it twice. Reply with the number only."))),
               List.of(),
               new TurnResult.Answered(answered));
 
       InferenceResult second =
-          provider.infer(asking(List.of(done, open(3, "And how many oceans?")), List.of()));
+          provider.infer(asking(List.of(done, open(3, "Now halve it.")), List.of()));
 
       assertThat(second)
           .as("a signature this code altered would come back as a 400 rather than an answer")
@@ -271,8 +288,7 @@ class AnthropicLiveTest {
     String question =
         "Privately work out 17 x 23 + 41 x 19 and check it twice. Reply with the number only.";
     InferenceOptions thinking =
-        new InferenceOptions(
-            "claude-sonnet-5-5", 4096, Map.of("anthropic.thinking.type", "adaptive"));
+        new InferenceOptions(MODEL, 4096, Map.of("anthropic.thinking.type", "adaptive"));
     try (AnthropicInferenceProvider provider = provider()) {
       InferenceResult first =
           provider.infer(
@@ -382,6 +398,7 @@ class AnthropicLiveTest {
       InferenceResult result =
           provider.infer(
               asking(
+                  LEGACY_MODEL,
                   List.of(open(1, "How deep is Loch Ness?")),
                   twoTools(),
                   new ToolChoice.Named(new ToolName("weather"))));
@@ -397,7 +414,9 @@ class AnthropicLiveTest {
   void requiring_some_tool_leaves_no_room_for_an_answer() {
     try (AnthropicInferenceProvider provider = provider()) {
       InferenceResult result =
-          provider.infer(asking(List.of(open(1, "Say hello.")), twoTools(), new ToolChoice.Any()));
+          provider.infer(
+              asking(
+                  LEGACY_MODEL, List.of(open(1, "Say hello.")), twoTools(), new ToolChoice.Any()));
 
       assertThat(result)
           .as("nothing here needs a tool, so an Answer would mean the requirement was dropped")
@@ -527,11 +546,16 @@ class AnthropicLiveTest {
 
   private static InferenceRequest carrying(
       SystemPrompt system, List<Turn> turns, Map<String, String> properties) {
+    return carrying(MODEL, system, turns, properties);
+  }
+
+  private static InferenceRequest carrying(
+      String model, SystemPrompt system, List<Turn> turns, Map<String, String> properties) {
     return new InferenceRequest(
         system,
         InferenceContext.of(turns),
         Toolset.none(),
-        new InferenceOptions(MODEL, 2048, properties));
+        new InferenceOptions(model, 2048, properties));
   }
 
   /**
@@ -544,6 +568,7 @@ class AnthropicLiveTest {
       InferenceResult result =
           provider.infer(
               carrying(
+                  LEGACY_MODEL,
                   SYSTEM,
                   List.of(open(1, "Think about it, then say how many continents there are.")),
                   Map.of("anthropic.thinking.budget_tokens", "1024")));
@@ -787,11 +812,15 @@ class AnthropicLiveTest {
               """));
 
   private static InferenceRequest limited(String question, Toolset toolset) {
+    return limited(MODEL, question, toolset);
+  }
+
+  private static InferenceRequest limited(String model, String question, Toolset toolset) {
     return new InferenceRequest(
         new SystemPrompt("You are a terse assistant."),
         InferenceContext.of(List.of(open(1, question))),
         toolset,
-        new InferenceOptions(MODEL, 1500));
+        new InferenceOptions(model, 1500));
   }
 
   /**
@@ -847,6 +876,7 @@ class AnthropicLiveTest {
       InferenceResult result =
           provider.infer(
               limited(
+                  LEGACY_MODEL,
                   NOTE_REQUEST,
                   new Toolset(
                       List.of(SAVE_NOTE), new ToolChoice.Named(new ToolName("save_note")))));
