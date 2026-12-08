@@ -50,6 +50,14 @@ public final class AnthropicProperties {
   public static final VendorProperty<AnthropicCacheTtl> CACHE_TTL =
       VendorProperty.ofEnum("anthropic.cache_control.ttl", AnthropicCacheTtl.class);
 
+  /**
+   * How much the model spends on a response: its thinking, its tool calls and its text. Absent
+   * sends nothing, which leaves the model at its own default ({@code high} on Sonnet 5.5, {@code
+   * medium} on Opus 5.5). Sent as {@code output_config.effort}.
+   */
+  public static final VendorProperty<AnthropicEffort> EFFORT =
+      VendorProperty.ofEnum("anthropic.effort", AnthropicEffort.class);
+
   /** Which capacity a request may use. */
   public static final VendorProperty<AnthropicServiceTier> SERVICE_TIER =
       VendorProperty.ofEnum("anthropic.service_tier", AnthropicServiceTier.class);

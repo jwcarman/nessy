@@ -24,10 +24,12 @@ import com.anthropic.models.messages.CacheControlEphemeral;
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
+import com.anthropic.models.messages.OutputConfig;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1465,6 +1467,46 @@ class AnthropicRequestsTest {
           .contains("auto");
     }
 
+    @Test
+    void an_effort_lands_in_the_output_config() {
+      assertThat(
+              paramsFor(Map.of("anthropic.effort", "medium"))
+                  .outputConfig()
+                  .flatMap(OutputConfig::effort))
+          .contains(OutputConfig.Effort.MEDIUM);
+    }
+
+    @Test
+    void no_effort_sends_no_output_config_and_leaves_the_model_to_its_default() {
+      assertThat(paramsFor(Map.of()).outputConfig()).isEmpty();
+    }
+
+    @Test
+    void an_effort_set_for_the_provider_reaches_every_request() {
+      assertThat(
+              paramsFor(Map.of("anthropic.effort", "xhigh"), Map.of())
+                  .outputConfig()
+                  .flatMap(OutputConfig::effort))
+          .contains(OutputConfig.Effort.XHIGH);
+    }
+
+    @Test
+    void an_effort_beside_an_answer_shape_keeps_both() {
+      InferenceRequest request =
+          new InferenceRequest(
+              SYSTEM,
+              InferenceContext.of(List.of(open(1, "hi"))),
+              Toolset.none(),
+              new InferenceOptions("claude-sonnet", 1024, Map.of("anthropic.effort", "low")),
+              Optional.of(new JsonSchema("{\"type\":\"object\"}")));
+
+      OutputConfig config =
+          AnthropicRequests.toParams(request, Map.of(), MAPPER).outputConfig().orElseThrow();
+
+      assertThat(config.effort()).contains(OutputConfig.Effort.LOW);
+      assertThat(config.format()).isPresent();
+    }
+
     /** Names that were once refused as clashes are simply unsupported now: ignored, not sent. */
     @ParameterizedTest
     @ValueSource(
@@ -1534,8 +1576,9 @@ class AnthropicRequestsTest {
       assertThat(LogCapture.warnings(events))
           .containsExactly(
               "NESSY INFERENCE: property 'anthropic.top_k' is not supported by anthropic and is"
-                  + " ignored; supported: [anthropic.cache_control.ttl, anthropic.service_tier,"
-                  + " anthropic.thinking.budget_tokens, anthropic.thinking.type]");
+                  + " ignored; supported: [anthropic.cache_control.ttl, anthropic.effort,"
+                  + " anthropic.service_tier, anthropic.thinking.budget_tokens,"
+                  + " anthropic.thinking.type]");
     }
 
     @Test

@@ -40,6 +40,7 @@ final class AnthropicPropertyReader {
           AnthropicProperties.THINKING_BUDGET.name(), AnthropicProperties.THINKING_BUDGET,
           AnthropicProperties.THINKING_TYPE.name(), AnthropicProperties.THINKING_TYPE,
           AnthropicProperties.CACHE_TTL.name(), AnthropicProperties.CACHE_TTL,
+          AnthropicProperties.EFFORT.name(), AnthropicProperties.EFFORT,
           AnthropicProperties.SERVICE_TIER.name(), AnthropicProperties.SERVICE_TIER);
 
   // Anthropic's floor for the thinking budget: the lowest value the API accepts, so the only one
@@ -56,11 +57,13 @@ final class AnthropicPropertyReader {
    * @param thinking empty when not thinking (absent, or {@code disabled}); otherwise {@code
    *     enabled} or {@code adaptive}
    * @param budget the thinking budget; always present when {@code thinking} is {@code enabled}
+   * @param effort empty when absent, which sends none and leaves the model to its default
    */
   record Read(
       Optional<AnthropicThinkingType> thinking,
       OptionalInt budget,
       AnthropicCacheTtl cacheTtl,
+      Optional<AnthropicEffort> effort,
       Optional<AnthropicServiceTier> serviceTier) {
 
     boolean enabled() {
@@ -95,6 +98,7 @@ final class AnthropicPropertyReader {
         thinking.filter(value -> value != AnthropicThinkingType.DISABLED),
         budget.map(OptionalInt::of).orElseGet(OptionalInt::empty),
         AnthropicProperties.CACHE_TTL.in(merged).orElse(AnthropicCacheTtl.FIVE_MINUTES),
+        AnthropicProperties.EFFORT.in(merged),
         AnthropicProperties.SERVICE_TIER.in(merged));
   }
 

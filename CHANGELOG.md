@@ -14,8 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trace context, time) and checks them for null. A custom `Effects` implementation changes its
   signature; a caller wraps its arguments in `new PendingEffect(...)`.
 
+### Added
+
+- **`anthropic.effort`** (`AnthropicProperties.EFFORT`, `AnthropicEffort`): how much the model
+  spends on a response, sent as `output_config.effort`. Set it on the provider
+  (`nessy.providers.<name>.properties`) or per agent type. Absent sends nothing, and the model keeps
+  its own default.
+
 ### Changed
 
+- **migratory 0.2.0**, which declares itself to [mimeo](https://github.com/jwcarman/mimeo) so a
+  test template holds Nessy's tables.
 - **`JdbcBackendAutoConfiguration.NessySchema` carries its `DataSource`**, the database whose
   tables the initializers have made. It was an empty record; how it is used is unchanged.
 - **MCP Java SDK 2.2.0.**
