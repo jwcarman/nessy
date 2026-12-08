@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -43,7 +44,6 @@ import org.jwcarman.nessy.backend.effect.PendingEffect;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -55,11 +55,7 @@ import tools.jackson.databind.json.JsonMapper;
 @DisplayName("Reading the live work of the effect table")
 class JdbcEffectLiveTest {
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   private static final AgentType TYPE = new AgentType("live");
   private static final AgentType OTHER_TYPE = new AgentType("other");
@@ -78,9 +74,7 @@ class JdbcEffectLiveTest {
 
   private static DataSource database() {
     DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
+        new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
     return database;
   }
 

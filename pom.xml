@@ -159,7 +159,8 @@
     <!-- Migratory: every module that owns tables ships a Liquibase changelog and a
          META-INF/migratory.properties, and migratory runs them all before the application's own
          Liquibase. See docs/superpowers/specs/2026-11-27-schema-migrations-design.md. -->
-    <migratory.version>0.1.0</migratory.version>
+    <migratory.version>0.2.0</migratory.version>
+    <mimeo.version>0.1.0</mimeo.version>
     <jmustache.version>1.16</jmustache.version>
     <substrate.version>0.12.0</substrate.version>
     <!-- victools 5 returns tools.jackson ObjectNode, which is what we want now. The schema it
@@ -743,6 +744,11 @@
         <groupId>org.jwcarman.migratory</groupId>
         <artifactId>migratory-autoconfigure</artifactId>
         <version>${migratory.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jwcarman.mimeo</groupId>
+        <artifactId>mimeo</artifactId>
+        <version>${mimeo.version}</version>
       </dependency>
       <dependency>
         <groupId>org.jwcarman.nessy</groupId>

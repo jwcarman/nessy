@@ -37,6 +37,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.backend.lease.Attempt;
@@ -45,16 +46,11 @@ import org.jwcarman.nessy.backend.lease.Leases;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @DisplayName("A lease")
 class JdbcLeasesTest {
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-
-  static {
-    POSTGRES.start();
-  }
+  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   private static final LeaseKind SUMMARY = new LeaseKind("summary");
   private static final LeaseKind ENRICHMENT = new LeaseKind("enrichment");
@@ -63,9 +59,7 @@ class JdbcLeasesTest {
 
   private static DataSource database() {
     DataSource database =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    Migrations.run(database);
+        new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
     return database;
   }
 
