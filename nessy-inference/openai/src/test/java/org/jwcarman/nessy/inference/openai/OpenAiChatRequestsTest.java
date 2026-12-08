@@ -120,7 +120,7 @@ class OpenAiChatRequestsTest {
   }
 
   private static List<ChatCompletionMessageParam> messagesOf(List<Turn> turns) {
-    return OpenAiChatRequests.toParams(request(turns), MAPPER).messages();
+    return OpenAiChatRequests.toParams(request(turns), MAPPER).messagesOrThrow();
   }
 
   @Nested
@@ -131,7 +131,7 @@ class OpenAiChatRequestsTest {
       List<ChatCompletionMessageParam> messages = messagesOf(List.of(open(1, "hello")));
 
       assertThat(messages.getFirst().isSystem()).isTrue();
-      assertThat(messages.getFirst().asSystem().content().asText())
+      assertThat(messages.getFirst().asSystem().contentOrThrow().asText())
           .isEqualTo("you are a helpful assistant");
     }
 
@@ -139,7 +139,7 @@ class OpenAiChatRequestsTest {
     @Test
     void says_nothing_at_all_when_there_is_no_background() {
       String system =
-          messagesOf(List.of(open(1, "hello"))).getFirst().asSystem().content().asText();
+          messagesOf(List.of(open(1, "hello"))).getFirst().asSystem().contentOrThrow().asText();
 
       assertThat(system).doesNotContain("<");
     }
@@ -167,11 +167,11 @@ class OpenAiChatRequestsTest {
           new InferenceContext(List.of(), tail, memory, state, active, ambient);
       return OpenAiChatRequests.toParams(
               new InferenceRequest(SYSTEM, context, Toolset.none(), OPTIONS), MAPPER)
-          .messages();
+          .messagesOrThrow();
     }
 
     private static String userText(ChatCompletionMessageParam message) {
-      return message.asUser().content().asText();
+      return message.asUser().contentOrThrow().asText();
     }
 
     private static Turn lookedUp() {
@@ -189,7 +189,7 @@ class OpenAiChatRequestsTest {
       List<ChatCompletionMessageParam> messages =
           placed(List.of(), List.of(NOTES), List.of(PLAN), open(1, "hello"), List.of(CLOCK));
 
-      assertThat(messages.getFirst().asSystem().content().asText())
+      assertThat(messages.getFirst().asSystem().contentOrThrow().asText())
           .isEqualTo("you are a helpful assistant");
     }
 
@@ -291,7 +291,7 @@ class OpenAiChatRequestsTest {
       ChatCompletionCreateParams params =
           OpenAiChatRequests.toParams(request(List.of(open(1, "hi"))), MAPPER);
 
-      assertThat(params.model().asString()).isEqualTo("gpt-4o");
+      assertThat(params.modelOrThrow().asString()).isEqualTo("gpt-4o");
       assertThat(params.maxCompletionTokens()).contains(1024L);
     }
 
@@ -318,7 +318,8 @@ class OpenAiChatRequestsTest {
           messagesOf(List.of(answered(1, "how deep is Loch Ness?", "1412 metres")));
 
       assertThat(messages).hasSize(3);
-      assertThat(messages.get(1).asUser().content().asText()).isEqualTo("how deep is Loch Ness?");
+      assertThat(messages.get(1).asUser().contentOrThrow().asText())
+          .isEqualTo("how deep is Loch Ness?");
       assertThat(messages.get(2).asAssistant().content().orElseThrow().asText())
           .isEqualTo("1412 metres");
     }
@@ -347,7 +348,7 @@ class OpenAiChatRequestsTest {
 
       List<ChatCompletionMessageParam> messages = messagesOf(List.of(failed, open(3, "again?")));
 
-      assertThat(messages.get(2).asSystem().content().asText())
+      assertThat(messages.get(2).asSystem().contentOrThrow().asText())
           .as("did not complete, rather than returned an error: it may never have run at all")
           .isEqualTo("The previous attempt to answer did not complete.");
     }
@@ -365,11 +366,11 @@ class OpenAiChatRequestsTest {
       List<ChatCompletionMessageParam> messages = messagesOf(List.of(refused, open(3, "again?")));
 
       assertThat(messages).hasSize(3);
-      assertThat(messages.get(1).asSystem().content().asText())
+      assertThat(messages.get(1).asSystem().contentOrThrow().asText())
           .isEqualTo(
               "A previous message was withdrawn from this conversation and is no longer available.");
       assertThat(messages.stream().filter(ChatCompletionMessageParam::isUser).toList())
-          .extracting(message -> message.asUser().content().asText())
+          .extracting(message -> message.asUser().contentOrThrow().asText())
           .as("the withdrawn question is gone, not merely relabelled")
           .doesNotContain("something disallowed");
     }
@@ -410,13 +411,13 @@ class OpenAiChatRequestsTest {
           .as("prose beside the calls is part of what the assistant said")
           .isEqualTo("Let me look.");
       assertThat(asking.toolCalls().orElseThrow())
-          .extracting(call -> call.asFunction().id())
+          .extracting(call -> call.asFunction().idOrThrow())
           .as("in the order the model asked for them")
           .containsExactly("call_1", "call_2");
 
-      assertThat(messages.get(3).asTool().toolCallId()).isEqualTo("call_1");
-      assertThat(messages.get(3).asTool().content().asText()).isEqualTo("first");
-      assertThat(messages.get(4).asTool().toolCallId()).isEqualTo("call_2");
+      assertThat(messages.get(3).asTool().toolCallIdOrThrow()).isEqualTo("call_1");
+      assertThat(messages.get(3).asTool().contentOrThrow().asText()).isEqualTo("first");
+      assertThat(messages.get(4).asTool().toolCallIdOrThrow()).isEqualTo("call_2");
     }
 
     /** This wire has no error flag on a tool message, so a failure has to be said in words. */
@@ -431,7 +432,7 @@ class OpenAiChatRequestsTest {
                       List.of(
                           new ToolOutcome.Failed(new CallId("call_1"), "the service was down")))));
 
-      assertThat(messages.get(3).asTool().content().asText())
+      assertThat(messages.get(3).asTool().contentOrThrow().asText())
           .isEqualTo("Error: the service was down");
     }
 
@@ -449,7 +450,7 @@ class OpenAiChatRequestsTest {
                           new Block.ToolCall(new CallId("call_1"), new ToolName("lookup"), "{}")),
                       List.of(new ToolOutcome.Denied(new CallId("call_1"), "out of hours")))));
 
-      assertThat(messages.get(3).asTool().content().asText())
+      assertThat(messages.get(3).asTool().contentOrThrow().asText())
           .isEqualTo("This call was not run because it was not permitted: out of hours");
     }
 
@@ -515,10 +516,10 @@ class OpenAiChatRequestsTest {
       var tools = OpenAiChatRequests.toParams(request, MAPPER).tools().orElseThrow();
 
       assertThat(tools).hasSize(1);
-      var function = tools.getFirst().asFunction().function();
-      assertThat(function.name()).isEqualTo("lookup");
+      var function = tools.getFirst().asFunction().functionOrThrow();
+      assertThat(function.nameOrThrow()).isEqualTo("lookup");
       assertThat(function.description()).contains("looks a thing up");
-      assertThat(function.parameters().orElseThrow()._additionalProperties())
+      assertThat(function.parameters().orElseThrow()._allProperties())
           .as("written through as a document, not as a string containing one")
           .containsKey("properties");
     }
@@ -592,8 +593,8 @@ class OpenAiChatRequestsTest {
                   .orElseThrow()
                   .namedToolChoice()
                   .orElseThrow()
-                  .function()
-                  .name())
+                  .functionOrThrow()
+                  .nameOrThrow())
           .isEqualTo("lookup");
     }
   }
@@ -706,7 +707,7 @@ class OpenAiChatRequestsTest {
 
       assertThat(with._additionalBodyProperties()).isEmpty();
       assertThat(with).isEqualTo(paramsFor(Map.of()));
-      assertThat(with.model().asString()).isEqualTo("gpt-4o");
+      assertThat(with.modelOrThrow().asString()).isEqualTo("gpt-4o");
       assertThat(with.maxCompletionTokens()).contains(1024L);
     }
 
@@ -812,7 +813,7 @@ class OpenAiChatRequestsTest {
 
       FunctionDefinition function =
           OpenAiChatRequests.toParams(request, MAPPER).tools().orElseThrow().stream()
-              .map(tool -> tool.asFunction().function())
+              .map(tool -> tool.asFunction().functionOrThrow())
               .findFirst()
               .orElseThrow();
 
@@ -866,7 +867,7 @@ class OpenAiChatRequestsTest {
               Toolset.of(offers),
               new InferenceOptions("gpt-4o", 1024, properties));
       return OpenAiChatRequests.toParams(request, MAPPER).tools().orElseThrow().stream()
-          .map(tool -> tool.asFunction().function())
+          .map(tool -> tool.asFunction().functionOrThrow())
           .toList();
     }
 
@@ -1000,7 +1001,7 @@ class OpenAiChatRequestsTest {
           .responseFormat()
           .orElseThrow()
           .asJsonSchema()
-          .jsonSchema();
+          .jsonSchemaOrThrow();
     }
 
     @Test
@@ -1008,7 +1009,7 @@ class OpenAiChatRequestsTest {
       ResponseFormatJsonSchema.JsonSchema format = formatOf(RECORD_ANSWER);
 
       Map<String, Object> schema = sent(format.schema().orElseThrow());
-      assertThat(format.name()).isEqualTo("answer");
+      assertThat(format.nameOrThrow()).isEqualTo("answer");
       assertThat(format.strict()).contains(true);
       assertThat(schema)
           .containsEntry("additionalProperties", false)

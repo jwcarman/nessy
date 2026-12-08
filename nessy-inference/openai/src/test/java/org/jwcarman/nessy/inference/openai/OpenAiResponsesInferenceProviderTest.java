@@ -555,10 +555,10 @@ class OpenAiResponsesInferenceProviderTest {
               .findFirst()
               .orElseThrow()
               .asReasoning();
-      assertThat(replayed.id()).isEqualTo("rs_1");
+      assertThat(replayed.idOrThrow()).isEqualTo("rs_1");
       assertThat(replayed.encryptedContent()).contains("AAAA");
-      assertThat(replayed.summary())
-          .extracting(ResponseReasoningItem.Summary::text)
+      assertThat(replayed.summaryOrThrow())
+          .extracting(ResponseReasoningItem.Summary::textOrThrow)
           .containsExactly("weighing it");
     }
 

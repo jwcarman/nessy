@@ -160,12 +160,12 @@ class OpenAiChatInferenceProviderTest {
    */
   private static List<ChatCompletionChunk> chunksOf(ChatCompletion completion) {
     List<ChatCompletionChunk> chunks = new ArrayList<>();
-    if (completion.choices().isEmpty()) {
+    if (completion.choicesOrThrow().isEmpty()) {
       chunks.add(chunk(null, null));
       return chunks;
     }
-    ChatCompletion.Choice choice = completion.choices().getFirst();
-    ChatCompletionMessage message = choice.message();
+    ChatCompletion.Choice choice = completion.choicesOrThrow().getFirst();
+    ChatCompletionMessage message = choice.messageOrThrow();
     chunks.add(
         chunk(
             ChatCompletionChunk.Choice.Delta.builder()
@@ -189,17 +189,17 @@ class OpenAiChatInferenceProviderTest {
                   .addToolCall(
                       ChatCompletionChunk.Choice.Delta.ToolCall.builder()
                           .index(i)
-                          .id(function.id())
+                          .id(function.idOrThrow())
                           .type(ChatCompletionChunk.Choice.Delta.ToolCall.Type.FUNCTION)
                           .function(
                               ChatCompletionChunk.Choice.Delta.ToolCall.Function.builder()
-                                  .name(function.function().name())
+                                  .name(function.functionOrThrow().nameOrThrow())
                                   .arguments("")
                                   .build())
                           .build())
                   .build(),
               null));
-      for (String piece : pieces(function.function().arguments())) {
+      for (String piece : pieces(function.functionOrThrow().argumentsOrThrow())) {
         chunks.add(
             chunk(
                 ChatCompletionChunk.Choice.Delta.builder()
@@ -218,7 +218,7 @@ class OpenAiChatInferenceProviderTest {
     chunks.add(
         chunk(
             ChatCompletionChunk.Choice.Delta.builder().build(),
-            ChatCompletionChunk.Choice.FinishReason.of(choice.finishReason().asString())));
+            ChatCompletionChunk.Choice.FinishReason.of(choice.finishReasonOrThrow().asString())));
     // Usage comes last, on a chunk with no choices, when the request asked for it.
     completion
         .usage()
@@ -822,7 +822,7 @@ class OpenAiChatInferenceProviderTest {
           .build()
           .infer(REQUEST);
 
-      assertThat(captured[0].model().asString()).isEqualTo("gpt-4o");
+      assertThat(captured[0].modelOrThrow().asString()).isEqualTo("gpt-4o");
     }
   }
 

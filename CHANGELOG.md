@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`JdbcBackendAutoConfiguration.NessySchema` carries its `DataSource`**, the database whose
   tables the initializers have made. It was an empty record; how it is used is unchanged.
 - **MCP Java SDK 2.2.0.**
+- **OpenAI Java SDK 5.0.0** (`openai-java`, from 4.111.0). The OpenAI adapters behave as before.
+  An application that hands Nessy its own `OpenAIClient`, or calls the SDK itself, must compile
+  against 5.x: v5 model getters return `Optional` (`xOrThrow()` is the required read), and
+  `_additionalProperties()` is now `_allProperties()`.
 
 ## [0.8.0] - 2026-11-27
 

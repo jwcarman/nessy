@@ -94,13 +94,13 @@ public final class OpenAiEmbeddingProvider implements EmbeddingProvider, AutoClo
     CreateEmbeddingResponse response = client.embeddings().create(params.build());
 
     Embedding[] ordered = new Embedding[texts.size()];
-    for (com.openai.models.embeddings.Embedding item : response.data()) {
-      List<Float> values = item.embedding();
+    for (com.openai.models.embeddings.Embedding item : response.dataOrThrow()) {
+      List<Float> values = item.embeddingOrThrow();
       float[] vector = new float[values.size()];
       for (int i = 0; i < vector.length; i++) {
         vector[i] = values.get(i);
       }
-      ordered[(int) item.index()] = new Embedding(model, vector);
+      ordered[(int) item.indexOrThrow()] = new Embedding(model, vector);
     }
     List<Embedding> embeddings = new ArrayList<>(ordered.length);
     for (Embedding embedding : ordered) {
