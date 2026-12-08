@@ -153,7 +153,7 @@ public final class AnthropicRequests {
       addTools(builder, request.toolset().offers(), marker, mapper);
       chooseTool(builder, request.toolset().offers(), request.toolset().choice());
     }
-    request.outputSchema().ifPresent(schema -> askForShape(builder, schema, mapper));
+    outputConfig(read.effort(), request.outputSchema(), mapper).ifPresent(builder::outputConfig);
 
     if (read.enabled()) {
       builder.thinking(
@@ -562,6 +562,31 @@ public final class AnthropicRequests {
   }
 
   /**
+   * {@code output_config}, which carries both the answer's shape and the effort, so the two are
+   * built into one: setting either alone would drop the other. Empty when neither is asked for.
+   */
+  private static Optional<OutputConfig> outputConfig(
+      Optional<AnthropicEffort> effort, Optional<JsonSchema> schema, JsonMapper mapper) {
+    if (effort.isEmpty() && schema.isEmpty()) {
+      return Optional.empty();
+    }
+    OutputConfig.Builder config = OutputConfig.builder();
+    schema.ifPresent(s -> config.format(shape(s, mapper)));
+    effort.ifPresent(e -> config.effort(effort(e)));
+    return Optional.of(config.build());
+  }
+
+  private static OutputConfig.Effort effort(AnthropicEffort effort) {
+    return switch (effort) {
+      case LOW -> OutputConfig.Effort.LOW;
+      case MEDIUM -> OutputConfig.Effort.MEDIUM;
+      case HIGH -> OutputConfig.Effort.HIGH;
+      case XHIGH -> OutputConfig.Effort.XHIGH;
+      case MAX -> OutputConfig.Effort.MAX;
+    };
+  }
+
+  /**
    * Asks for the answer in a shape, natively.
    *
    * <p>{@code output_config.format} on the stable Messages API -- the parameter that replaced the
@@ -570,16 +595,11 @@ public final class AnthropicRequests {
    * arguments) is not needed here, and would have been worse: forcing a tool choice stops a model
    * doing the work it needs to do before it can answer at all.
    */
-  private static void askForShape(
-      MessageCreateParams.Builder builder, JsonSchema schema, JsonMapper mapper) {
+  private static JsonOutputFormat shape(JsonSchema schema, JsonMapper mapper) {
     JsonOutputFormat.Schema.Builder shape = JsonOutputFormat.Schema.builder();
     AnthropicSchemas.forAnswer(schema, mapper)
         .forEach((name, value) -> shape.putAdditionalProperty(name, JsonValue.from(value)));
-
-    builder.outputConfig(
-        OutputConfig.builder()
-            .format(JsonOutputFormat.builder().schema(shape.build()).build())
-            .build());
+    return JsonOutputFormat.builder().schema(shape.build()).build();
   }
 
   private static void addTools(

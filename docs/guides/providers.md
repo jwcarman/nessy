@@ -332,6 +332,7 @@ keyword; the other tools stay strict.
 | `anthropic.thinking.type` | `THINKING_TYPE` | `AnthropicThinkingType`: `ENABLED` `DISABLED` `ADAPTIVE` `BETWEEN_TOOLS` | `enabled` sends a budget of 1,024 unless one is set; `adaptive`; `disabled` sends no thinking field; `between_tools` is sent as named |
 | `anthropic.thinking.budget_tokens` | `THINKING_BUDGET` | an integer | the thinking budget; alone, it turns thinking on. Must be below the agent type's `maxTokens` |
 | `anthropic.cache_control.ttl` | `CACHE_TTL` | `AnthropicCacheTtl`: `FIVE_MINUTES` `ONE_HOUR` `DISABLED` | the cache markers on the system prompt, the tools and two messages of the conversation |
+| `anthropic.effort` | `EFFORT` | `AnthropicEffort`: `LOW` `MEDIUM` `HIGH` `XHIGH` `MAX` | `output_config.effort`, beside the answer's shape when one is asked for |
 | `anthropic.service_tier` | `SERVICE_TIER` | `AnthropicServiceTier`: `AUTO` `STANDARD_ONLY` | `service_tier` |
 
 `anthropic.thinking.type=enabled` without a budget sends a budget of 1,024.
@@ -425,6 +426,9 @@ nessy:
 
 The defaults, when a property is absent:
 
+- No effort is sent unless `anthropic.effort` is set, and the model keeps its
+  own default: `high` on Sonnet 5.5, `medium` on Opus 5.5. Effort is the main
+  cost lever on both.
 - No thinking field is sent unless `anthropic.thinking.type` or
   `anthropic.thinking.budget_tokens` is set; a budget alone means `enabled`.
   With no field the model's own default applies, and Sonnet 5.5 thinks.
