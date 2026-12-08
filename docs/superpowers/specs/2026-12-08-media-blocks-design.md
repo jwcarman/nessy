@@ -1,8 +1,8 @@
 # Media blocks: images and documents in the block grammar
 
-**Status: DESIGN, not approved.** Every name in this document marked **(Q-n)** is a new public
-concept and needs James's sign-off under the design-authority rule before it reaches a plan or a
-dispatch brief. §10 lists them as questions.
+**Status: DESIGN. Every question ruled by James, 2026-12-08 (§10); the spec as a whole awaits
+approval.** Every name marked **(Q-n)** is a new public concept under the design-authority rule;
+§10 records each ruling.
 
 Date: 2026-12-08. Amends `Block` (the sealed content grammar in `nessy-api`) and the
 `InferenceProvider` SPI. Cites `2026-08-28-actor-composition-design.md` §9 item 4 ("dropping an
@@ -292,6 +292,13 @@ Three cases where stored media meets a provider that may not take it:
 `Block.Provider` blocks are dropped on a switch, silently, because they carry nothing the model
 said. Media is something the model was *shown*, so its absence has to be said.
 
+**This is not what stateless SDKs do, and the difference is why.** Vercel's AI SDK throws
+`UnsupportedFunctionalityError` while converting a part its provider cannot carry. That is right
+there: the caller owns the message array and can edit the part out and retry. Nessy owns the
+history and re-sends it on every turn, so a refusal at replay fails every later turn too, and the
+only way out would be an operator tool for editing an agent's stored history — a concept nobody
+has asked for. The placeholder keeps the agent running and the model told.
+
 ### 6.3 Text renderings
 
 The places that render blocks to a line of text gain an arm each:
@@ -397,9 +404,10 @@ Each is a new public name or a design choice the rule says needs a yes. Rulings 
 - **Q-7. OpenAI Chat refuses media in tool results**, rather than hoisting it into a following user
   message. **Approved.**
 - **Q-8. Bytes stay inline in the payload row** (§6.1), not hoisted into rows of their own.
-  **Open** — James asked why inline.
+  **Approved** — the claim check already keeps the bytes out of every event row, which is
+  sufficient.
 - **Q-9. A provider switch sends a stated placeholder** for media it cannot carry (§6.2), rather
-  than failing the turn. **Open** — James asked whether that is the current state of the art.
+  than failing the turn. **Approved: the placeholder.** Not borrowed practice — see §6.2.
 - **Q-10. A `chat-web` upload** as the end-to-end example. **Approved.**
 
 Deferred, with reasons in the text: URL and provider-file sources (§3.5), an adapter-side Files API
