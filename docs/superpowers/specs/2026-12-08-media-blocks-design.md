@@ -204,13 +204,16 @@ door, because a request includes history; §6.2 covers what happens there.
   does today. A provider can still change between `tell` and the fold (a redeploy onto another
   model); that is the replay case, §6.
 - **Tool results.** Before a `Succeeded` outcome is recorded, the engine asks `validateResult`.
-  A refusal records the call as `Failed` with the refusal's message: "the tool returned an image,
-  which openai-chat cannot carry in a tool result". The model is told, the call has its one
-  outcome, nothing is wedged. A tool's own result is not the application's to refuse, so this is
-  the one place a refusal becomes data rather than an exception.
+  On a refusal the call is still recorded as `Succeeded`: the tool ran, and may have changed the
+  world, so `Failed` — which "means no tool output exists" (`2026-08-29-tool-outcome-and-deferral-design.md`
+  §1) — would be a lie. Each refused block is replaced by the placeholder (§6.2) before the
+  outcome is stored; the text blocks beside it are kept. What is stored is what the model is shown,
+  so the audit stays true. A tool's own result is not the application's to refuse, so this is the
+  one place a refusal becomes data rather than an exception.
 
-Inference itself never refuses content. By the time a request is assembled every block in it was
-accepted once.
+A block accepted at the door can still meet a request that cannot carry it — a later model, a
+growing history, a model narrower than its vendor's wire. §6.2 covers each; in every case the answer
+is the placeholder, never a failed turn.
 
 ## 5. Adapters
 
@@ -234,10 +237,9 @@ Notes that bind the implementation:
 - **Bedrock wants a text block beside a document** in the same message. When an input holds a
   document and no text, the adapter adds none and the request fails; validation refuses it
   instead, naming the rule.
-- **Gemini's tool-result parts need Gemini 3.** The adapter cannot tell a model's generation
-  reliably from its id, so it accepts and the vendor's 400 is the failure. Same for Bedrock models
-  that do not take tool-result images. These are model limits, not wire limits, and the provider
-  states the wire.
+- **Gemini's tool-result parts need Gemini 3**, and only some Bedrock models (Claude, Nova) take
+  tool-result images. These are model limits, narrower than the wire. Left to the vendor's 400,
+  they wedge the agent (§6.2 case 4), so the adapter has to know them. **(Q-11)**
 - **The Anthropic mapping is written against anthropic-java 3.18.0**, where `MessageParam` became a
   per-role union (branch `deps/anthropic-java-3`). The repo is on 2.68.0 today. This work lands
   after that upgrade, not beside it.
@@ -259,7 +261,8 @@ The cost, stated so it is chosen rather than discovered:
 - **Base64 inside JSON is a third bigger than the bytes**, and a compressing transform wins little
   of it back from a PNG or a PDF, which are already compressed.
 - **Every window rebuild reads the rows back**, so a 5 MB PDF in the third turn is read and sent on
-  every turn after it until a chapter summarises it away.
+  every turn after it, until newer media push it out of the request budget (§6.2 case 1) or a
+  chapter summarises it away.
 - **Deduplication is per list, not per image.** The same screenshot in two inputs is two rows.
 
 What the claim check already gives: events carry a `PayloadRef` and a short line, never the
@@ -274,20 +277,31 @@ and out. Not worth it until a measurement says so. **(Q-8)**
 
 ### 6.2 Replay
 
-Three cases where stored media meets a provider that may not take it:
+**The rule.** Stored history is re-sent on every turn, so a request the vendor refuses because of
+stored media is refused again on every later turn: the agent is wedged. Nessy therefore never lets
+stored media fail a request. Whatever an adapter cannot send, it replaces with **the placeholder**:
+a `Text` in the same position saying what was left out and why —
+`[document "q3-report" (application/pdf) omitted: this model cannot read it]`. The model is told,
+not deceived; nothing is silently dropped. **(Q-9)**
 
-1. **Accumulated size.** Each block passed the per-item ceiling at the door, but twenty of them
-   together exceed the request ceiling. The vendor refuses the request, and it will refuse every
-   later one too. Chapters are the existing answer to a history that outgrows its window: a
-   summary renders media as a line of text (§6.3), so once a chapter closes over it the bytes
-   stop being sent.
+Four cases reach it:
+
+1. **Accumulated size.** Each block passed the per-item ceiling at the door, but together they
+   exceed the vendor's per-request ceiling (§2: Anthropic 600 images and 128 MB; OpenAI 50 MB of
+   files; Gemini 20 MB inline; Bedrock 20 images and 5 documents). Waiting for a chapter is no
+   answer: every turn in between fails, and a chapter may never close. Instead the adapter walks the
+   history newest first, keeps media while they fit the budget, and sends each older one as the
+   placeholder (`… omitted: older than this model's request limit`). The newest media are the ones
+   a conversation is most likely about. The cut is a pure function of the history, so the same
+   history maps to the same request; it does move as new media arrive, which costs the prompt
+   cache a prefix when it does.
 2. **A provider switch.** An agent's history holds a PDF; the harness is redeployed onto a provider
-   that cannot carry PDFs. Refusing would wedge the agent for good. The adapter instead sends a
-   stated placeholder in the block's place — `[document "q3-report" (application/pdf) omitted: this
-   model cannot read it]` — as a `Text` in the same position. The model is told, not deceived;
-   nothing is silently dropped. **(Q-9)**
+   that cannot carry PDFs. The adapter sends the placeholder.
 3. **The queued gap** (§4.2): an arrival accepted by `tell` under one provider, folded under
-   another. Same answer as case 2.
+   another. Same as case 2.
+4. **A model narrower than its wire** (§5): an image in a tool result, sent to a Gemini 2 model or
+   a Bedrock model without tool-result images. The wire carries it, the model does not. How the
+   adapter learns this is **Q-11**; once it knows, the answer is the placeholder.
 
 `Block.Provider` blocks are dropped on a switch, silently, because they carry nothing the model
 said. Media is something the model was *shown*, so its absence has to be said.
@@ -374,12 +388,15 @@ Prose names, no mocking library, as the house rules require.
     each refusal naming kind, media type and vendor;
   - per-item ceilings refuse one byte over;
   - Bedrock's name sanitizer on dots, runs of spaces, an all-illegal name and a 300-character one;
-  - a stored image replayed to a provider that refuses it maps to the placeholder text.
+  - a stored image replayed to a provider that refuses it maps to the placeholder text;
+  - a history over the request budget keeps the newest media and sends the older ones as
+    placeholders, and the same history maps to the same request twice;
+  - a tool-result image sent to a model the adapter knows cannot read one maps to the placeholder.
 - **Engine**, with a scripted provider that refuses images:
   - `ask` with an image throws, and nothing is written;
   - `tell` with an image throws, and the backlog is empty;
-  - a tool returning an image records `Failed` with the refusal's message, and the next inference
-    sees that failure.
+  - a tool returning text and an image records `Succeeded` with the text kept and the image
+    replaced by the placeholder, and the next inference sees exactly that.
 - **MCP**: each content type in §7's table maps as stated, against an in-process MCP server.
 - **Live** (tagged, excluded by default): one image and one PDF, in input and in a tool result,
   per vendor, asking a question only the content can answer.
@@ -409,7 +426,22 @@ Each is a new public name or a design choice the rule says needs a yes. Rulings 
 - **Q-9. A provider switch sends a stated placeholder** for media it cannot carry (§6.2), rather
   than failing the turn. **Approved: the placeholder.** Not borrowed practice — see §6.2.
 - **Q-10. A `chat-web` upload** as the end-to-end example. **Approved.**
+- **Q-11. How an adapter learns a model's limits when they are narrower than its wire** (§5,
+  §6.2 case 4). **Open.** Two ways:
+  - **A per-model table in the adapter** — "Gemini before 3: no tool-result media", "Bedrock: tool-
+    result images on Claude and Nova only". Checked at the door like everything else, and
+    deterministic. It must be kept current, and a model it does not list is trusted to its wire.
+  - **React to the vendor's refusal**: when a request carrying media is refused, retry it with the
+    media as placeholders. Covers models nobody listed, but it means reading vendor error text to
+    tell "media refused" from every other 400, which is fragile and differs per vendor.
+
+  Recommendation: the table. The known gaps are few and documented, and a wrong guess there fails
+  loudly at the door instead of wedging an agent.
+
+Revised 2026-12-08 after review of what still wedges an agent: a refused tool result is
+`Succeeded` with placeholders rather than `Failed` (§4.2); accumulated size is handled by keeping
+the newest media within the request budget rather than by waiting for a chapter (§6.2 case 1); and
+Q-11 is added.
 
 Deferred, with reasons in the text: URL and provider-file sources (§3.5), an adapter-side Files API
-cache, audio and video, model-generated images, a media-ageing policy that drops bytes from turns
-older than N before a chapter closes.
+cache, audio and video, model-generated images.
