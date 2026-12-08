@@ -171,24 +171,26 @@ changes when that lands.
 
 ### 4.1 The provider says what it can carry
 
-`InferenceProvider` gains two defaulted methods, mirroring `validate(InferenceOptions)`: **(Q-6)**
+`InferenceProvider` gains two abstract methods, beside `validate(InferenceOptions)`: **(Q-6)**
 
 ```java
 /** Refuses input content this provider cannot carry. */
-default void validateInput(List<? extends Block.InputContent> content) { … }
+void validateInput(List<? extends Block.InputContent> content);
 
 /** Refuses tool-result content this provider cannot carry in a tool result. */
-default void validateResult(List<? extends Block.ToolResultContent> content) { … }
+void validateResult(List<? extends Block.ToolResultContent> content);
 ```
 
 Each throws `IllegalArgumentException` naming the kind, the media type and the vendor, and never
 the content: "anthropic cannot carry a document of type text/csv". Two methods, because the two
 slots differ on real wires: OpenAI Chat carries an image in input and not in a tool result.
 
-**The default refuses every `Image` and `Document`.** A provider written before this spec cannot
-carry them, and accepting by default would let it drop them, which is the silent loss this spec
-exists to end. Each shipped adapter overrides with what its wire carries (§5). An extender's
-provider learns of media by being refused, loudly, the first time someone sends it one.
+**No default.** Nessy is pre-1.0, so the SPI breaks rather than guesses: every provider —
+the five shipped adapters, the engine's test providers, and any extender's — states what its wire
+carries, and a provider that has not thought about media does not compile. (Ruled by James,
+2026-12-08.) A default either way would be wrong for someone: accepting lets a provider drop media
+silently, and refusing hides a decision its author never made. The changelog entry names both
+methods under breaking changes.
 
 Per-item size ceilings from §2 are checked here too. Per-request ceilings are not checkable at the
 door, because a request includes history; §6.2 covers what happens there.
@@ -259,6 +261,9 @@ The cost, stated so it is chosen rather than discovered:
 - **Every window rebuild reads the rows back**, so a 5 MB PDF in the third turn is read and sent on
   every turn after it until a chapter summarises it away.
 - **Deduplication is per list, not per image.** The same screenshot in two inputs is two rows.
+- **Readers that want no bytes get them anyway.** `StoredContent` backs the agent story
+  (`EventAgentStories`), so a UI listing an agent's history — `chat-web`'s page — reads every
+  image and PDF in it to show a line of text.
 
 The alternative — hoist each media block's bytes into its own payload row and store the block with
 a reference — dedups per image and keeps event-adjacent rows small, but it gives the block two
@@ -372,29 +377,28 @@ Prose names, no mocking library, as the house rules require.
 
 ## 10. Questions for James
 
-Each is a new public name or a design choice the rule says needs a yes.
+Each is a new public name or a design choice the rule says needs a yes. Rulings from James,
+2026-12-08, are recorded beside each.
 
 - **Q-1. Two new kinds, `Block.Image` and `Block.Document`.** Two kinds rather than one `Media`;
-  `Document` rather than `File` (§3.1). Discriminators `image` and `document`.
-- **Q-2. `data` holds base64 text**, not a `byte[]` (§3.2). The field name: `data` (MCP's and
-  Anthropic's word), or `base64` / `base64Data` (the old `ImageBlock`'s), which says the encoding
-  in the name.
+  `Document` rather than `File` (§3.1). Discriminators `image` and `document`. **Approved.**
+- **Q-2. `data` holds base64 text**, not a `byte[]` (§3.2). **Approved, named `data`** ("more
+  succinct").
 - **Q-3. `Document.name` is required.** Bedrock and OpenAI both need one; Anthropic and Gemini can
-  use it. Each adapter sanitises it for its wire.
+  use it. Each adapter sanitises it for its wire. **Approved.**
 - **Q-4. The factories `Image.of(mediaType, bytes)`, `Document.of(name, mediaType, bytes)` and
-  the accessor `bytes()`.**
+  the accessor `bytes()`.** **Approved.**
 - **Q-5. Positions: input and tool result only.** Not ambient, memory, state, or answers (§3.4).
-- **Q-6. `InferenceProvider.validateInput` and `validateResult`**, defaulting to refusing all
-  media (§4.1). Alternatives: one method taking a position; or a declarative "what I carry"
-  value the engine checks against. The two methods keep the vendor's rules as code in the vendor's
-  adapter, where `validate(InferenceOptions)` already put them.
+  **Approved.**
+- **Q-6. `InferenceProvider.validateInput` and `validateResult`.** **Approved, without a default
+  implementation** — pre-1.0, every provider implements them (§4.1).
 - **Q-7. OpenAI Chat refuses media in tool results**, rather than hoisting it into a following user
-  message with a "see the attached image" line, which is the common workaround. Hoisting keeps
-  Chat on par but makes one projection reorder the transcript.
+  message. **Approved.**
 - **Q-8. Bytes stay inline in the payload row** (§6.1), not hoisted into rows of their own.
+  **Open** — James asked why inline.
 - **Q-9. A provider switch sends a stated placeholder** for media it cannot carry (§6.2), rather
-  than failing the turn. The one place a provider accepts what it could not carry at the door.
-- **Q-10. A `chat-web` upload** as the end-to-end example.
+  than failing the turn. **Open** — James asked whether that is the current state of the art.
+- **Q-10. A `chat-web` upload** as the end-to-end example. **Approved.**
 
 Deferred, with reasons in the text: URL and provider-file sources (§3.5), an adapter-side Files API
 cache, audio and video, model-generated images, a media-ageing policy that drops bytes from turns
