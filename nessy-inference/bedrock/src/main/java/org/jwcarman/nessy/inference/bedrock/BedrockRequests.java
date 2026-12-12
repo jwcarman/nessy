@@ -17,9 +17,11 @@ package org.jwcarman.nessy.inference.bedrock;
 
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.jwcarman.nessy.api.Ambient;
 import org.jwcarman.nessy.api.JsonSchema;
@@ -129,7 +131,7 @@ public final class BedrockRequests {
                 background(context.ambient().stream().map(BedrockRequests::ambient)).stream())
             .flatMap(rendered -> rendered)
             .toList();
-    builder.messages(alternating(drafted));
+    builder.messages(uniquelyNamed(alternating(drafted)));
 
     // Converse cannot say "not this turn" at all, so answering now is expressed the only way it
     // can be here: by offering nothing. The cached prefix is the price, paid only on the turns a
@@ -480,7 +482,7 @@ public final class BedrockRequests {
   private static ContentBlock media(Block.Media media) {
     Optional<ImageFormat> image = imageFormat(media.mediaType());
     if (image.isPresent()) {
-      return media.bytes().length > IMAGE_CEILING
+      return decodedSize(media) > IMAGE_CEILING
           ? ContentBlock.fromText(larger(media))
           : ContentBlock.fromImage(
               ImageBlock.builder()
@@ -490,7 +492,7 @@ public final class BedrockRequests {
     }
     Optional<DocumentFormat> document = documentFormat(media.mediaType());
     if (document.isPresent()) {
-      return media.bytes().length > DOCUMENT_CEILING
+      return decodedSize(media) > DOCUMENT_CEILING
           ? ContentBlock.fromText(larger(media))
           : ContentBlock.fromDocument(
               DocumentBlock.builder()
@@ -500,6 +502,60 @@ public final class BedrockRequests {
                   .build());
     }
     return ContentBlock.fromText(omitted(media));
+  }
+
+  /**
+   * The size of the content once decoded, worked out from the base64 text so that a block over its
+   * ceiling is refused without being decoded at all.
+   */
+  private static int decodedSize(Block.Media media) {
+    String data = media.data();
+    int padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+    return data.length() / 4 * 3 - padding;
+  }
+
+  /**
+   * Gives every document in the request a name of its own. Converse is not known to accept two
+   * documents with one name, and an agent with two unnamed documents would then fail on every later
+   * turn, so the first keeps its name and each repeat gets {@code -2}, {@code -3} and so on.
+   */
+  private static List<Message> uniquelyNamed(List<Message> messages) {
+    Set<String> taken = new HashSet<>();
+    return messages.stream()
+        .map(message ->
+            message.toBuilder()
+                .content(
+                    message.content().stream().map(block -> uniquelyNamed(block, taken)).toList())
+                .build())
+        .toList();
+  }
+
+  private static ContentBlock uniquelyNamed(ContentBlock block, Set<String> taken) {
+    if (block.document() != null) {
+      return ContentBlock.fromDocument(uniquelyNamed(block.document(), taken));
+    }
+    if (block.toolResult() != null) {
+      List<ToolResultContentBlock> content =
+          block.toolResult().content().stream().map(inner -> uniquelyNamed(inner, taken)).toList();
+      return ContentBlock.fromToolResult(block.toolResult().toBuilder().content(content).build());
+    }
+    return block;
+  }
+
+  private static ToolResultContentBlock uniquelyNamed(
+      ToolResultContentBlock block, Set<String> taken) {
+    return block.document() == null
+        ? block
+        : ToolResultContentBlock.fromDocument(uniquelyNamed(block.document(), taken));
+  }
+
+  private static DocumentBlock uniquelyNamed(DocumentBlock document, Set<String> taken) {
+    String name = document.name();
+    String candidate = name;
+    for (int repeat = 2; !taken.add(candidate); repeat++) {
+      candidate = name + "-" + repeat;
+    }
+    return document.toBuilder().name(candidate).build();
   }
 
   private static Optional<ImageFormat> imageFormat(String mediaType) {

@@ -943,6 +943,84 @@ class BedrockRequestsTest {
     }
 
     @Test
+    void two_unnamed_pdfs_in_one_request_are_named_apart() {
+      byte[] bytes = {1};
+
+      List<ContentBlock> content =
+          sent(
+              new Block.Text("two"),
+              Block.Media.of("application/pdf", bytes),
+              Block.Media.of("application/pdf", bytes),
+              Block.Media.of("application/pdf", bytes));
+
+      assertThat(content.get(1).document().name()).isEqualTo("document");
+      assertThat(content.get(2).document().name()).isEqualTo("document-2");
+      assertThat(content.get(3).document().name()).isEqualTo("document-3");
+    }
+
+    @Test
+    void two_pdfs_both_named_report_are_named_apart() {
+      byte[] bytes = {1};
+
+      List<ContentBlock> content =
+          sent(
+              new Block.Text("two"),
+              Block.Media.of("application/pdf", bytes, "report.pdf"),
+              Block.Media.of("application/pdf", bytes, "report.pdf"));
+
+      assertThat(content.get(1).document().name()).isEqualTo("report-pdf");
+      assertThat(content.get(2).document().name()).isEqualTo("report-pdf-2");
+    }
+
+    @Test
+    void a_repeat_never_takes_a_name_another_document_already_has() {
+      byte[] bytes = {1};
+
+      List<ContentBlock> content =
+          sent(
+              new Block.Text("three"),
+              Block.Media.of("application/pdf", bytes, "a"),
+              Block.Media.of("application/pdf", bytes, "a"),
+              Block.Media.of("application/pdf", bytes, "a-2"));
+
+      assertThat(content.get(1).document().name()).isEqualTo("a");
+      assertThat(content.get(2).document().name()).isEqualTo("a-2");
+      assertThat(content.get(3).document().name()).isEqualTo("a-2-2");
+    }
+
+    @Test
+    void names_are_unique_across_the_input_and_the_tool_results_together() {
+      byte[] bytes = {1};
+      Exchange exchange =
+          exchangeOf(
+              new Seq(2),
+              List.of(new Block.ToolCall("call_1", "snap", "{}")),
+              List.of(
+                  new ToolOutcome.Succeeded(
+                      new CallId("call_1"),
+                      List.of(
+                          Block.Media.of("application/pdf", bytes),
+                          Block.Media.of("application/pdf", bytes)))));
+      Turn turn =
+          new Turn(
+              new TurnId(1),
+              new Input(
+                  new Seq(1),
+                  List.of(new Block.Text("snap"), Block.Media.of("application/pdf", bytes))),
+              List.of(exchange),
+              null);
+
+      ConverseStreamRequest converse = BedrockRequests.toRequest(request(List.of(turn)), MAPPER);
+
+      List<ToolResultContentBlock> results =
+          converse.messages().get(2).content().getFirst().toolResult().content();
+      assertThat(converse.messages().getFirst().content().get(1).document().name())
+          .isEqualTo("document");
+      assertThat(results.get(0).document().name()).isEqualTo("document-2");
+      assertThat(results.get(1).document().name()).isEqualTo("document-3");
+    }
+
+    @Test
     void the_text_of_media_is_its_note() {
       assertThat(BedrockRequests.text(List.of(Block.Media.of("image/png", new byte[] {1}))))
           .isEqualTo("[image/png omitted: this model cannot read it]");
