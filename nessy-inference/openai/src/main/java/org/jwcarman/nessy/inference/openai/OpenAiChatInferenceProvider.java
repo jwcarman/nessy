@@ -197,7 +197,7 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
               chunk.usage().ifPresent(usage -> earlyUsage[0] = usage);
               return;
             }
-            chose[0] |= !chunk.choices().isEmpty();
+            chose[0] |= !chunk.choicesOrThrow().isEmpty();
             accumulator.accumulate(strippedOfEarlyUsage(chunk, earlyUsage));
             finished[0] = finishes(chunk);
             narrate(chunk, narrator);
@@ -219,8 +219,8 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
    * for its usage alone.
    */
   private static boolean finishes(ChatCompletionChunk chunk) {
-    return !chunk.choices().isEmpty()
-        && chunk.choices().stream().allMatch(choice -> choice.finishReason().isPresent());
+    return !chunk.choicesOrThrow().isEmpty()
+        && chunk.choicesOrThrow().stream().allMatch(choice -> choice.finishReason().isPresent());
   }
 
   /**
@@ -240,7 +240,7 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
    */
   private static ChatCompletionChunk strippedOfEarlyUsage(
       ChatCompletionChunk chunk, CompletionUsage[] earlyUsage) {
-    if (chunk.choices().isEmpty() || chunk.usage().isEmpty()) {
+    if (chunk.choicesOrThrow().isEmpty() || chunk.usage().isEmpty()) {
       return chunk;
     }
     earlyUsage[0] = chunk.usage().get();
@@ -253,14 +253,14 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
    * narrated: half a JSON argument is not something anybody can watch.
    */
   private static void narrate(ChatCompletionChunk chunk, InferenceNarrator narrator) {
-    for (ChatCompletionChunk.Choice choice : chunk.choices()) {
-      if (choice.index() != 0) {
+    for (ChatCompletionChunk.Choice choice : chunk.choicesOrThrow()) {
+      if (choice.indexOrThrow() != 0) {
         continue;
       }
-      ChatCompletionChunk.Choice.Delta delta = choice.delta();
+      ChatCompletionChunk.Choice.Delta delta = choice.deltaOrThrow();
       delta.content().filter(text -> !text.isEmpty()).ifPresent(narrator::text);
       for (String field : REASONING_FIELDS) {
-        if (delta._additionalProperties().get(field) instanceof JsonString reasoning
+        if (delta._allProperties().get(field) instanceof JsonString reasoning
             && !reasoning.value().isEmpty()) {
           narrator.thinking(reasoning.value());
         }
@@ -299,12 +299,12 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
       completion = completion.toBuilder().usage(earlyUsage).build();
     }
     Usage usage = usageOf(completion);
-    if (completion.choices().isEmpty()) {
+    if (completion.choicesOrThrow().isEmpty()) {
       // A 200 that carries no answer. Asking again returns the same nothing.
       return new InferenceResult.Fault(new Failure.Permanent("model returned no choices"))
           .withUsage(usage);
     }
-    return read(completion.choices().getFirst()).withUsage(usage);
+    return read(completion.choicesOrThrow().getFirst()).withUsage(usage);
   }
 
   /**
@@ -325,9 +325,9 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
         .usage()
         .<Usage>map(counted ->
             new Usage(
-                completion.model(),
-                (int) counted.promptTokens(),
-                (int) counted.completionTokens(),
+                completion.modelOrThrow(),
+                (int) counted.promptTokensOrThrow(),
+                (int) counted.completionTokensOrThrow(),
                 counted
                     .promptTokensDetails()
                     .flatMap(d -> d.cachedTokens())
@@ -343,7 +343,7 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
                     .flatMap(d -> d.reasoningTokens())
                     .map(Long::intValue)
                     .orElse(null)))
-        .orElseGet(() -> Usage.unreported(completion.model()));
+        .orElseGet(() -> Usage.unreported(completion.modelOrThrow()));
   }
 
   /**
@@ -366,20 +366,20 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
    * run) and text without calls is {@link InferenceResult.Truncated}, not an answer.
    */
   private static InferenceResult read(ChatCompletion.Choice choice) {
-    ChatCompletionMessage message = choice.message();
+    ChatCompletionMessage message = choice.messageOrThrow();
     if (message.refusal().isPresent()) {
       return new InferenceResult.Refusal(message.refusal().get());
     }
     String said = message.content().orElse("");
     List<ChatCompletionMessageToolCall> calls = message.toolCalls().orElseGet(List::of);
     // Not ==: the SDK's accumulator makes this with FinishReason.of(...), a new instance.
-    boolean cutOff = ChatCompletion.Choice.FinishReason.LENGTH.equals(choice.finishReason());
+    boolean cutOff = ChatCompletion.Choice.FinishReason.LENGTH.equals(choice.finishReasonOrThrow());
     if (cutOff && !calls.isEmpty()) {
       return new InferenceResult.Fault(
           new Failure.Permanent(
               "the reply was cut off at the output limit inside a tool call"
                   + " (finish_reason="
-                  + choice.finishReason()
+                  + choice.finishReasonOrThrow()
                   + ")"));
     }
     if (calls.isEmpty()) {
@@ -389,7 +389,9 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
         // clue to what happened and nothing else will carry it.
         return new InferenceResult.Fault(
             new Failure.Permanent(
-                "model returned an empty answer (finish_reason=" + choice.finishReason() + ")"));
+                "model returned an empty answer (finish_reason="
+                    + choice.finishReasonOrThrow()
+                    + ")"));
       }
       if (cutOff) {
         return new InferenceResult.Truncated(List.of(new Block.Text(said)));
@@ -419,7 +421,9 @@ public final class OpenAiChatInferenceProvider implements InferenceProvider, Aut
   private static Block.ToolCall toBlock(ChatCompletionMessageToolCall call) {
     var function = call.asFunction();
     return new Block.ToolCall(
-        function.id(), function.function().name(), function.function().arguments());
+        function.idOrThrow(),
+        function.functionOrThrow().nameOrThrow(),
+        function.functionOrThrow().argumentsOrThrow());
   }
 
   /**

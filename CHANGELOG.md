@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`JdbcBackendAutoConfiguration.NessySchema` carries its `DataSource`**, the database whose
   tables the initializers have made. It was an empty record; how it is used is unchanged.
 - **MCP Java SDK 2.2.0.**
+- **OpenAI Java SDK 5.0.0** (`openai-java`, from 4.119.0). The OpenAI adapters behave as before.
+  An application that hands Nessy its own `OpenAIClient`, or calls the SDK itself, must compile
+  against 5.x: v5 model getters return `Optional` (`xOrThrow()` is the required read), and
+  `_additionalProperties()` is now `_allProperties()`.
 - **Google Gen AI Java SDK 2.8.0** (was 1.75.0). The Gemini clients Nessy builds (inference and
   embedding) now call the Gemini Developer API's `v1` rather than `v1beta`, the SDK's new default.
   On `v1` the `gemini-*-latest` aliases and some `-preview` models are not served; to keep

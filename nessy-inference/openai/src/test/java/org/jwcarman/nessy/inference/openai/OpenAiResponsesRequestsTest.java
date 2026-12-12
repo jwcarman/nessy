@@ -197,7 +197,14 @@ class OpenAiResponsesRequestsTest {
       ResponseCreateParams params = params(request(List.of(open(1, "hello"))));
 
       assertThat(params.instructions()).contains("you are a helpful assistant");
-      assertThat(params.input().orElseThrow().asResponse().getFirst().asEasyInputMessage().role())
+      assertThat(
+              params
+                  .input()
+                  .orElseThrow()
+                  .asResponse()
+                  .getFirst()
+                  .asEasyInputMessage()
+                  .roleOrThrow())
           .isEqualTo(EasyInputMessage.Role.USER);
     }
   }
@@ -235,8 +242,8 @@ class OpenAiResponsesRequestsTest {
     }
 
     private static String userText(ResponseInputItem item) {
-      assertThat(message(item).role()).isEqualTo(EasyInputMessage.Role.USER);
-      return message(item).content().asTextInput();
+      assertThat(message(item).roleOrThrow()).isEqualTo(EasyInputMessage.Role.USER);
+      return message(item).contentOrThrow().asTextInput();
     }
 
     private static Turn lookedUp() {
@@ -372,10 +379,10 @@ class OpenAiResponsesRequestsTest {
       List<ResponseInputItem> items = itemsOf(List.of(answered(1, "hello", "hi there")));
 
       assertThat(items).hasSize(2);
-      assertThat(message(items.get(0)).role()).isEqualTo(EasyInputMessage.Role.USER);
-      assertThat(message(items.get(0)).content().asTextInput()).isEqualTo("hello");
-      assertThat(message(items.get(1)).role()).isEqualTo(EasyInputMessage.Role.ASSISTANT);
-      assertThat(message(items.get(1)).content().asTextInput()).isEqualTo("hi there");
+      assertThat(message(items.get(0)).roleOrThrow()).isEqualTo(EasyInputMessage.Role.USER);
+      assertThat(message(items.get(0)).contentOrThrow().asTextInput()).isEqualTo("hello");
+      assertThat(message(items.get(1)).roleOrThrow()).isEqualTo(EasyInputMessage.Role.ASSISTANT);
+      assertThat(message(items.get(1)).contentOrThrow().asTextInput()).isEqualTo("hi there");
     }
 
     @Test
@@ -394,8 +401,8 @@ class OpenAiResponsesRequestsTest {
 
       List<ResponseInputItem> items = itemsOf(List.of(failed, open(2, "again")));
 
-      assertThat(message(items.get(1)).role()).isEqualTo(EasyInputMessage.Role.SYSTEM);
-      assertThat(message(items.get(1)).content().asTextInput())
+      assertThat(message(items.get(1)).roleOrThrow()).isEqualTo(EasyInputMessage.Role.SYSTEM);
+      assertThat(message(items.get(1)).contentOrThrow().asTextInput())
           .isEqualTo("The previous attempt to answer did not complete.");
     }
 
@@ -408,8 +415,8 @@ class OpenAiResponsesRequestsTest {
       List<ResponseInputItem> items = itemsOf(List.of(refused, open(2, "next")));
 
       assertThat(items).hasSize(2);
-      assertThat(message(items.get(0)).role()).isEqualTo(EasyInputMessage.Role.SYSTEM);
-      assertThat(message(items.get(0)).content().asTextInput())
+      assertThat(message(items.get(0)).roleOrThrow()).isEqualTo(EasyInputMessage.Role.SYSTEM);
+      assertThat(message(items.get(0)).contentOrThrow().asTextInput())
           .isEqualTo(
               "A previous message was withdrawn from this conversation and is no longer available.");
     }
@@ -427,8 +434,8 @@ class OpenAiResponsesRequestsTest {
 
     ResponseInputItem first = params(request).input().orElseThrow().asResponse().getFirst();
 
-    assertThat(message(first).role()).isEqualTo(EasyInputMessage.Role.USER);
-    assertThat(message(first).content().asTextInput())
+    assertThat(message(first).roleOrThrow()).isEqualTo(EasyInputMessage.Role.USER);
+    assertThat(message(first).contentOrThrow().asTextInput())
         .isEqualTo("<summary from=\"1\" through=\"3\">\nthey met\n</summary>");
   }
 
@@ -449,14 +456,14 @@ class OpenAiResponsesRequestsTest {
       List<ResponseInputItem> items = itemsOf(List.of(inFlight(List.of(exchange))));
 
       assertThat(items).hasSize(6);
-      assertThat(message(items.get(1)).role()).isEqualTo(EasyInputMessage.Role.ASSISTANT);
-      assertThat(message(items.get(1)).content().asTextInput()).isEqualTo("Let me look.");
-      assertThat(items.get(2).asFunctionCall().callId()).isEqualTo("call_1");
-      assertThat(items.get(2).asFunctionCall().name()).isEqualTo("lookup");
-      assertThat(items.get(2).asFunctionCall().arguments()).isEqualTo("{\"q\":\"a\"}");
-      assertThat(items.get(3).asFunctionCall().callId()).isEqualTo("call_2");
+      assertThat(message(items.get(1)).roleOrThrow()).isEqualTo(EasyInputMessage.Role.ASSISTANT);
+      assertThat(message(items.get(1)).contentOrThrow().asTextInput()).isEqualTo("Let me look.");
+      assertThat(items.get(2).asFunctionCall().callIdOrThrow()).isEqualTo("call_1");
+      assertThat(items.get(2).asFunctionCall().nameOrThrow()).isEqualTo("lookup");
+      assertThat(items.get(2).asFunctionCall().argumentsOrThrow()).isEqualTo("{\"q\":\"a\"}");
+      assertThat(items.get(3).asFunctionCall().callIdOrThrow()).isEqualTo("call_2");
       assertThat(items.get(4).asFunctionCallOutput().callId()).contains("call_1");
-      assertThat(items.get(4).asFunctionCallOutput().output().asString()).isEqualTo("first");
+      assertThat(items.get(4).asFunctionCallOutput().outputOrThrow().asString()).isEqualTo("first");
       assertThat(items.get(5).asFunctionCallOutput().callId()).contains("call_2");
     }
 
@@ -470,7 +477,7 @@ class OpenAiResponsesRequestsTest {
 
       List<ResponseInputItem> items = itemsOf(List.of(inFlight(List.of(exchange))));
 
-      assertThat(items.get(2).asFunctionCallOutput().output().asString())
+      assertThat(items.get(2).asFunctionCallOutput().outputOrThrow().asString())
           .isEqualTo("Error: the service was down");
     }
 
@@ -484,7 +491,7 @@ class OpenAiResponsesRequestsTest {
 
       List<ResponseInputItem> items = itemsOf(List.of(inFlight(List.of(exchange))));
 
-      assertThat(items.get(2).asFunctionCallOutput().output().asString())
+      assertThat(items.get(2).asFunctionCallOutput().outputOrThrow().asString())
           .isEqualTo("This call was not run because it was not permitted: out of hours");
     }
   }
@@ -501,12 +508,12 @@ class OpenAiResponsesRequestsTest {
 
       assertThat(items).hasSize(4);
       assertThat(items.get(1).isReasoning()).isTrue();
-      assertThat(items.get(1).asReasoning().id()).isEqualTo("rs_1");
+      assertThat(items.get(1).asReasoning().idOrThrow()).isEqualTo("rs_1");
       assertThat(items.get(1).asReasoning().encryptedContent()).contains("AAAA");
-      assertThat(items.get(1).asReasoning().summary())
-          .extracting(ResponseReasoningItem.Summary::text)
+      assertThat(items.get(1).asReasoning().summaryOrThrow())
+          .extracting(ResponseReasoningItem.Summary::textOrThrow)
           .containsExactly("weighing it");
-      assertThat(items.get(2).asFunctionCall().callId()).isEqualTo("call_1");
+      assertThat(items.get(2).asFunctionCall().callIdOrThrow()).isEqualTo("call_1");
     }
 
     @Test
@@ -552,7 +559,7 @@ class OpenAiResponsesRequestsTest {
       List<ResponseInputItem> items = itemsOf(List.of(earlier, open(2, "and now?")));
 
       assertThat(items).isNotEmpty().noneMatch(ResponseInputItem::isReasoning);
-      assertThat(message(items.get(1)).content().asTextInput()).isEqualTo("the answer");
+      assertThat(message(items.get(1)).contentOrThrow().asTextInput()).isEqualTo("the answer");
     }
 
     @Test
@@ -566,7 +573,7 @@ class OpenAiResponsesRequestsTest {
       List<ResponseInputItem> items = itemsOf(List.of(inFlight(List.of(exchange))));
 
       assertThat(items).hasSize(3);
-      assertThat(items.get(1).asFunctionCall().callId()).isEqualTo("call_1");
+      assertThat(items.get(1).asFunctionCall().callIdOrThrow()).isEqualTo("call_1");
     }
 
     @Test
@@ -742,7 +749,7 @@ class OpenAiResponsesRequestsTest {
               .orElseThrow();
 
       assertThat(reasoning.effort().map(ReasoningEffort::asString)).contains("high");
-      assertThat(reasoning._additionalProperties()).isEmpty();
+      assertThat(reasoning._allProperties()).containsOnlyKeys("effort");
     }
 
     @Test
@@ -796,7 +803,7 @@ class OpenAiResponsesRequestsTest {
               .getFirst()
               .asFunction();
 
-      assertThat(tool.name()).isEqualTo("lookup");
+      assertThat(tool.nameOrThrow()).isEqualTo("lookup");
       assertThat(tool.description()).contains("does lookup");
       assertThat(tool.strict()).contains(true);
       Map<String, Object> schema = sent(tool.parameters().orElseThrow());
@@ -900,7 +907,7 @@ class OpenAiResponsesRequestsTest {
                   .orElseThrow()
                   .function()
                   .orElseThrow()
-                  .name())
+                  .nameOrThrow())
           .isEqualTo("lookup");
     }
 
@@ -922,9 +929,9 @@ class OpenAiResponsesRequestsTest {
 
     var format = params(request).text().orElseThrow().format().orElseThrow().asJsonSchema();
 
-    assertThat(format.name()).isEqualTo("answer");
+    assertThat(format.nameOrThrow()).isEqualTo("answer");
     assertThat(format.strict()).contains(true);
-    assertThat(sent(format.schema())).containsEntry("required", List.of("q", "reason"));
+    assertThat(sent(format.schemaOrThrow())).containsEntry("required", List.of("q", "reason"));
   }
 
   @Test
@@ -949,7 +956,7 @@ class OpenAiResponsesRequestsTest {
     var format = params(request).text().orElseThrow().format().orElseThrow().asJsonSchema();
 
     assertThat(format.strict()).contains(false);
-    assertThat(sent(format.schema())).containsEntry("type", "array");
+    assertThat(sent(format.schemaOrThrow())).containsEntry("type", "array");
     assertThat(LogCapture.warnings(events))
         .containsExactly(
             "The answer's shape is asked for without strict mode: its schema uses array at the"
