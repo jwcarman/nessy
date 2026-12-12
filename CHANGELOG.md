@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`JdbcBackendAutoConfiguration.NessySchema` carries its `DataSource`**, the database whose
   tables the initializers have made. It was an empty record; how it is used is unchanged.
 - **MCP Java SDK 2.2.0.**
+- **Google Gen AI Java SDK 2.8.0** (was 1.75.0). The Gemini clients Nessy builds (inference and
+  embedding) now call the Gemini Developer API's `v1` rather than `v1beta`, the SDK's new default.
+  On `v1` the `gemini-*-latest` aliases and some `-preview` models are not served; to keep
+  `v1beta`, set `GOOGLE_GENAI_API_VERSION=v1beta`, or hand in your own `Client` through
+  `client(...)`. A client handed in is unaffected.
 
 ## [0.8.0] - 2026-11-27
 
