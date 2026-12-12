@@ -117,6 +117,10 @@ public final class AnthropicRequests {
   private static final String BLOCK_BINDING = "block_binding";
 
   private static final String THINKING = "thinking";
+
+  /** The most characters of base64 this wire takes for one image. */
+  private static final int IMAGE_CEILING = 10_000_000;
+
   private static final JsonValue BETWEEN_TOOLS = JsonValue.from(Map.of("type", "between_tools"));
   private static final JsonValue DROP_MISMATCHED =
       JsonValue.from(Map.of("prefix_mismatch_behavior", "drop_block"));
@@ -766,9 +770,6 @@ public final class AnthropicRequests {
   private static String omitted(Block.Media media) {
     return "[" + media.mediaType() + " omitted: this model cannot read it]";
   }
-
-  /** The most characters of base64 this wire takes for one image. */
-  private static final int IMAGE_CEILING = 10_000_000;
 
   /**
    * One media block as this wire takes it: an image or a document by its type, or the note.

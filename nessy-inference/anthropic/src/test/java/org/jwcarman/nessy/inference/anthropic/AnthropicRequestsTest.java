@@ -1945,16 +1945,6 @@ class AnthropicRequestsTest {
   }
 
   @Nested
-  class AMediaBlock {
-
-    @Test
-    void media_in_prose_is_the_note() {
-      assertThat(AnthropicRequests.text(List.of(Block.Media.of("image/png", new byte[] {1}))))
-          .isEqualTo("[image/png omitted: this model cannot read it]");
-    }
-  }
-
-  @Nested
   class Media {
 
     private static final String NOTE_UNREADABLE = " omitted: this model cannot read it]";
@@ -1966,6 +1956,12 @@ class AnthropicRequestsTest {
 
     private static Block.Media imageOfLength(int characters) {
       return new Block.Media("image/png", "A".repeat(characters), Optional.empty());
+    }
+
+    @Test
+    void media_in_prose_is_the_note() {
+      assertThat(AnthropicRequests.text(List.of(Block.Media.of("image/png", new byte[] {1}))))
+          .isEqualTo("[image/png omitted: this model cannot read it]");
     }
 
     @Test
