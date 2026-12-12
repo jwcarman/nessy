@@ -329,7 +329,6 @@ main#log {
 
 /* What the agent does on the way, and what the page says itself: quieter than messages. */
 .line.tool,
-.line.thinking,
 .line.system {
   font-size: 0.82rem;
   color: var(--muted);
@@ -343,26 +342,99 @@ main#log {
   margin-left: 0.6rem;
 }
 
-.line.thinking {
-  align-self: flex-start;
-  padding: 0 0.85rem;
-  font-style: italic;
-}
-
 .line.system {
   align-self: center;
   text-align: center;
   max-width: 90%;
 }
 
-/* A tool line is the record of a call and is not drawn: the calls are chips along the bottom of
-   the answer that followed them. A person's answer to a card is folded the same way. */
+/* The lines a turn's steps block is drawn from are the record and are not drawn themselves: tool
+   lines, a person's answer to a card, thinking, and what the model said before calling a tool. */
 .line.tool,
-.line.system[data-tool] {
+.line.system[data-tool],
+.line.thinking,
+.line.assistant.commentary {
   display: none;
 }
 
-/* The strip along the bottom of an answer: chips on the left, the copy button on the right. */
+/* A turn's steps block: what it did on the way to its answer, one quiet line above it until the
+   person opens it. */
+.steps {
+  align-self: flex-start;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+.steps-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.steps-head:hover {
+  color: var(--fg);
+}
+
+.steps-head::before {
+  content: "▸";
+  font-size: 0.7rem;
+}
+
+.steps-head[aria-expanded="true"]::before {
+  content: "▾";
+}
+
+.steps[data-running="yes"] .steps-head {
+  font-style: italic;
+}
+
+/* While the turn works, the last few lines of its thinking, the older ones fading out at the top. */
+.steps-tail {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 3.9em;
+  margin-top: 0.3rem;
+  overflow: hidden;
+  line-height: 1.3;
+  font-style: italic;
+  white-space: pre-wrap;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 65%);
+  mask-image: linear-gradient(to bottom, transparent, #000 65%);
+}
+
+.steps-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+}
+
+.steps-thought,
+.steps-said {
+  white-space: pre-wrap;
+}
+
+.steps-thought {
+  font-style: italic;
+}
+
+.steps-said {
+  color: var(--fg);
+}
+
+/* The strip along the bottom of an answer: its copy button, on the right. */
 .foot {
   display: flex;
   align-items: flex-start;
@@ -419,16 +491,6 @@ main#log {
   color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-#typing .chips:empty {
-  display: none;
-}
-
-#typing .chips {
-  flex-basis: 100%;
-  padding-top: 0.4rem;
-  border-top: 1px solid var(--border);
 }
 
 /* The copy button: a Lucide icon, its words kept in the page as its name and not drawn. The icon
