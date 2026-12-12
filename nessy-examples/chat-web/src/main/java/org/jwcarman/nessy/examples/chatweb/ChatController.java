@@ -134,10 +134,11 @@ public class ChatController {
     if (body.text() == null || body.text().isBlank()) {
       return ResponseEntity.badRequest().body(Map.of("error", "a message needs some text"));
     }
-    ChatInput input = new ChatInput(body.text(), body.attachments());
+    ChatInput input;
     try {
       // Media refuses what it cannot carry; building the blocks here, before tell, means a refused
       // attachment is a 400 and nothing is queued. The renderer builds the same blocks later.
+      input = new ChatInput(body.text(), body.attachments());
       input.blocks();
     } catch (IllegalArgumentException refused) {
       return ResponseEntity.badRequest().body(Map.of("error", refused.getMessage()));
@@ -268,7 +269,8 @@ public class ChatController {
   }
 
   /**
-   * The prose in a list of blocks: text and commentary, joined; provider payloads are not prose.
+   * The prose in a list of blocks: text and commentary, joined, with media as its summary; provider
+   * payloads are not prose.
    */
   private static String text(List<? extends Block> blocks) {
     return blocks.stream()

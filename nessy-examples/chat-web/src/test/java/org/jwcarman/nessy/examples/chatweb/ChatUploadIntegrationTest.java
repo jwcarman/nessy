@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -121,6 +122,20 @@ class ChatUploadIntegrationTest {
       int status = chat.say(agentId, "what is this?", List.of(bad));
 
       assertThat(status).isEqualTo(400);
+      assertThat(chat.state(agentId).transcript()).isEmpty();
+    }
+
+    @Test
+    void a_null_attachment_or_a_missing_field_is_a_bad_request_and_nothing_is_queued() {
+      ChatClient chat = chat();
+      String agentId = UUID.randomUUID().toString();
+
+      int nullElement = chat.say(agentId, "look", Collections.singletonList(null));
+      int noData =
+          chat.say(agentId, "look", List.of(new ChatInput.Attachment("a.png", "image/png", null)));
+
+      assertThat(nullElement).isEqualTo(400);
+      assertThat(noData).isEqualTo(400);
       assertThat(chat.state(agentId).transcript()).isEmpty();
     }
 

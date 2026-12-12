@@ -17,6 +17,7 @@ package org.jwcarman.nessy.examples.chatweb;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.jwcarman.nessy.api.block.Block;
 
@@ -30,7 +31,14 @@ public record ChatInput(String text, List<Attachment> attachments) {
   public record Attachment(String name, String mediaType, String data) {}
 
   public ChatInput {
-    attachments = attachments == null ? List.of() : List.copyOf(attachments);
+    attachments = attachments == null ? List.of() : copyOfAttachments(attachments);
+  }
+
+  private static List<Attachment> copyOfAttachments(List<Attachment> attachments) {
+    if (attachments.stream().anyMatch(Objects::isNull)) {
+      throw new IllegalArgumentException("an attachment may not be null");
+    }
+    return List.copyOf(attachments);
   }
 
   /**
@@ -41,6 +49,12 @@ public record ChatInput(String text, List<Attachment> attachments) {
     List<Block.InputContent> blocks = new ArrayList<>();
     blocks.add(new Block.Text(text));
     for (Attachment attachment : attachments) {
+      if (attachment.mediaType() == null) {
+        throw new IllegalArgumentException("an attachment needs a mediaType");
+      }
+      if (attachment.data() == null) {
+        throw new IllegalArgumentException("an attachment needs data");
+      }
       Optional<String> name =
           attachment.name() == null || attachment.name().isBlank()
               ? Optional.empty()
