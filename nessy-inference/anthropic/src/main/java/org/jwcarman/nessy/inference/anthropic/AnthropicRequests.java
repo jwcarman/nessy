@@ -16,12 +16,17 @@
 package org.jwcarman.nessy.inference.anthropic;
 
 import com.anthropic.core.JsonValue;
+import com.anthropic.models.messages.Base64ImageSource;
+import com.anthropic.models.messages.Base64PdfSource;
 import com.anthropic.models.messages.CacheControlEphemeral;
 import com.anthropic.models.messages.ContentBlockParam;
+import com.anthropic.models.messages.DocumentBlockParam;
+import com.anthropic.models.messages.ImageBlockParam;
 import com.anthropic.models.messages.JsonOutputFormat;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.OutputConfig;
+import com.anthropic.models.messages.PlainTextSource;
 import com.anthropic.models.messages.RedactedThinkingBlockParam;
 import com.anthropic.models.messages.TextBlockParam;
 import com.anthropic.models.messages.ThinkingBlockParam;
@@ -32,6 +37,7 @@ import com.anthropic.models.messages.ToolChoiceAny;
 import com.anthropic.models.messages.ToolChoiceNone;
 import com.anthropic.models.messages.ToolResultBlockParam;
 import com.anthropic.models.messages.ToolUseBlockParam;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -425,23 +431,47 @@ public final class AnthropicRequests {
    */
   private static ContentBlockParam answering(ToolOutcome outcome) {
     return switch (outcome) {
-      case ToolOutcome.Succeeded(CallId id, var blocks) -> result(id, text(blocks), false);
-      case ToolOutcome.Failed(CallId id, String message) -> result(id, message, true);
+      case ToolOutcome.Succeeded(CallId id, var blocks) ->
+          result(id, blocks.stream().map(AnthropicRequests::resultBlock).toList(), false);
+      case ToolOutcome.Failed(CallId id, String message) ->
+          result(id, List.of(textBlock(message)), true);
       case ToolOutcome.Denied(CallId id, String reason) ->
-          result(id, "This call was not run because it was not permitted: " + reason, true);
+          result(
+              id,
+              List.of(textBlock("This call was not run because it was not permitted: " + reason)),
+              true);
     };
   }
 
-  private static ContentBlockParam result(CallId id, String content, boolean isError) {
+  private static ContentBlockParam result(
+      CallId id, List<ToolResultBlockParam.Content.Block> content, boolean isError) {
     return ContentBlockParam.ofToolResult(
         ToolResultBlockParam.builder()
             .toolUseId(id.value())
-            .contentOfBlocks(
-                List.of(
-                    ToolResultBlockParam.Content.Block.ofText(
-                        TextBlockParam.builder().text(content).build())))
+            .contentOfBlocks(content)
             .isError(isError)
             .build());
+  }
+
+  private static ToolResultBlockParam.Content.Block textBlock(String text) {
+    return ToolResultBlockParam.Content.Block.ofText(TextBlockParam.builder().text(text).build());
+  }
+
+  /** One block of a tool's answer, in the shape this wire takes it: text, image or document. */
+  private static ToolResultBlockParam.Content.Block resultBlock(Block.ToolResultContent block) {
+    return switch (block) {
+      case Block.Text(String text) -> textBlock(text);
+      case Block.Media media -> {
+        ContentBlockParam sent = media(media);
+        if (sent.isImage()) {
+          yield ToolResultBlockParam.Content.Block.ofImage(sent.asImage());
+        }
+        if (sent.isDocument()) {
+          yield ToolResultBlockParam.Content.Block.ofDocument(sent.asDocument());
+        }
+        yield textBlock(sent.asText().text());
+      }
+    };
   }
 
   /**
@@ -515,12 +545,21 @@ public final class AnthropicRequests {
     return marked;
   }
 
-  /** The block with the marker on it, for the three kinds this adapter sends that may carry one. */
+  /** The block with the marker on it, for the five kinds this adapter sends that may carry one. */
   private static Optional<ContentBlockParam> carrying(
       ContentBlockParam block, CacheControlEphemeral marker) {
     if (block.isText()) {
       return Optional.of(
           ContentBlockParam.ofText(block.asText().toBuilder().cacheControl(marker).build()));
+    }
+    if (block.isImage()) {
+      return Optional.of(
+          ContentBlockParam.ofImage(block.asImage().toBuilder().cacheControl(marker).build()));
+    }
+    if (block.isDocument()) {
+      return Optional.of(
+          ContentBlockParam.ofDocument(
+              block.asDocument().toBuilder().cacheControl(marker).build()));
     }
     if (block.isToolUse()) {
       return Optional.of(
@@ -637,9 +676,7 @@ public final class AnthropicRequests {
           text.isEmpty()
               ? Optional.empty()
               : Optional.of(ContentBlockParam.ofText(TextBlockParam.builder().text(text).build()));
-      case Block.Media media ->
-          Optional.of(
-              ContentBlockParam.ofText(TextBlockParam.builder().text(omitted(media)).build()));
+      case Block.Media media -> Optional.of(media(media));
       case Block.Provider(String vendor, String payload) -> ours(vendor, payload, mapper);
       case Block.ToolCall(CallId id, var name, String arguments) ->
           Optional.of(
@@ -705,7 +742,7 @@ public final class AnthropicRequests {
   }
 
   /**
-   * The text of a run of blocks, and only the text.
+   * The text of a run of blocks: what a person reads, plus the note that stands where media is.
    *
    * <p>Exhaustive, so a new block kind has to say here whether it is something a person reads. A
    * call travels as its own content block rather than in prose, and a vendor's reasoning state
@@ -728,5 +765,52 @@ public final class AnthropicRequests {
 
   private static String omitted(Block.Media media) {
     return "[" + media.mediaType() + " omitted: this model cannot read it]";
+  }
+
+  /** The most characters of base64 this wire takes for one image. */
+  private static final int IMAGE_CEILING = 10_000_000;
+
+  /**
+   * One media block as this wire takes it: an image or a document by its type, or the note.
+   *
+   * <p>Four image types, PDF and plain text are all the wire reads; anything else, and an image
+   * past the wire's ceiling, is said in words rather than sent to be refused.
+   */
+  private static ContentBlockParam media(Block.Media media) {
+    return switch (media.mediaType()) {
+      case "image/jpeg", "image/png", "image/gif", "image/webp" ->
+          media.data().length() > IMAGE_CEILING
+              ? note("[" + media.mediaType() + " omitted: larger than this model accepts]")
+              : ContentBlockParam.ofImage(
+                  ImageBlockParam.builder()
+                      .source(
+                          Base64ImageSource.builder()
+                              .data(media.data())
+                              .mediaType(Base64ImageSource.MediaType.of(media.mediaType()))
+                              .build())
+                      .build());
+      case "application/pdf" -> {
+        DocumentBlockParam.Builder document =
+            DocumentBlockParam.builder()
+                .source(Base64PdfSource.builder().data(media.data()).build());
+        media.name().ifPresent(document::title);
+        yield ContentBlockParam.ofDocument(document.build());
+      }
+      case "text/plain" -> {
+        DocumentBlockParam.Builder document =
+            DocumentBlockParam.builder()
+                .source(
+                    PlainTextSource.builder()
+                        .data(new String(media.bytes(), StandardCharsets.UTF_8))
+                        .build());
+        media.name().ifPresent(document::title);
+        yield ContentBlockParam.ofDocument(document.build());
+      }
+      default -> note(omitted(media));
+    };
+  }
+
+  private static ContentBlockParam note(String text) {
+    return ContentBlockParam.ofText(TextBlockParam.builder().text(text).build());
   }
 }

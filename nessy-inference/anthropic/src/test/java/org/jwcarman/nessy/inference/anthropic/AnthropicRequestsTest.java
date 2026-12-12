@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.inference.anthropic;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -1947,21 +1948,153 @@ class AnthropicRequestsTest {
   class AMediaBlock {
 
     @Test
-    void media_is_sent_as_the_note_until_this_adapter_maps_it() {
-      Turn asking =
-          new Turn(
-              new TurnId(1),
-              new Input(new Seq(1), List.of(Block.Media.of("image/png", new byte[] {1}))),
-              List.of(),
-              null);
-
-      var blocks = blocksOf(params(List.of(asking)));
-
-      assertThat(blocks).hasSize(1);
-      assertThat(blocks.getFirst().asText().text())
-          .isEqualTo("[image/png omitted: this model cannot read it]");
+    void media_in_prose_is_the_note() {
       assertThat(AnthropicRequests.text(List.of(Block.Media.of("image/png", new byte[] {1}))))
           .isEqualTo("[image/png omitted: this model cannot read it]");
+    }
+  }
+
+  @Nested
+  class Media {
+
+    private static final String NOTE_UNREADABLE = " omitted: this model cannot read it]";
+    private static final String NOTE_LARGER = " omitted: larger than this model accepts]";
+
+    private static Turn asking(Block.InputContent... blocks) {
+      return new Turn(new TurnId(1), new Input(new Seq(1), List.of(blocks)), List.of(), null);
+    }
+
+    private static Block.Media imageOfLength(int characters) {
+      return new Block.Media("image/png", "A".repeat(characters), Optional.empty());
+    }
+
+    @Test
+    void an_input_with_text_an_image_and_a_pdf_is_sent_in_order() {
+      Block.Media png = Block.Media.of("image/png", new byte[] {1, 2, 3});
+      Block.Media pdf = Block.Media.of("application/pdf", new byte[] {4, 5, 6}, "q3-report");
+
+      var blocks = blocksOf(params(List.of(asking(new Block.Text("look"), png, pdf))));
+
+      assertThat(blocks).hasSize(3);
+      assertThat(blocks.get(0).asText().text()).isEqualTo("look");
+      var image = blocks.get(1).asImage().source().asBase64();
+      assertThat(image.data()).isEqualTo(png.data());
+      assertThat(image.mediaType().asString()).isEqualTo("image/png");
+      var document = blocks.get(2).asDocument();
+      assertThat(document.source().asBase64().data()).isEqualTo(pdf.data());
+      assertThat(document.title()).contains("q3-report");
+    }
+
+    @Test
+    void a_pdf_without_a_name_has_no_title() {
+      var blocks =
+          blocksOf(
+              params(List.of(asking(Block.Media.of("application/pdf", new byte[] {4, 5, 6})))));
+
+      assertThat(blocks.getFirst().asDocument().title()).isEmpty();
+    }
+
+    @Test
+    void plain_text_is_sent_as_a_plain_text_document() {
+      var blocks =
+          blocksOf(
+              params(
+                  List.of(
+                      asking(
+                          Block.Media.of("text/plain", "hello".getBytes(UTF_8), "greeting.txt")))));
+
+      var document = blocks.getFirst().asDocument();
+      assertThat(document.source().asText().data()).isEqualTo("hello");
+      assertThat(document.title()).contains("greeting.txt");
+    }
+
+    @Test
+    void a_media_type_this_wire_does_not_take_is_the_note() {
+      var blocks =
+          blocksOf(
+              params(
+                  List.of(
+                      asking(
+                          Block.Media.of("image/heic", new byte[] {1}),
+                          Block.Media.of("text/csv", new byte[] {2})))));
+
+      assertThat(blocks).hasSize(2);
+      assertThat(blocks.get(0).asText().text()).isEqualTo("[image/heic" + NOTE_UNREADABLE);
+      assertThat(blocks.get(1).asText().text()).isEqualTo("[text/csv" + NOTE_UNREADABLE);
+    }
+
+    @Test
+    void an_image_over_the_ceiling_is_the_note() {
+      var blocks =
+          blocksOf(params(List.of(asking(imageOfLength(10_000_004), imageOfLength(10_000_000)))));
+
+      assertThat(blocks).hasSize(2);
+      assertThat(blocks.get(0).asText().text()).isEqualTo("[image/png" + NOTE_LARGER);
+      assertThat(blocks.get(1).isImage()).isTrue();
+    }
+
+    @Test
+    void a_tool_result_carries_text_and_an_image() {
+      Block.Media png = Block.Media.of("image/png", new byte[] {1, 2, 3});
+      Block.Media pdf = Block.Media.of("application/pdf", new byte[] {4, 5, 6}, "report");
+      Block.Media text = Block.Media.of("text/plain", "plain".getBytes(UTF_8));
+      Block.Media unknown = Block.Media.of("audio/ogg", new byte[] {7});
+      Turn turn =
+          new Turn(
+              new TurnId(1),
+              asked(1, "chart please"),
+              List.of(
+                  exchangeOf(
+                      new Seq(2),
+                      List.of(
+                          new Block.ToolCall(
+                              new CallId("call_1"), new ToolName("chart"), "{\"q\":\"x\"}")),
+                      List.of(
+                          new ToolOutcome.Succeeded(
+                              new CallId("call_1"),
+                              List.of(new Block.Text("chart"), png, pdf, text, unknown))))),
+              new TurnResult.Answered(List.of(new Block.Text("done"))));
+
+      var result = blocksOf(params(List.of(turn))).get(2).asToolResult();
+
+      assertThat(result.isError()).contains(false);
+      var content = result.content().orElseThrow().blocks().orElseThrow();
+      assertThat(content).hasSize(5);
+      assertThat(content.get(0).asText().text()).isEqualTo("chart");
+      assertThat(content.get(1).asImage().source().asBase64().data()).isEqualTo(png.data());
+      assertThat(content.get(2).asDocument().source().asBase64().data()).isEqualTo(pdf.data());
+      assertThat(content.get(3).asDocument().source().asText().data()).isEqualTo("plain");
+      assertThat(content.get(4).asText().text()).isEqualTo("[audio/ogg" + NOTE_UNREADABLE);
+    }
+
+    @Test
+    void a_user_message_ending_in_an_image_carries_the_cache_marker() {
+      var blocks =
+          blocksOf(
+              params(
+                  List.of(
+                      asking(new Block.Text("look"), Block.Media.of("image/png", new byte[] {1}))),
+                  AnthropicCacheTtl.FIVE_MINUTES));
+
+      assertThat(blocks).hasSize(2);
+      assertThat(blocks.get(0).asText().cacheControl()).isEmpty();
+      assertThat(blocks.get(1).asImage().cacheControl()).isPresent();
+    }
+
+    @Test
+    void a_user_message_ending_in_a_document_carries_the_cache_marker() {
+      var blocks =
+          blocksOf(
+              params(
+                  List.of(
+                      asking(
+                          new Block.Text("read"),
+                          Block.Media.of("application/pdf", new byte[] {1}))),
+                  AnthropicCacheTtl.FIVE_MINUTES));
+
+      assertThat(blocks).hasSize(2);
+      assertThat(blocks.get(0).asText().cacheControl()).isEmpty();
+      assertThat(blocks.get(1).asDocument().cacheControl()).isPresent();
     }
   }
 }
