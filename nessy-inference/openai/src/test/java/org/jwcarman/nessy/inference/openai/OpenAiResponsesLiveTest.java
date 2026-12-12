@@ -572,13 +572,34 @@ class OpenAiResponsesLiveTest {
       InferenceResult result = provider.infer(request, narrated);
 
       assertThat(result).isInstanceOf(InferenceResult.Answer.class);
-      assertThat(narrated.fragments())
-          .as("the summary arrives as thinking, streamed or whole")
-          .anyMatch(fragment -> "thinking".equals(fragment.kind()));
-      assertThat(((InferenceResult.Answer) result).blocks())
+      List<Block.Provider> kept =
+          ((InferenceResult.Answer) result)
+              .blocks().stream()
+                  .filter(Block.Provider.class::isInstance)
+                  .map(Block.Provider.class::cast)
+                  .toList();
+      assertThat(kept)
           .as("the encrypted reasoning item is kept beside the answer: " + result)
-          .anyMatch(Block.Provider.class::isInstance);
+          .isNotEmpty();
+      // Measured 2026-12-12: gpt-6.2-sol writes a summary only sometimes, even when asked for a
+      // detailed one -- a run may reason for hundreds of tokens and return every summary empty.
+      // So what is asserted is the adapter's promise: thinking is narrated exactly when a kept
+      // reasoning item carries summary text, whether it was streamed or arrived whole.
+      boolean summarized = kept.stream().anyMatch(OpenAiResponsesLiveTest::carriesSummaryText);
+      assertThat(narrated.fragments().stream().anyMatch(f -> "thinking".equals(f.kind())))
+          .as("thinking is narrated exactly when the model wrote a summary: " + kept)
+          .isEqualTo(summarized);
     }
+  }
+
+  private static boolean carriesSummaryText(Block.Provider block) {
+    JsonNode summary = MAPPER.readTree(block.payload()).path("summary");
+    for (JsonNode part : summary) {
+      if (!part.path("text").asString("").isEmpty()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ---- a reply cut off at the output limit ----------------------------------------------
