@@ -593,21 +593,25 @@ function placeFor(turn) {
 // no trace in it); those stay on screen as typed.
 function takeTyped(userText) {
   const taken = [];
+  let takenFiles = "";
   let from = 0;
   let lastTaken = -1;
   pendingTyped.forEach((typed, index) => {
     const text = typed.dataset.said ?? typed.textContent;
-    // A line with files may end where the summaries begin, and only if its own summaries are there.
+    // A text may end where the summaries begin: the summaries of the lines taken so far, then its
+    // own, must start exactly there. A line with no files after none taken never ends that way.
     const files = typed.dataset.files ?? "";
+    const suffix = takenFiles + files;
     for (let at = userText.indexOf(text, from); at !== -1; at = userText.indexOf(text, at + 1)) {
       const starts = at === 0 || userText.startsWith("\n\n", at - 2);
       const end = at + text.length;
       const ends =
         end === userText.length ||
         userText.startsWith("\n\n", end) ||
-        (files !== "" && userText[end] === "[" && userText.includes(files, end));
+        (suffix !== "" && userText.startsWith(suffix, end));
       if (starts && ends) {
         taken.push(typed);
+        takenFiles += files;
         lastTaken = index;
         from = end;
         return;
@@ -992,7 +996,10 @@ async function send(event) {
   // agent was given, and messages sent while it was busy are one line there, joined. Sending
   // brings the view back to the newest line.
   following = true;
-  const files = sent.map((file) => `[${file.mediaType} "${file.name}"]`).join("");
+  // As the server renders it: a blank name is no name.
+  const files = sent
+    .map((file) => (file.name?.trim() ? `[${file.mediaType} "${file.name}"]` : `[${file.mediaType}]`))
+    .join("");
   const typed = appendLine("user", text + files, null);
   typed.dataset.said = text;
   typed.dataset.files = files;
