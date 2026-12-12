@@ -547,12 +547,25 @@ class OpenAiResponsesLiveTest {
    */
   @Test
   void a_reasoning_summary_is_narrated_as_thinking() {
+    // Measured 2026-12-12: gpt-6.2-sol skips reasoning entirely for 17 x 23, so the question has
+    // to be one a model must think about. It also streams no summary deltas: the summary arrives
+    // only in the finished reasoning item. High effort can spend more than the shared 4096-token
+    // limit before it answers, hence the larger one here.
+    String puzzle =
+        "Four people must cross a bridge at night with one torch. At most two cross at a time,"
+            + " the torch must be carried on every crossing, and a pair walks at the slower one's"
+            + " pace. They take 1, 2, 5 and 10 minutes. What is the shortest total time? Work it"
+            + " out.";
     InferenceRequest request =
         new InferenceRequest(
             new SystemPrompt("You are a careful assistant."),
-            InferenceContext.of(List.of(turn("What is 17 times 23? Work it out.", List.of()))),
+            InferenceContext.of(List.of(turn(puzzle, List.of()))),
             Toolset.none(),
-            reasoning(OpenAiReasoningEffort.MEDIUM, OpenAiReasoningSummary.DETAILED));
+            new InferenceOptions(
+                REASONING_MODEL,
+                16_000,
+                reasoning(OpenAiReasoningEffort.HIGH, OpenAiReasoningSummary.DETAILED)
+                    .properties()));
 
     try (OpenAiResponsesInferenceProvider provider = provider()) {
       Narration narrated = new Narration();
@@ -560,7 +573,7 @@ class OpenAiResponsesLiveTest {
 
       assertThat(result).isInstanceOf(InferenceResult.Answer.class);
       assertThat(narrated.fragments())
-          .as("the summary deltas arrive as thinking")
+          .as("the summary arrives as thinking, streamed or whole")
           .anyMatch(fragment -> "thinking".equals(fragment.kind()));
       assertThat(((InferenceResult.Answer) result).blocks())
           .as("the encrypted reasoning item is kept beside the answer: " + result)
