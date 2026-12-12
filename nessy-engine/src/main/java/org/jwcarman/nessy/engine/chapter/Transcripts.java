@@ -134,7 +134,10 @@ public final class Transcripts {
     };
   }
 
-  /** The words in a run of blocks: text and commentary joined by newlines, the rest skipped. */
+  /**
+   * The words in a run of blocks: text and commentary joined by newlines, media as its summary,
+   * calls and provider payloads skipped.
+   */
   public static String text(List<? extends Block> blocks) {
     return blocks.stream()
         .map(block ->

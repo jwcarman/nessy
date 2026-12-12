@@ -438,7 +438,7 @@ public final class GeminiRequests {
         .build();
   }
 
-  /** The text of a run of blocks, and only the text. */
+  /** The text of a run of blocks; media becomes its note, calls and provider payloads nothing. */
   static String text(List<? extends Block> blocks) {
     StringBuilder text = new StringBuilder();
     for (Block block : blocks) {
