@@ -201,7 +201,7 @@
     <!-- Condition-based waiting for concurrency tests (S2925: no Thread.sleep in tests). Managed
          here directly, unlike nessy-autoconfigure, which inherits the version from its own Boot
          BOM import — nessy-console pulls no Spring BOM at all. -->
-    <awaitility.version>4.3.0</awaitility.version>
+    <awaitility.version>4.4.0</awaitility.version>
     <postgresql.version>42.7.15</postgresql.version>
     <!-- The MCP Java SDK's 2.0.0 line splits its JSON backend into a separate artifact
          (mcp-json-jackson2 vs. mcp-json-jackson3); nessy-tool-mcp pulls the core artifact
