@@ -39,7 +39,6 @@ const textInput = document.getElementById("text");
 const working = document.getElementById("working");
 const typing = document.getElementById("typing");
 const typingClock = document.getElementById("typing-clock");
-const typingChips = document.getElementById("typing-chips");
 const themeButton = document.getElementById("theme");
 const newChatButton = document.getElementById("new-chat");
 const confirmNew = document.getElementById("confirm-new");
@@ -157,9 +156,18 @@ let lastScrollTop = 0;
 let toDraw = new Set();
 // The countdown on the approval cards, while there are cards.
 let ticking = null;
+// How many seconds each turn the page watched from its start worked before its answer was being
+// written, for its steps block's heading.
+let turnSeconds = new Map();
+// The turns whose steps block the person opened, and in each the request line of the chip that is
+// open, so a block drawn again as the turn goes on stays as the person left it.
+let openSteps = new Set();
+let openChips = new Map();
+// The turns whose steps block is waiting to be drawn again at the next frame.
+let stepsToDraw = new Set();
 // The turn being narrated, and what the page has drawn of it so far: whether it saw the turn
-// start (and so every event of it since), whether the current model call streamed its words, the
-// bubble those words go into, and the thinking line. Reset in one place, follow().
+// start (and so every event of it since) and when, whether the current model call streamed its
+// words, the bubble those words go into, and the thinking line. Reset in one place, follow().
 let live = null;
 follow(null);
 
@@ -167,7 +175,7 @@ follow(null);
 // writing is complete now.
 function follow(turn, watched = false) {
   if (live !== null && live.bubble !== null) finishAnswer(live.bubble);
-  live = { turn, watched, streamed: false, bubble: null, thinking: null };
+  live = { turn, watched, startedAt: Date.now(), streamed: false, bubble: null, thinking: null };
   drawTyping();
 }
 
@@ -216,10 +224,13 @@ function setWorking(isWorking) {
 }
 
 function tickWorking() {
-  const seconds = Math.floor((Date.now() - workingSince) / 1000);
+  typingClock.textContent = clockText(Math.floor((Date.now() - workingSince) / 1000));
+}
+
+// Seconds as the page shows a length of time: "9s" under a minute, "1:05" from one.
+function clockText(seconds) {
   const minutes = Math.floor(seconds / 60);
-  typingClock.textContent =
-    minutes === 0 ? `${seconds}s` : `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+  return minutes === 0 ? `${seconds}s` : `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 // The typing bubble is the reply before it has words. It shows while the agent works, until the
@@ -229,14 +240,6 @@ function tickWorking() {
 function drawTyping() {
   const writing = live !== null && live.bubble !== null;
   typing.hidden = working.hidden || working.dataset.waiting === "yes" || writing;
-  if (!typing.hidden && live !== null && live.turn !== null) {
-    // The calls under way since the last answer, as chips on the typing bubble.
-    const marker = makeLine("marker", "", live.turn);
-    log.appendChild(marker);
-    const calls = callsAmong(linesBefore(marker));
-    marker.remove();
-    drawChips(typingChips, calls);
-  }
   keepView();
 }
 
@@ -301,9 +304,10 @@ function finishAnswer(line) {
 
 // The tool calls are chips. A tool line in the log is the record: a request ("🔧 name: what")
 // or, for one that is not, the outcome of the request before it with that name. The lines are
-// kept but not drawn; what is drawn is a row of chips, one per request, in the order they ran,
-// each with a check when its call is done and a cross when it failed or was denied. A chip opens
-// to show the request's line, the person's answer to its card, and its outcome.
+// kept but not drawn; what is drawn, in the turn's steps block, is a row of chips, one per
+// request, in the order they ran, each with a check when its call is done and a cross when it
+// failed or was denied. A chip opens to show the request's line, the person's answer to its card,
+// and its outcome.
 function isRequest(line) {
   return line.classList.contains("tool") && line.textContent.startsWith("🔧 ");
 }
@@ -363,12 +367,17 @@ function makeChip(call) {
 }
 
 // Draws a row of chips for the calls into an element, with one open call's lines under the row.
-function drawChips(into, calls, open = null) {
+// Which call is open is told to `remember`, so the row can be drawn again the same way.
+function drawChips(into, calls, open = null, remember = () => {}) {
   into.replaceChildren();
   for (const call of calls) {
     const chip = makeChip(call);
     if (call === open) chip.dataset.open = "yes";
-    chip.addEventListener("click", () => drawChips(into, calls, open === call ? null : call));
+    chip.addEventListener("click", () => {
+      const next = open === call ? null : call;
+      remember(next);
+      drawChips(into, calls, next, remember);
+    });
     into.appendChild(chip);
   }
   if (open !== null) {
@@ -385,39 +394,180 @@ function drawChips(into, calls, open = null) {
   keepView();
 }
 
-// The lines of a turn before a given line and after its previous answer: the calls that answer
-// belongs to.
-function linesBefore(line) {
-  const before = [];
-  for (let at = line.previousSibling; at !== null; at = at.previousSibling) {
-    if (at.dataset.turn !== line.dataset.turn) break;
-    if (at.classList.contains("assistant") || at.classList.contains("user")) break;
-    before.unshift(at);
-  }
-  return before;
+// The steps block. What a turn did on the way to its answer -- the model's thinking, what it said
+// before calling a tool, and the calls -- is one quiet block per turn, above the turn's answer, so
+// the answer is the only bubble that reads as one. The lines it is drawn from stay in the log as
+// the record, not drawn themselves, as the tool lines always were.
+//
+// What the model said is commentary when the turn called a tool after it: words that end in a call
+// are on the way to the answer. A turn's last words with no call after them are its answer. Live,
+// words stream into a bubble before the page can know which they are; a request that follows them
+// makes them commentary, and they move into the block.
+//
+// The block is closed unless the person opens it. While the turn is in progress and no answer is
+// being written, a closed block shows the last few lines of what the model is thinking, or last
+// said, fading at the top. Its heading says how long a turn the page watched took and how many
+// tools it called. Thinking is narrated live and the story does not keep it, so a turn drawn from
+// the state shows what it said and the calls it made.
+function isWork(line, at, lastRequest) {
+  if (line.classList.contains("thinking") || line.classList.contains("tool")) return true;
+  if (line.classList.contains("system")) return line.dataset.tool !== undefined;
+  return line.classList.contains("assistant") && at < lastRequest;
 }
 
-// Gives an answer its chips from the calls before it, if there were any, in the strip along its
-// bottom, before the copy button.
-function attachChips(line) {
-  const calls = callsAmong(linesBefore(line));
-  if (calls.length === 0) return;
-  let row = line.querySelector(".chips");
-  if (row === null) {
-    row = document.createElement("div");
+function drawSteps(turn) {
+  if (turn === null) return;
+  stepsToDraw.delete(turn);
+  const lines = linesOf(turn);
+  const lastRequest = lines.findLastIndex(isRequest);
+  const work = lines.filter((line, at) => isWork(line, at, lastRequest));
+  for (const line of lines) {
+    if (line.classList.contains("assistant")) {
+      line.classList.toggle("commentary", work.includes(line));
+    }
+  }
+  let steps = log.querySelector(`[data-steps-of="${turn}"]`);
+  if (work.length === 0) {
+    if (steps !== null) steps.remove();
+    keepView();
+    return;
+  }
+  if (steps === null) steps = makeSteps(turn);
+  if (steps.nextSibling !== work[0]) log.insertBefore(steps, work[0]);
+  fillSteps(steps, turn, work);
+  keepView();
+}
+
+// A thinking line streams in many small pieces; its block is drawn again at most once a frame.
+function stepsSoon(turn) {
+  if (turn === null || stepsToDraw.has(turn)) return;
+  stepsToDraw.add(turn);
+  requestAnimationFrame(() => {
+    if (stepsToDraw.has(turn)) drawSteps(turn);
+  });
+}
+
+function makeSteps(turn) {
+  const steps = document.createElement("div");
+  steps.className = "steps";
+  steps.dataset.stepsOf = String(turn);
+  const head = document.createElement("button");
+  head.type = "button";
+  head.className = "steps-head";
+  head.addEventListener("click", () => {
+    const opening = !openSteps.has(turn);
+    if (opening) openSteps.add(turn);
+    else openSteps.delete(turn);
+    drawSteps(turn);
+    // Opened by a click, the body comes in once; drawn again as the turn goes on, it does not.
+    if (opening) steps.querySelector(".steps-body")?.classList.add("reveal");
+    // Closed from far down a long block, the view would be left below it: bring the block back.
+    else if (steps.getBoundingClientRect().top < log.getBoundingClientRect().top) {
+      steps.scrollIntoView({ block: "start" });
+    }
+  });
+  steps.appendChild(head);
+  return steps;
+}
+
+// The block is running while the turn is in progress and no words are being written; once its
+// answer streams, the block settles as if done.
+function fillSteps(steps, turn, work) {
+  const running = live.turn === turn && workingSince !== null && live.bubble === null;
+  const open = openSteps.has(turn);
+  const calls = callsAmong(work);
+  const head = steps.querySelector(".steps-head");
+  head.textContent = stepsHeading(turn, work, calls, running);
+  head.setAttribute("aria-expanded", String(open));
+  steps.dataset.running = running ? "yes" : "";
+  for (const old of steps.querySelectorAll(".steps-tail, .steps-body")) old.remove();
+  if (open) {
+    steps.appendChild(stepsBody(turn, work, calls));
+  } else if (running) {
+    const said = work.findLast((line) => !isCallLine(line));
+    if (said !== undefined) steps.appendChild(stepsTail(textOf(said)));
+  }
+}
+
+// What the turn is doing while it is in progress: thinking, calling a tool, or between the two.
+// After it, how long it took when the page watched it, and how many tools it called: "Thought for
+// 9s", "Worked for 43s with 3 tools", or "Used 3 tools" for a turn drawn from the state.
+function stepsHeading(turn, work, calls, running) {
+  const tools = `${calls.length} tool${calls.length === 1 ? "" : "s"}`;
+  if (running) {
+    const last = work[work.length - 1];
+    if (last.classList.contains("thinking")) return "Thinking…";
+    return isRequest(last) ? "Calling a tool…" : "Working…";
+  }
+  if (turnSeconds.has(turn)) {
+    const took = clockText(turnSeconds.get(turn));
+    if (calls.length > 0) return `Worked for ${took} with ${tools}`;
+    const thought = work.some((line) => line.classList.contains("thinking"));
+    return `${thought ? "Thought" : "Worked"} for ${took}`;
+  }
+  return calls.length > 0 ? `Used ${tools}` : "Steps";
+}
+
+// A request, an outcome, or the person's answer to a call's card.
+function isCallLine(line) {
+  return line.classList.contains("tool") || line.classList.contains("system");
+}
+
+function textOf(line) {
+  return line.classList.contains("assistant") ? line.dataset.source : line.textContent;
+}
+
+// The last lines of a stretch of thinking, formatted as the model wrote it, Markdown and all. Only
+// the end of a long stretch is drawn, from a line break, since the tail shows its last few lines
+// and it is drawn again at every frame while the thinking streams. The style sheet keeps the
+// paragraphs together, so each of the few lines the tail shows carries words.
+const TAIL_CHARS = 1500;
+
+function stepsTail(text) {
+  const tail = document.createElement("div");
+  tail.className = "steps-tail";
+  const words = document.createElement("div");
+  words.className = "answer";
+  const from = text.length > TAIL_CHARS ? text.indexOf("\n", text.length - TAIL_CHARS) + 1 : 0;
+  renderAnswer(text.slice(from), words);
+  tail.appendChild(words);
+  return tail;
+}
+
+// Everything the turn did, in order: each stretch of thinking or commentary, and each run of calls
+// as a row of chips.
+function stepsBody(turn, work, calls) {
+  const body = document.createElement("div");
+  body.className = "steps-body";
+  let run = [];
+  const endRun = () => {
+    if (run.length === 0) return;
+    const row = document.createElement("div");
     row.className = "chips";
-    footOf(line).prepend(row);
+    const mine = calls.filter((call) => run.includes(call.request));
+    const open = mine.find((call) => call.request === openChips.get(turn)) ?? null;
+    drawChips(row, mine, open, (call) => {
+      if (call === null) openChips.delete(turn);
+      else openChips.set(turn, call.request);
+    });
+    body.appendChild(row);
+    run = [];
+  };
+  for (const line of work) {
+    if (isCallLine(line)) {
+      run.push(line);
+      continue;
+    }
+    endRun();
+    // Thinking and commentary are the model's words, and formatted as its answers are.
+    const text = document.createElement("div");
+    const kind = line.classList.contains("thinking") ? "steps-thought" : "steps-said";
+    text.className = kind + " answer";
+    renderAnswer(textOf(line), text);
+    body.appendChild(text);
   }
-  drawChips(row, calls);
-}
-
-// A call's outcome arrived after its answer's chips were drawn: the latest row that has the
-// call is drawn again.
-function redrawChipsFor() {
-  const rows = [...log.querySelectorAll(".chips")];
-  const row = rows[rows.length - 1];
-  if (row !== undefined) attachChips(row.parentElement);
-  drawTyping();
+  endRun();
+  return body;
 }
 
 // The button shows an icon, drawn by the style sheet; its words are its name for a screen reader
@@ -431,7 +581,7 @@ function addCopyButton(line) {
   footOf(line).appendChild(copy);
 }
 
-// The strip along the bottom of an answer: its chips on the left, the copy button on the right.
+// The strip along the bottom of an answer: its copy button, on the right.
 function footOf(line) {
   let foot = line.querySelector(".foot");
   if (foot === null) {
@@ -636,8 +786,7 @@ function drawTurn(turn, story, ending = null) {
   for (const line of story.length > 0 ? [...replaced, ...notes] : []) line.remove();
   for (const line of lines) log.insertBefore(line, marker);
   marker.remove();
-  for (const line of lines) if (line.classList.contains("assistant")) attachChips(line);
-  keepView();
+  drawSteps(turn);
 }
 
 // Puts each note on a decision after the request line for its tool, in the order the notes were
@@ -709,7 +858,13 @@ function say(text) {
   live.thinking = null;
   if (!live.bubble) {
     live.bubble = appendLine("assistant", "", live.turn, true);
-    attachChips(live.bubble);
+    // Words are being written now: the work before them took this long, and the steps block
+    // settles. Words that turn out to be commentary are followed by more work, and the next words
+    // set the time again.
+    if (live.watched && live.turn !== null) {
+      turnSeconds.set(live.turn, Math.round((Date.now() - live.startedAt) / 1000));
+    }
+    stepsSoon(live.turn);
   }
   live.bubble.dataset.source += text;
   drawSoon(live.bubble);
@@ -726,26 +881,32 @@ function named(call) {
 
 // The end of a turn. A turn the page watched from its start is finished live: a streamed answer is
 // already on screen, an answer that was not streamed is read from the state, and an ending is a
-// line of its own. Any other turn is drawn whole from the state.
+// line of its own. Any other turn is drawn whole from the state. Either way its steps block is
+// drawn as finished, with how long the turn took when the page watched all of it.
 async function ended(turn, ending, inStory) {
   claim(turn);
-  const { watched, streamed, bubble } = live;
+  const { watched, startedAt, streamed, bubble } = live;
+  // A streamed answer set the time when its words began; any other ending is timed now.
+  if (watched && !(streamed && ending === null)) {
+    turnSeconds.set(turn, Math.round((Date.now() - startedAt) / 1000));
+  }
   follow(null);
   setWorking(false);
   focusBox();
   if (watched && ending === null) {
     if (streamed) {
       drawnTurns.add(turn);
-      return;
+    } else {
+      if (bubble) bubble.remove();
+      await drawAnswer(turn);
     }
-    if (bubble) bubble.remove();
-    await drawAnswer(turn);
   } else if (watched) {
     appendLine("system", ending, turn);
     drawnTurns.add(turn);
   } else {
     await redrawTurn(turn, inStory ? null : ending);
   }
+  drawSteps(turn);
 }
 
 const handlers = {
@@ -766,7 +927,7 @@ const handlers = {
   "thinking-delta": ({ text }) => {
     if (!live.thinking) live.thinking = appendLine("thinking", "", live.turn);
     live.thinking.textContent += text;
-    keepView();
+    stepsSoon(live.turn);
   },
   // A provider that streams says commentary delta by delta as it writes it; one that does not says
   // it only as a commentary event, and drawing both would show it twice.
@@ -785,6 +946,7 @@ const handlers = {
       toolByKey.set(call.idempotencyKey, call.toolName);
       appendLine("tool", "🔧 " + call.toolName + ": " + call.action, live.turn);
     }
+    drawSteps(live.turn);
     drawTyping();
   },
   // An approval was deferred, or a call was settled: what is waiting for a person has changed, so
@@ -792,22 +954,22 @@ const handlers = {
   "approval-deferred": () => refreshCards(),
   "call-approved": (call) => {
     appendLine("tool", named(call) + " approved", live.turn);
-    redrawChipsFor();
+    drawSteps(live.turn);
     return refreshCards();
   },
   "call-denied": (call) => {
     appendLine("tool", named(call) + " denied: " + call.reason, live.turn);
-    redrawChipsFor();
+    drawSteps(live.turn);
     return refreshCards();
   },
   "call-finished": (call) => {
     appendLine("tool", named(call) + " done", live.turn);
-    redrawChipsFor();
+    drawSteps(live.turn);
     return refreshCards();
   },
   "call-failed": (call) => {
     appendLine("tool", named(call) + " failed: " + call.message, live.turn);
-    redrawChipsFor();
+    drawSteps(live.turn);
     return refreshCards();
   },
   // A retried call starts over: the words and the thinking the failed attempt streamed are removed,
@@ -820,6 +982,7 @@ const handlers = {
     drawTyping();
     live.thinking = null;
     live.streamed = false;
+    drawSteps(turn);
   },
   // Says that an answer happened and which turn it ended, and carries no words, on any provider.
   answered: ({ turn }) => ended(turn, null, true),
@@ -827,8 +990,10 @@ const handlers = {
   "turn-refused": ({ turn }) => ended(turn, "the agent declined to answer", true),
   "turn-stopped": ({ turn, reason }) => ended(turn, "the agent stopped the turn: " + reason, false),
   terminated: () => {
+    const turn = live.turn;
     follow(null);
     setWorking(false);
+    drawSteps(turn);
   },
 };
 
@@ -1008,6 +1173,10 @@ function clearScreen() {
   approvalsSection.replaceChildren();
   follow(null);
   pendingTyped = [];
+  turnSeconds = new Map();
+  openSteps = new Set();
+  openChips = new Map();
+  stepsToDraw = new Set();
   toolByCall = new Map();
   toolByKey = new Map();
   drawnTurns = new Set();
