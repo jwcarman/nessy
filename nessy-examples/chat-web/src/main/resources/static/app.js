@@ -517,13 +517,19 @@ function textOf(line) {
   return line.classList.contains("assistant") ? line.dataset.source : line.textContent;
 }
 
-// The last lines of a stretch of thinking. Blank lines between its paragraphs are dropped here, so
-// each of the few lines the tail shows carries words; the open block keeps the paragraphs.
+// The last lines of a stretch of thinking, formatted as the model wrote it, Markdown and all. Only
+// the end of a long stretch is drawn, from a line break, since the tail shows its last few lines
+// and it is drawn again at every frame while the thinking streams. The style sheet keeps the
+// paragraphs together, so each of the few lines the tail shows carries words.
+const TAIL_CHARS = 1500;
+
 function stepsTail(text) {
   const tail = document.createElement("div");
   tail.className = "steps-tail";
   const words = document.createElement("div");
-  words.textContent = text.replace(/\n\s*\n/g, "\n").trim();
+  words.className = "answer";
+  const from = text.length > TAIL_CHARS ? text.indexOf("\n", text.length - TAIL_CHARS) + 1 : 0;
+  renderAnswer(text.slice(from), words);
   tail.appendChild(words);
   return tail;
 }
@@ -553,9 +559,11 @@ function stepsBody(turn, work, calls) {
       continue;
     }
     endRun();
+    // Thinking and commentary are the model's words, and formatted as its answers are.
     const text = document.createElement("div");
-    text.className = line.classList.contains("thinking") ? "steps-thought" : "steps-said";
-    text.textContent = textOf(line);
+    const kind = line.classList.contains("thinking") ? "steps-thought" : "steps-said";
+    text.className = kind + " answer";
+    renderAnswer(textOf(line), text);
     body.appendChild(text);
   }
   endRun();

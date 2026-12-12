@@ -359,8 +359,9 @@ main#log {
 
 /* A turn's steps block: what it did on the way to its answer, below the surface. It hangs off a
    rule under the person's message rather than sitting in a box, so it never reads as an answer. The
-   model's thinking is its inner voice, in a quiet italic; what it said on the way is set as its
-   answers are. While the turn is in progress, light sinks down the rule. */
+   model's thinking is its inner voice, formatted as it wrote it but quieter than its answers; what
+   it said on the way is set as its answers are. While the turn is in progress, light sinks down the
+   rule. */
 .steps {
   --steps-line: 1.45em;
   position: relative;
@@ -465,7 +466,9 @@ main#log {
 }
 
 /* While the turn works, the last three lines of its thinking. The oldest is dimmed, not lost: it
-   starts at a third of full strength and is whole by the line below it. */
+   starts at a third of full strength and is whole by the line below it. Every line of the tail is
+   one height, with no space between paragraphs, lists or headings, so the tail is cut between two
+   lines and never through one. */
 .steps-tail {
   display: flex;
   flex-direction: column;
@@ -473,10 +476,29 @@ main#log {
   max-height: calc(var(--steps-line) * 3);
   margin: 0.25rem 0 0.1rem;
   overflow: hidden;
-  font: italic 0.86rem/var(--steps-line) var(--sans);
-  white-space: pre-wrap;
+  font: 0.86rem/var(--steps-line) var(--sans);
   -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 32%), #000 var(--steps-line));
   mask-image: linear-gradient(to bottom, rgb(0 0 0 / 32%), #000 var(--steps-line));
+}
+
+.steps-tail .answer *,
+.steps-tail .answer pre code {
+  margin: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: inherit;
+  line-height: var(--steps-line);
+}
+
+.steps-tail .answer pre,
+.steps-tail .answer table,
+.steps-tail .code-language {
+  border: 0;
+  background: none;
+}
+
+.steps-tail .code-language {
+  display: none;
 }
 
 .steps-body {
@@ -497,19 +519,20 @@ main#log {
   }
 }
 
-.steps-thought,
-.steps-said {
-  white-space: pre-wrap;
-}
-
 .steps-thought {
-  font: italic 0.86rem/1.55 var(--sans);
+  font-size: 0.86rem;
+  line-height: 1.55;
 }
 
 .steps-said {
   font-size: 0.88rem;
   line-height: 1.5;
   color: var(--fg);
+}
+
+/* Headings in the model's thinking are signposts, not titles: no larger than its text. */
+.steps .answer :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1em;
 }
 
 @media (prefers-reduced-motion: reduce) {
