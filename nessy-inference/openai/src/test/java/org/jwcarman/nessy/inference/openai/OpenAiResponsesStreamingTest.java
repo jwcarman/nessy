@@ -21,7 +21,9 @@ import static org.jwcarman.nessy.inference.openai.ResponseStreams.event;
 import static org.jwcarman.nessy.inference.openai.ResponseStreams.eventsOf;
 import static org.jwcarman.nessy.inference.openai.ResponseStreams.fields;
 import static org.jwcarman.nessy.inference.openai.ResponseStreams.functionCall;
+import static org.jwcarman.nessy.inference.openai.ResponseStreams.itemDone;
 import static org.jwcarman.nessy.inference.openai.ResponseStreams.message;
+import static org.jwcarman.nessy.inference.openai.ResponseStreams.reasoning;
 import static org.jwcarman.nessy.inference.openai.ResponseStreams.textDelta;
 
 import com.openai.models.responses.ResponseStreamEvent;
@@ -131,6 +133,136 @@ class OpenAiResponsesStreamingTest {
       events.add(textDelta(1, "msg_1", 0, ""));
       events.add(summaryDelta(2, ""));
       events.addAll(eventsOf(completed(List.of(message("msg_1", "ok")))));
+
+      inferNarrating(events);
+
+      assertThat(narrated.fragments()).containsExactly(Narration.Fragment.text("ok"));
+    }
+
+    /**
+     * What gpt-6.2-sol does: no summary deltas at all, only the summary inside the finished
+     * reasoning item.
+     */
+    @Test
+    void a_summary_that_arrives_only_in_the_finished_reasoning_item_is_narrated_as_thinking() {
+      List<ResponseStreamEvent> events = new ArrayList<>();
+      events.add(itemDone(1, 0, reasoning("rs_1", "opaque", "weighing it")));
+      events.addAll(eventsOf(completed(List.of(message("msg_1", "ok")))));
+
+      inferNarrating(events);
+
+      assertThat(narrated.fragments())
+          .containsExactly(
+              Narration.Fragment.thinking("weighing it"), Narration.Fragment.text("ok"));
+    }
+
+    @Test
+    void each_part_of_a_finished_summary_is_narrated_in_order_and_empty_parts_are_skipped() {
+      List<ResponseStreamEvent> events = new ArrayList<>();
+      events.add(
+          itemDone(
+              1,
+              0,
+              fields(
+                  "type",
+                  "reasoning",
+                  "id",
+                  "rs_1",
+                  "summary",
+                  List.of(
+                      fields("type", "summary_text", "text", "first"),
+                      fields("type", "summary_text", "text", ""),
+                      fields("type", "summary_text", "text", "second")))));
+      events.addAll(eventsOf(completed(List.of(message("msg_1", "ok")))));
+
+      inferNarrating(events);
+
+      assertThat(narrated.fragments())
+          .containsExactly(
+              Narration.Fragment.thinking("first"),
+              Narration.Fragment.thinking("second"),
+              Narration.Fragment.text("ok"));
+    }
+
+    /** What gpt-6-sol does: the deltas stream, and then the finished item repeats them. */
+    @Test
+    void a_summary_already_streamed_is_not_narrated_again_when_its_item_finishes() {
+      List<ResponseStreamEvent> events = new ArrayList<>();
+      events.add(summaryDelta(1, "weighing "));
+      events.add(summaryDelta(2, "it"));
+      events.add(itemDone(3, 0, reasoning("rs_1", "opaque", "weighing it")));
+      events.addAll(eventsOf(completed(List.of(message("msg_1", "ok")))));
+
+      inferNarrating(events);
+
+      assertThat(narrated.fragments())
+          .containsExactly(
+              Narration.Fragment.thinking("weighing "),
+              Narration.Fragment.thinking("it"),
+              Narration.Fragment.text("ok"));
+    }
+
+    @Test
+    void streamed_raw_reasoning_text_also_keeps_the_finished_summary_from_being_narrated() {
+      List<ResponseStreamEvent> events = new ArrayList<>();
+      events.add(reasoningTextDelta(1, "hmm"));
+      events.add(itemDone(2, 0, reasoning("rs_1", "opaque", "weighing it")));
+      events.addAll(eventsOf(completed(List.of(message("msg_1", "ok")))));
+
+      inferNarrating(events);
+
+      assertThat(narrated.fragments())
+          .containsExactly(Narration.Fragment.thinking("hmm"), Narration.Fragment.text("ok"));
+    }
+
+    /** Streamed thinking speaks only for its own item: a later one that streamed none is told. */
+    @Test
+    void a_later_reasoning_item_that_streamed_nothing_is_still_narrated_when_it_finishes() {
+      List<ResponseStreamEvent> events = new ArrayList<>();
+      events.add(summaryDelta(1, "first"));
+      events.add(itemDone(2, 0, reasoning("rs_1", "opaque", "first")));
+      events.add(itemDone(3, 1, reasoning("rs_2", "opaque", "second")));
+      events.addAll(eventsOf(completed(List.of(message("msg_1", "ok")))));
+
+      inferNarrating(events);
+
+      assertThat(narrated.fragments())
+          .containsExactly(
+              Narration.Fragment.thinking("first"),
+              Narration.Fragment.thinking("second"),
+              Narration.Fragment.text("ok"));
+    }
+
+    @Test
+    void a_finished_reasoning_item_with_no_output_index_is_narrated() {
+      List<ResponseStreamEvent> events = new ArrayList<>();
+      events.add(itemDone(1, null, reasoning("rs_1", "opaque", "weighing it")));
+      events.addAll(eventsOf(completed(List.of(message("msg_1", "ok")))));
+
+      inferNarrating(events);
+
+      assertThat(narrated.fragments())
+          .containsExactly(
+              Narration.Fragment.thinking("weighing it"), Narration.Fragment.text("ok"));
+    }
+
+    @Test
+    void a_finished_reasoning_item_with_an_empty_summary_narrates_nothing() {
+      List<ResponseStreamEvent> events = new ArrayList<>();
+      events.add(itemDone(1, 0, fields("type", "reasoning", "id", "rs_1", "summary", List.of())));
+      events.addAll(eventsOf(completed(List.of(message("msg_1", "ok")))));
+
+      inferNarrating(events);
+
+      assertThat(narrated.fragments()).containsExactly(Narration.Fragment.text("ok"));
+    }
+
+    /** The message's text was already narrated as it streamed; its finished item adds nothing. */
+    @Test
+    void a_finished_message_item_is_not_narrated_again() {
+      List<ResponseStreamEvent> events =
+          new ArrayList<>(eventsOf(completed(List.of(message("msg_1", "ok")))));
+      events.add(events.size() - 1, itemDone(9, 0, message("msg_1", "ok")));
 
       inferNarrating(events);
 

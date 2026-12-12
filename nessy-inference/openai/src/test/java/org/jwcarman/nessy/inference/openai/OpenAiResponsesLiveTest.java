@@ -547,25 +547,59 @@ class OpenAiResponsesLiveTest {
    */
   @Test
   void a_reasoning_summary_is_narrated_as_thinking() {
+    // Measured 2026-12-12: gpt-6.2-sol skips reasoning entirely for 17 x 23, so the question has
+    // to be one a model must think about. It also streams no summary deltas: the summary arrives
+    // only in the finished reasoning item. High effort can spend more than the shared 4096-token
+    // limit before it answers, hence the larger one here.
+    String puzzle =
+        "Four people must cross a bridge at night with one torch. At most two cross at a time,"
+            + " the torch must be carried on every crossing, and a pair walks at the slower one's"
+            + " pace. They take 1, 2, 5 and 10 minutes. What is the shortest total time? Work it"
+            + " out.";
     InferenceRequest request =
         new InferenceRequest(
             new SystemPrompt("You are a careful assistant."),
-            InferenceContext.of(List.of(turn("What is 17 times 23? Work it out.", List.of()))),
+            InferenceContext.of(List.of(turn(puzzle, List.of()))),
             Toolset.none(),
-            reasoning(OpenAiReasoningEffort.MEDIUM, OpenAiReasoningSummary.DETAILED));
+            new InferenceOptions(
+                REASONING_MODEL,
+                16_000,
+                reasoning(OpenAiReasoningEffort.HIGH, OpenAiReasoningSummary.DETAILED)
+                    .properties()));
 
     try (OpenAiResponsesInferenceProvider provider = provider()) {
       Narration narrated = new Narration();
       InferenceResult result = provider.infer(request, narrated);
 
       assertThat(result).isInstanceOf(InferenceResult.Answer.class);
-      assertThat(narrated.fragments())
-          .as("the summary deltas arrive as thinking")
-          .anyMatch(fragment -> "thinking".equals(fragment.kind()));
-      assertThat(((InferenceResult.Answer) result).blocks())
+      List<Block.Provider> kept =
+          ((InferenceResult.Answer) result)
+              .blocks().stream()
+                  .filter(Block.Provider.class::isInstance)
+                  .map(Block.Provider.class::cast)
+                  .toList();
+      assertThat(kept)
           .as("the encrypted reasoning item is kept beside the answer: " + result)
-          .anyMatch(Block.Provider.class::isInstance);
+          .isNotEmpty();
+      // Measured 2026-12-12: gpt-6.2-sol writes a summary only sometimes, even when asked for a
+      // detailed one -- a run may reason for hundreds of tokens and return every summary empty.
+      // So what is asserted is the adapter's promise: thinking is narrated exactly when a kept
+      // reasoning item carries summary text, whether it was streamed or arrived whole.
+      boolean summarized = kept.stream().anyMatch(OpenAiResponsesLiveTest::carriesSummaryText);
+      assertThat(narrated.fragments().stream().anyMatch(f -> "thinking".equals(f.kind())))
+          .as("thinking is narrated exactly when the model wrote a summary: " + kept)
+          .isEqualTo(summarized);
     }
+  }
+
+  private static boolean carriesSummaryText(Block.Provider block) {
+    JsonNode summary = MAPPER.readTree(block.payload()).path("summary");
+    for (JsonNode part : summary) {
+      if (!part.path("text").asString("").isEmpty()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ---- a reply cut off at the output limit ----------------------------------------------
