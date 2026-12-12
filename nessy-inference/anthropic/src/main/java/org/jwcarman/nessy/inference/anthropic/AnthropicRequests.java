@@ -637,6 +637,9 @@ public final class AnthropicRequests {
           text.isEmpty()
               ? Optional.empty()
               : Optional.of(ContentBlockParam.ofText(TextBlockParam.builder().text(text).build()));
+      case Block.Media media ->
+          Optional.of(
+              ContentBlockParam.ofText(TextBlockParam.builder().text(omitted(media)).build()));
       case Block.Provider(String vendor, String payload) -> ours(vendor, payload, mapper);
       case Block.ToolCall(CallId id, var name, String arguments) ->
           Optional.of(
@@ -714,11 +717,16 @@ public final class AnthropicRequests {
       switch (block) {
         case Block.Text(String value) -> text.append(value);
         case Block.Commentary(String value) -> text.append(value);
+        case Block.Media media -> text.append(omitted(media));
         case Block.Provider _, Block.ToolCall _ -> {
           // Not something a person reads.
         }
       }
     }
     return text.toString();
+  }
+
+  private static String omitted(Block.Media media) {
+    return "[" + media.mediaType() + " omitted: this model cannot read it]";
   }
 }

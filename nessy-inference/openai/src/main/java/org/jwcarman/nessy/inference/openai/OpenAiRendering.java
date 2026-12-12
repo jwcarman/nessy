@@ -170,7 +170,12 @@ final class OpenAiRendering {
     return switch (block) {
       case Block.Text(String value) -> Optional.of(value);
       case Block.Commentary(String value) -> Optional.of(value);
+      case Block.Media media -> Optional.of(omitted(media));
       case Block.Provider _, Block.ToolCall _ -> Optional.empty();
     };
+  }
+
+  private static String omitted(Block.Media media) {
+    return "[" + media.mediaType() + " omitted: this model cannot read it]";
   }
 }

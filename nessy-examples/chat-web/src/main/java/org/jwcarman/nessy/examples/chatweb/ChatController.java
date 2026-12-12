@@ -267,8 +267,16 @@ public class ChatController {
             switch (block) {
               case Block.Text(String text) -> text;
               case Block.Commentary(String text) -> text;
+              case Block.Media media -> summary(media);
               case Block.Provider _, Block.ToolCall _ -> "";
             })
         .collect(Collectors.joining());
+  }
+
+  private static String summary(Block.Media media) {
+    return media
+        .name()
+        .map(name -> "[" + media.mediaType() + " \"" + name + "\"]")
+        .orElse("[" + media.mediaType() + "]");
   }
 }

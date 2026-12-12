@@ -955,4 +955,36 @@ class OpenAiResponsesRequestsTest {
             "The answer's shape is asked for without strict mode: its schema uses array at the"
                 + " root, which strict mode cannot express");
   }
+
+  @Nested
+  class AMediaBlock {
+
+    @Test
+    void media_is_sent_as_the_note_until_this_adapter_maps_it() {
+      Turn asking =
+          new Turn(
+              new TurnId(1),
+              new Input(new Seq(1), List.of(Block.Media.of("image/png", new byte[] {1}))),
+              List.of(),
+              null);
+      Turn tooled =
+          new Turn(
+              new TurnId(1),
+              asked(1, "look it up"),
+              List.of(
+                  exchangeOf(
+                      new Seq(2),
+                      List.of(call("call_1")),
+                      List.of(
+                          new ToolOutcome.Succeeded(
+                              new CallId("call_1"),
+                              List.of(Block.Media.of("image/png", new byte[] {1})))))),
+              null);
+
+      assertThat(message(itemsOf(List.of(asking)).getFirst()).content().asTextInput())
+          .isEqualTo("[image/png omitted: this model cannot read it]");
+      assertThat(itemsOf(List.of(tooled)).get(2).asFunctionCallOutput().output().asString())
+          .isEqualTo("[image/png omitted: this model cannot read it]");
+    }
+  }
 }

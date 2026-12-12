@@ -773,4 +773,25 @@ class BedrockRequestsTest {
           .hasMessageContaining("'bedrock.inferenceConfig.topP' must be a number");
     }
   }
+
+  @Nested
+  class AMediaBlock {
+
+    @Test
+    void media_is_sent_as_the_note_until_this_adapter_maps_it() {
+      Turn asking =
+          new Turn(
+              new TurnId(1),
+              new Input(new Seq(1), List.of(Block.Media.of("image/png", new byte[] {1}))),
+              List.of(),
+              null);
+
+      ConverseStreamRequest converse = BedrockRequests.toRequest(request(List.of(asking)), MAPPER);
+
+      assertThat(textOf(converse.messages().getFirst()))
+          .isEqualTo("[image/png omitted: this model cannot read it]");
+      assertThat(BedrockRequests.text(List.of(Block.Media.of("image/png", new byte[] {1}))))
+          .isEqualTo("[image/png omitted: this model cannot read it]");
+    }
+  }
 }

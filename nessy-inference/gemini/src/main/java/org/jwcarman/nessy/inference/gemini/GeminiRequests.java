@@ -391,6 +391,7 @@ public final class GeminiRequests {
         }
         case Block.ToolCall(CallId id, ToolName name, String arguments) ->
             parts.add(call(id, name, arguments, signatures.get(id.value()), mapper));
+        case Block.Media media -> parts.add(Part.fromText(omitted(media)));
         case Block.Provider _ -> {
           // Carried on the call it vouches for, or another vendor's and not ours to send.
         }
@@ -444,11 +445,16 @@ public final class GeminiRequests {
       switch (block) {
         case Block.Text(String value) -> text.append(value);
         case Block.Commentary(String value) -> text.append(value);
+        case Block.Media media -> text.append(omitted(media));
         case Block.Provider _, Block.ToolCall _ -> {
           // Not something a person reads.
         }
       }
     }
     return text.toString();
+  }
+
+  private static String omitted(Block.Media media) {
+    return "[" + media.mediaType() + " omitted: this model cannot read it]";
   }
 }

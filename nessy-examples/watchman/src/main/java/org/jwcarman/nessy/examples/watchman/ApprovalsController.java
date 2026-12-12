@@ -176,6 +176,7 @@ public class ApprovalsController {
             switch (block) {
               case Block.Text(String text) -> text;
               case Block.Commentary(String text) -> text;
+              case Block.Media media -> summary(media);
               case Block.Provider _, Block.ToolCall _ -> "";
             })
         .filter(text -> !text.isEmpty())
@@ -252,5 +253,12 @@ public class ApprovalsController {
   @ExceptionHandler(IllegalArgumentException.class)
   public ResponseEntity<String> malformed(IllegalArgumentException refused) {
     return ResponseEntity.badRequest().body(refused.getMessage());
+  }
+
+  private static String summary(Block.Media media) {
+    return media
+        .name()
+        .map(name -> "[" + media.mediaType() + " \"" + name + "\"]")
+        .orElse("[" + media.mediaType() + "]");
   }
 }

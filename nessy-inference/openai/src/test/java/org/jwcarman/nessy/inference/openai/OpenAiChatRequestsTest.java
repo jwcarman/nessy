@@ -1029,4 +1029,37 @@ class OpenAiChatRequestsTest {
                   + " root, which strict mode cannot express");
     }
   }
+
+  @Nested
+  class AMediaBlock {
+
+    @Test
+    void media_is_sent_as_the_note_until_this_adapter_maps_it() {
+      Turn asking =
+          new Turn(
+              new TurnId(1),
+              new Input(new Seq(1), List.of(Block.Media.of("image/png", new byte[] {1}))),
+              List.of(),
+              null);
+      Turn tooled =
+          new Turn(
+              new TurnId(1),
+              asked(1, "look it up"),
+              List.of(
+                  exchangeOf(
+                      new Seq(2),
+                      List.of(
+                          new Block.ToolCall(new CallId("call_1"), new ToolName("lookup"), "{}")),
+                      List.of(
+                          new ToolOutcome.Succeeded(
+                              new CallId("call_1"),
+                              List.of(Block.Media.of("image/png", new byte[] {1})))))),
+              null);
+
+      assertThat(messagesOf(List.of(asking)).get(1).asUser().content().asText())
+          .isEqualTo("[image/png omitted: this model cannot read it]");
+      assertThat(messagesOf(List.of(tooled)).get(3).asTool().content().asText())
+          .isEqualTo("[image/png omitted: this model cannot read it]");
+    }
+  }
 }

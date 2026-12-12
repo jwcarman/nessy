@@ -344,6 +344,7 @@ public final class BedrockRequests {
                       .name(name.value())
                       .input(document(mapper.readValue(arguments, Object.class)))
                       .build()));
+      case Block.Media media -> Optional.of(ContentBlock.fromText(omitted(media)));
       case Block.Provider(String vendor, String payload) -> ours(vendor, payload, mapper);
     };
   }
@@ -425,11 +426,16 @@ public final class BedrockRequests {
       switch (block) {
         case Block.Text(String value) -> text.append(value);
         case Block.Commentary(String value) -> text.append(value);
+        case Block.Media media -> text.append(omitted(media));
         case Block.Provider _, Block.ToolCall _ -> {
           // Not something a person reads.
         }
       }
     }
     return text.toString();
+  }
+
+  private static String omitted(Block.Media media) {
+    return "[" + media.mediaType() + " omitted: this model cannot read it]";
   }
 }
