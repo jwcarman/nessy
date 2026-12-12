@@ -35,6 +35,10 @@
 const log = document.getElementById("log");
 const approvalsSection = document.getElementById("approvals");
 const form = document.getElementById("send-form");
+const attachButton = document.getElementById("attach");
+const fileInput = document.getElementById("files");
+const attachedList = document.getElementById("attached");
+const attachNote = document.getElementById("attach-note");
 const textInput = document.getElementById("text");
 const working = document.getElementById("working");
 const typing = document.getElementById("typing");
@@ -877,10 +881,100 @@ function reopenLater(source) {
   }, 3000);
 }
 
+// Files chosen for the next message: {name, mediaType, data}, the data base64. A file is read in
+// the page with FileReader.readAsDataURL, which gives "data:<type>;base64,<data>", and that is
+// split at the comma. The page refuses one over 10 MB before it is read and says so; the server
+// refuses what its media type or name cannot carry, with a 400.
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+let attachments = [];
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function showAttachments() {
+  attachedList.replaceChildren(
+    ...attachments.map((file) => {
+      const item = document.createElement("li");
+      item.textContent = file.name;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", `Remove ${file.name}`);
+      remove.addEventListener("click", () => {
+        attachments = attachments.filter((other) => other !== file);
+        showAttachments();
+        focusBox();
+      });
+      item.append(remove);
+      return item;
+    }),
+  );
+  attachedList.hidden = attachments.length === 0;
+}
+
+function sayAboutAttachments(message) {
+  attachNote.textContent = message;
+  attachNote.hidden = message === "";
+}
+
+async function attach(files) {
+  const refused = [];
+  for (const file of files) {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      refused.push(file.name);
+      continue;
+    }
+    try {
+      const url = await readAsDataUrl(file);
+      const comma = url.indexOf(",");
+      const header = url.slice(5, comma).split(";")[0];
+      attachments.push({
+        name: file.name,
+        mediaType: file.type || header || "application/octet-stream",
+        data: url.slice(comma + 1),
+      });
+    } catch (unreadable) {
+      refused.push(file.name);
+    }
+  }
+  sayAboutAttachments(
+    refused.length === 0
+      ? ""
+      : `Not attached (over 10 MB, or unreadable): ${refused.join(", ")}`,
+  );
+  showAttachments();
+}
+
+attachButton.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", async () => {
+  await attach(Array.from(fileInput.files));
+  fileInput.value = "";
+  focusBox();
+});
+
+// The reason a 400 gives, from {"error": "..."}; some other 400 has no such body.
+async function refusal(response) {
+  try {
+    return (await response.json()).error ?? "it could not be sent";
+  } catch (notJson) {
+    return "it could not be sent";
+  }
+}
+
 async function send(event) {
   event.preventDefault();
   const text = textInput.value.trim();
   if (!text) return;
+  const sent = attachments;
+  attachments = [];
+  showAttachments();
+  sayAboutAttachments("");
   textInput.value = "";
   recall = null;
   saveDraft();
@@ -891,7 +985,11 @@ async function send(event) {
   // agent was given, and messages sent while it was busy are one line there, joined. Sending
   // brings the view back to the newest line.
   following = true;
-  const typed = appendLine("user", text, null);
+  const typed = appendLine(
+    "user",
+    text + sent.map((file) => `[${file.mediaType} "${file.name}"]`).join(""),
+    null,
+  );
   pendingTyped.push(typed);
   // 202 and an empty body: the line is now the agent's problem. What the agent does with it
   // arrives on the stream this page is already listening to, and the answer's words with it only
@@ -902,7 +1000,7 @@ async function send(event) {
     response = await fetch(`/api/agents/${agentId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, attachments: sent }),
     });
   } catch (networkError) {
     response = null;
@@ -914,7 +1012,9 @@ async function send(event) {
     "system",
     response !== null && response.status === 409
       ? "this conversation has been terminated; start a new chat"
-      : "that message did not go through",
+      : response !== null && response.status === 400
+        ? "that message was refused: " + (await refusal(response))
+        : "that message did not go through",
     null,
   );
 }

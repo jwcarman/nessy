@@ -56,9 +56,13 @@ final class ChatClient {
   }
 
   int say(String agentId, String text) {
+    return say(agentId, text, null);
+  }
+
+  int say(String agentId, String text, List<ChatInput.Attachment> attachments) {
     return http.post()
         .uri("/api/agents/{id}/messages", agentId)
-        .body(new ChatController.MessageRequest(text))
+        .body(new ChatController.MessageRequest(text, attachments))
         .exchange((request, response) -> response.getStatusCode().value());
   }
 

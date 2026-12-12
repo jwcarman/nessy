@@ -818,6 +818,63 @@ footer {
   border-color: var(--focus);
 }
 
+/* Attached files: the chosen files as chips above the box, and a line for one that was refused. */
+#attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 0.45rem;
+  padding: 0 0.25rem;
+  list-style: none;
+}
+
+#attached li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 14rem;
+  padding: 0.1rem 0.2rem 0.1rem 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bg);
+  font-size: 0.8rem;
+}
+
+#attached li button {
+  padding: 0 0.35rem;
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+
+#attach-note {
+  padding: 0 0.25rem 0.45rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* New chat and attach are round outlined buttons, the twins of the send button. */
+#attach {
+  flex: none;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+
+#attach:hover {
+  color: var(--fg);
+  border-color: var(--muted);
+}
+
 /* New chat is a round outlined button with a pen, the twin of the send button. */
 #new-chat {
   flex: none;

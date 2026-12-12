@@ -58,7 +58,7 @@ import tools.jackson.databind.json.JsonMapper;
 @RequestMapping("/api/agents")
 public class ChatController {
 
-  public record MessageRequest(String text) {}
+  public record MessageRequest(String text, List<ChatInput.Attachment> attachments) {}
 
   public record Decision(String decision, String note) {}
 
@@ -81,14 +81,14 @@ public class ChatController {
 
   private static final JsonMapper EVIDENCE = JsonMapper.builder().build();
 
-  private final QueuedHarness<String> harness;
+  private final QueuedHarness<ChatInput> harness;
   private final AgentWork work;
   private final Replies replies;
   private final TurnHistories histories;
   private final AgentStreams streams;
 
   ChatController(
-      QueuedHarness<String> harness,
+      QueuedHarness<ChatInput> harness,
       AgentWork work,
       Replies replies,
       TurnHistories histories,
@@ -120,7 +120,8 @@ public class ChatController {
    * Says something. It is accepted at once. What the agent then does is narrated on the stream,
    * with the answer's words only when the provider streams them; the answer itself is in the
    * transcript, and the stream's {@code answered} event says only which turn it ended. A message
-   * with no text, or only blanks, is a {@code 400}, before anything else.
+   * with no text, or only blanks, is a {@code 400}, before anything else; so is an attachment that
+   * {@code Block.Media} refuses, answered as {@code {"error": "<why>"}}.
    *
    * <p>A message told while a turn is in progress waits its turn and runs after it. The one thing
    * that refuses a message is an agent that has been terminated, and {@code tell} says so: a
@@ -133,7 +134,15 @@ public class ChatController {
     if (body.text() == null || body.text().isBlank()) {
       return ResponseEntity.badRequest().body(Map.of("error", "a message needs some text"));
     }
-    return switch (harness.tell(agent(id), body.text())) {
+    ChatInput input = new ChatInput(body.text(), body.attachments());
+    try {
+      // Media refuses what it cannot carry; building the blocks here, before tell, means a refused
+      // attachment is a 400 and nothing is queued. The renderer builds the same blocks later.
+      input.blocks();
+    } catch (IllegalArgumentException refused) {
+      return ResponseEntity.badRequest().body(Map.of("error", refused.getMessage()));
+    }
+    return switch (harness.tell(agent(id), input)) {
       case TellOutcome.Accepted _ -> ResponseEntity.accepted().build();
       case TellOutcome.Terminated _ ->
           ResponseEntity.status(HttpStatus.CONFLICT)
