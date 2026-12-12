@@ -156,7 +156,8 @@ let lastScrollTop = 0;
 let toDraw = new Set();
 // The countdown on the approval cards, while there are cards.
 let ticking = null;
-// How many seconds each turn the page watched from its start took, for its steps block's heading.
+// How many seconds each turn the page watched from its start worked before its answer was being
+// written, for its steps block's heading.
 let turnSeconds = new Map();
 // The turns whose steps block the person opened, and in each the request line of the chip that is
 // open, so a block drawn again as the turn goes on stays as the person left it.
@@ -454,16 +455,25 @@ function makeSteps(turn) {
   head.type = "button";
   head.className = "steps-head";
   head.addEventListener("click", () => {
-    if (openSteps.has(turn)) openSteps.delete(turn);
-    else openSteps.add(turn);
+    const opening = !openSteps.has(turn);
+    if (opening) openSteps.add(turn);
+    else openSteps.delete(turn);
     drawSteps(turn);
+    // Opened by a click, the body comes in once; drawn again as the turn goes on, it does not.
+    if (opening) steps.querySelector(".steps-body")?.classList.add("reveal");
+    // Closed from far down a long block, the view would be left below it: bring the block back.
+    else if (steps.getBoundingClientRect().top < log.getBoundingClientRect().top) {
+      steps.scrollIntoView({ block: "start" });
+    }
   });
   steps.appendChild(head);
   return steps;
 }
 
+// The block is running while the turn is in progress and no words are being written; once its
+// answer streams, the block settles as if done.
 function fillSteps(steps, turn, work) {
-  const running = live.turn === turn && workingSince !== null;
+  const running = live.turn === turn && workingSince !== null && live.bubble === null;
   const open = openSteps.has(turn);
   const calls = callsAmong(work);
   const head = steps.querySelector(".steps-head");
@@ -473,25 +483,29 @@ function fillSteps(steps, turn, work) {
   for (const old of steps.querySelectorAll(".steps-tail, .steps-body")) old.remove();
   if (open) {
     steps.appendChild(stepsBody(turn, work, calls));
-  } else if (running && live.bubble === null) {
+  } else if (running) {
     const said = work.findLast((line) => !isCallLine(line));
     if (said !== undefined) steps.appendChild(stepsTail(textOf(said)));
   }
 }
 
-// "Thinking…" or "Working…" while the turn is in progress; after it, how long it took when the
-// page watched it, and how many tools it called.
+// What the turn is doing while it is in progress: thinking, calling a tool, or between the two.
+// After it, how long it took when the page watched it, and how many tools it called: "Thought for
+// 9s", "Worked for 43s with 3 tools", or "Used 3 tools" for a turn drawn from the state.
 function stepsHeading(turn, work, calls, running) {
-  const thought = work.some((line) => line.classList.contains("thinking"));
-  let doing = "";
+  const tools = `${calls.length} tool${calls.length === 1 ? "" : "s"}`;
   if (running) {
-    doing = work[work.length - 1].classList.contains("thinking") ? "Thinking…" : "Working…";
-  } else if (turnSeconds.has(turn)) {
-    const verb = calls.length === 0 && thought ? "Thought" : "Worked";
-    doing = `${verb} for ${clockText(turnSeconds.get(turn))}`;
+    const last = work[work.length - 1];
+    if (last.classList.contains("thinking")) return "Thinking…";
+    return isRequest(last) ? "Calling a tool…" : "Working…";
   }
-  const tools = calls.length === 0 ? "" : `${calls.length} tool${calls.length === 1 ? "" : "s"}`;
-  return [doing, tools].filter((part) => part !== "").join(" · ") || "Steps";
+  if (turnSeconds.has(turn)) {
+    const took = clockText(turnSeconds.get(turn));
+    if (calls.length > 0) return `Worked for ${took} with ${tools}`;
+    const thought = work.some((line) => line.classList.contains("thinking"));
+    return `${thought ? "Thought" : "Worked"} for ${took}`;
+  }
+  return calls.length > 0 ? `Used ${tools}` : "Steps";
 }
 
 // A request, an outcome, or the person's answer to a call's card.
@@ -503,11 +517,13 @@ function textOf(line) {
   return line.classList.contains("assistant") ? line.dataset.source : line.textContent;
 }
 
+// The last lines of a stretch of thinking. Blank lines between its paragraphs are dropped here, so
+// each of the few lines the tail shows carries words; the open block keeps the paragraphs.
 function stepsTail(text) {
   const tail = document.createElement("div");
   tail.className = "steps-tail";
   const words = document.createElement("div");
-  words.textContent = text;
+  words.textContent = text.replace(/\n\s*\n/g, "\n").trim();
   tail.appendChild(words);
   return tail;
 }
@@ -834,7 +850,12 @@ function say(text) {
   live.thinking = null;
   if (!live.bubble) {
     live.bubble = appendLine("assistant", "", live.turn, true);
-    // Words are being written now, so the steps block stops showing the thinking.
+    // Words are being written now: the work before them took this long, and the steps block
+    // settles. Words that turn out to be commentary are followed by more work, and the next words
+    // set the time again.
+    if (live.watched && live.turn !== null) {
+      turnSeconds.set(live.turn, Math.round((Date.now() - live.startedAt) / 1000));
+    }
     stepsSoon(live.turn);
   }
   live.bubble.dataset.source += text;
@@ -857,7 +878,10 @@ function named(call) {
 async function ended(turn, ending, inStory) {
   claim(turn);
   const { watched, startedAt, streamed, bubble } = live;
-  if (watched) turnSeconds.set(turn, Math.round((Date.now() - startedAt) / 1000));
+  // A streamed answer set the time when its words began; any other ending is timed now.
+  if (watched && !(streamed && ending === null)) {
+    turnSeconds.set(turn, Math.round((Date.now() - startedAt) / 1000));
+  }
   follow(null);
   setWorking(false);
   focusBox();

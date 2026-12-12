@@ -357,68 +357,144 @@ main#log {
   display: none;
 }
 
-/* A turn's steps block: what it did on the way to its answer, one quiet line above it until the
-   person opens it. */
+/* A turn's steps block: what it did on the way to its answer, below the surface. It hangs off a
+   rule under the person's message rather than sitting in a box, so it never reads as an answer. The
+   model's thinking is its inner voice, in a quiet italic; what it said on the way is set as its
+   answers are. While the turn is in progress, light sinks down the rule. */
 .steps {
-  align-self: flex-start;
-  max-width: 100%;
+  --steps-line: 1.45em;
+  position: relative;
+  align-self: stretch;
   min-width: 0;
-  padding: 0.3rem 0.7rem;
+  margin: 0 0 0 0.4rem;
+  padding: 0.1rem 0 0.15rem 0.95rem;
   font-size: 0.82rem;
   color: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: 0.6rem;
+}
+
+.steps::before,
+.steps::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  bottom: 0.15rem;
+  left: 0;
+  width: 2px;
+  border-radius: 1px;
+}
+
+.steps::before {
+  background: var(--border);
+}
+
+.steps[data-running="yes"]::after {
+  background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--accent) 45%,
+      var(--accent) 55%,
+      transparent
+    )
+    0 -100% / 100% 50% no-repeat;
+  animation: sink 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes sink {
+  to {
+    background-position: 0 200%;
+  }
 }
 
 .steps-head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0;
-  font: inherit;
+  gap: 0.5rem;
+  margin: 0 0 0 -0.2rem;
+  padding: 0.15rem 0.35rem 0.15rem 0.2rem;
+  font: 500 0.82rem/1.4 var(--sans);
   color: inherit;
   background: none;
   border: 0;
+  border-radius: 0.35rem;
   cursor: pointer;
+  transition: color 0.15s ease;
 }
 
 .steps-head:hover {
   color: var(--fg);
 }
 
+.steps-head:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* A chevron, drawn as the corner of a square: pointing right when closed, down when open. */
 .steps-head::before {
-  content: "▸";
-  font-size: 0.7rem;
+  content: "";
+  flex: none;
+  width: 0.36rem;
+  height: 0.36rem;
+  margin: 0 0.1rem 0 0.05rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.2s ease;
 }
 
 .steps-head[aria-expanded="true"]::before {
-  content: "▾";
+  transform: translateY(-0.1rem) rotate(45deg);
+}
+
+/* An open block can run long; its heading stays at the top of the conversation while the block
+   scrolls past, so it can be closed from anywhere in it. */
+.steps-head[aria-expanded="true"] {
+  position: sticky;
+  top: -0.6rem;
+  z-index: 1;
+  display: flex;
+  width: calc(100% + 0.2rem);
+  background: var(--bg);
+  box-shadow:
+    0 0 0 0.3rem var(--bg),
+    0 0.7rem 0.6rem -0.2rem var(--bg);
 }
 
 .steps[data-running="yes"] .steps-head {
-  font-style: italic;
+  color: var(--accent);
 }
 
-/* While the turn works, the last few lines of its thinking, the older ones fading out at the top. */
+/* While the turn works, the last three lines of its thinking. The oldest is dimmed, not lost: it
+   starts at a third of full strength and is whole by the line below it. */
 .steps-tail {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  max-height: 3.9em;
-  margin-top: 0.3rem;
+  max-height: calc(var(--steps-line) * 3);
+  margin: 0.25rem 0 0.1rem;
   overflow: hidden;
-  line-height: 1.3;
-  font-style: italic;
+  font: italic 0.86rem/var(--steps-line) var(--sans);
   white-space: pre-wrap;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 65%);
-  mask-image: linear-gradient(to bottom, transparent, #000 65%);
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 32%), #000 var(--steps-line));
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 32%), #000 var(--steps-line));
 }
 
 .steps-body {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
-  margin-top: 0.45rem;
+  gap: 0.55rem;
+  margin: 0.35rem 0 0.2rem;
+}
+
+.steps-body.reveal {
+  animation: surface 0.22s ease-out;
+}
+
+@keyframes surface {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
 }
 
 .steps-thought,
@@ -427,11 +503,26 @@ main#log {
 }
 
 .steps-thought {
-  font-style: italic;
+  font: italic 0.86rem/1.55 var(--sans);
 }
 
 .steps-said {
+  font-size: 0.88rem;
+  line-height: 1.5;
   color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steps[data-running="yes"]::after {
+    background: var(--accent);
+    animation: none;
+  }
+
+  .steps-head::before,
+  .steps-body.reveal {
+    transition: none;
+    animation: none;
+  }
 }
 
 /* The strip along the bottom of an answer: its copy button, on the right. */

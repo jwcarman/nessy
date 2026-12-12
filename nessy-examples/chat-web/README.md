@@ -121,12 +121,15 @@ as you typed them.
 It copies the answer's Markdown, as the agent wrote it.
 
 **The steps block.** What a turn did on the way to its answer is one block
-above the answer, closed until you open it. It holds the model's thinking,
-what it said before calling a tool, and the tool calls. Its heading says how
-long the turn took and how many tools it called, for example "Worked for 9s ·
-3 tools". While the turn is in progress and no answer is being written, the
-closed block shows the last few lines of the thinking, the older ones fading
-out. Words the model writes are shown as a bubble while they stream; if a tool
+above the answer, hanging off a thin rule and closed until you open it. It
+holds the model's thinking, what it said before calling a tool, and the tool
+calls. While the turn works, its heading says "Thinking…" or "Calling a
+tool…", light sinks down the rule (a steady rule if you prefer reduced
+motion), and the closed block shows the last three lines of the thinking, the
+oldest dimmed. Once the answer starts, the block settles, and its heading says
+how long the work took and how many tools it called, for example "Worked for
+38s with 1 tool". An open block keeps its heading pinned at the top while you
+scroll through it, so you can close it from anywhere. Words the model writes are shown as a bubble while they stream; if a tool
 call follows them, they were on the way to the answer, and they move into the
 block. Thinking is only seen live: the story does not keep it, so after a
 reload a turn's block holds what it said and the calls it made.
