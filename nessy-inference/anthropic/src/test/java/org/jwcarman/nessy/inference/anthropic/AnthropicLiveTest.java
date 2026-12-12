@@ -1102,7 +1102,7 @@ class AnthropicLiveTest {
                   List.of(
                       returned(
                           nessyImage(),
-                          "Fetch the file, then tell me what word is written in it. One word."))));
+                          "The file you fetched is above. What word is written in it? One word."))));
 
       assertThat(saidAbout(result)).containsIgnoringCase("NESSY");
     }
@@ -1117,7 +1117,7 @@ class AnthropicLiveTest {
                   List.of(
                       returned(
                           lochDocument(),
-                          "Fetch the file, then tell me what word is written in it. One word."))));
+                          "The file you fetched is above. What word is written in it? One word."))));
 
       assertThat(saidAbout(result)).containsIgnoringCase("LOCH");
     }

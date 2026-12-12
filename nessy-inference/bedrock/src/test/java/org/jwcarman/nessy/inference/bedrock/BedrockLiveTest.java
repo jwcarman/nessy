@@ -70,6 +70,9 @@ class BedrockLiveTest {
    * <p>Overridable, because structured output on Converse is a <em>per-model</em> capability: Nova
    * Lite answers "This model doesn't support the outputConfig field", where a Claude model on the
    * same wire accepts it. Point the suite at another with {@code NESSY_LIVE_MODEL}.
+   *
+   * <p>The media tests want {@code NESSY_LIVE_MODEL} set to a Claude model: Nova may refuse a PDF,
+   * or media in a tool result, and that refusal is the model's, not a fault in the adapter.
    */
   private static final String MODEL =
       System.getenv().getOrDefault("NESSY_LIVE_MODEL", "us.amazon.nova-lite-v1:0");
@@ -444,7 +447,7 @@ class BedrockLiveTest {
                   List.of(
                       returned(
                           nessyImage(),
-                          "Fetch the file, then tell me what word is written in it. One word."))));
+                          "The file you fetched is above. What word is written in it? One word."))));
 
       assertThat(saidAbout(result)).containsIgnoringCase("NESSY");
     }
@@ -459,7 +462,7 @@ class BedrockLiveTest {
                   List.of(
                       returned(
                           lochDocument(),
-                          "Fetch the file, then tell me what word is written in it. One word."))));
+                          "The file you fetched is above. What word is written in it? One word."))));
 
       assertThat(saidAbout(result)).containsIgnoringCase("LOCH");
     }

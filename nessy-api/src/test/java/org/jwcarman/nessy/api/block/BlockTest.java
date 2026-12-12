@@ -207,5 +207,15 @@ class BlockTest {
       assertThat(codec.decode(codec.encode(unnamed))).isEqualTo(unnamed);
       assertThat(((Block.Media) codec.decode(codec.encode(unnamed))).name()).isEmpty();
     }
+
+    @Test
+    void a_stored_media_with_no_name_field_reads_back_unnamed() {
+      byte[] json =
+          "{\"type\":\"media\",\"mediaType\":\"image/png\",\"data\":\"AQID\"}"
+              .getBytes(StandardCharsets.UTF_8);
+
+      assertThat(codec.decode(json))
+          .isEqualTo(new Block.Media("image/png", "AQID", Optional.empty()));
+    }
   }
 }
