@@ -63,12 +63,15 @@ look a tool up.
 - **Tools only.** Resources, prompts, and roots are not wrapped — an MCP
   server's tools are the only surface this module turns into a nessy
   `Tool`.
-- **Text-first, with honest degradation.** A tool's result maps text
-  content blocks (joined with newlines) onto a success `ToolResult`, and
-  an `isError` result onto the error-shaped `ToolResult`. Non-text
-  content — images, embedded resources — has no text-shaped nessy analog
-  yet, so v1 degrades honestly: the content object is JSON-encoded into
-  the text output rather than silently dropped.
+- **Content maps item by item.** Text content becomes text blocks and
+  an `isError` result becomes the error-shaped `ToolResult`, whose
+  message is the text items only. Images, audio and embedded binary
+  resources become `Block.Media`; an embedded text resource becomes
+  text, and a resource link becomes a `[resource: <uri>]` line. Media
+  the block cannot hold (no media type, a parameterised one such as
+  `text/plain; charset=utf-8`, or base64 with line breaks) becomes a
+  `[<type> content returned, not readable]` note rather than failing
+  a tool that ran. A result with nothing left reads `[no content]`.
 - **No elicitation or sampling yet.** Every `McpTool#call` is a
   single request/response round trip — `Awaited.ready(...)`, never a
   park. MCP elicitation (a server asking the *caller* a question
@@ -107,7 +110,7 @@ The MCP Java SDK ships the **server** side too, so this module's tests
 run the whole `initialize`/`tools/list`/`tools/call` handshake against a
 real, in-process MCP server — no Docker, no key, no network, default
 build. Discovery, schema fidelity, a failed handshake, execution
-(including the `isError` and non-text-degradation paths), and
+(including the `isError` and media paths), and
 closed-toolbox behavior are all proven against that real server.
 
 There is no wrapper class under test for governance — approval, action
