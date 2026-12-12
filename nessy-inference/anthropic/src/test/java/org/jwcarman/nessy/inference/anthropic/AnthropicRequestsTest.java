@@ -151,7 +151,7 @@ class AnthropicRequestsTest {
 
   private static List<ContentBlockParam> blocksOf(MessageCreateParams params) {
     return params.messages().stream()
-        .flatMap(message -> message.content().asBlockParams().stream())
+        .flatMap(message -> message.content().asContentBlockParams().stream())
         .toList();
   }
 
@@ -254,7 +254,7 @@ class AnthropicRequestsTest {
     }
 
     private static List<String> textsOf(MessageParam message) {
-      return message.content().asBlockParams().stream()
+      return message.content().asContentBlockParams().stream()
           .map(block -> {
             if (block.isText()) {
               return block.asText().text();
@@ -387,7 +387,7 @@ class AnthropicRequestsTest {
                   List.of(CLOCK, WEATHER)),
               caching(AnthropicCacheTtl.FIVE_MINUTES));
 
-      var last = built.messages().getLast().content().asBlockParams();
+      var last = built.messages().getLast().content().asContentBlockParams();
       assertThat(last).hasSize(3);
       assertThat(last.get(0).isToolResult()).isTrue();
       assertThat(last.get(0).cacheControl()).isPresent();
@@ -419,7 +419,7 @@ class AnthropicRequestsTest {
           IntStream.range(0, built.messages().size())
               .boxed()
               .flatMap(message -> {
-                var blocks = built.messages().get(message).content().asBlockParams();
+                var blocks = built.messages().get(message).content().asContentBlockParams();
                 return IntStream.range(0, blocks.size())
                     .filter(block -> blocks.get(block).cacheControl().isPresent())
                     .mapToObj(block -> message + ":" + block);
@@ -484,7 +484,7 @@ class AnthropicRequestsTest {
 
       assertThat(messages).hasSize(2);
       assertThat(messages.get(0).role()).isEqualTo(MessageParam.Role.USER);
-      assertThat(messages.get(0).content().asBlockParams().getFirst().asText().text())
+      assertThat(messages.get(0).content().asContentBlockParams().getFirst().asText().text())
           .isEqualTo("how deep?");
       assertThat(messages.get(1).role()).isEqualTo(MessageParam.Role.ASSISTANT);
     }
@@ -508,7 +508,7 @@ class AnthropicRequestsTest {
 
       assertThat(messages).hasSize(3);
       assertThat(messages.get(1).role()).isEqualTo(MessageParam.Role.ASSISTANT);
-      assertThat(messages.get(1).content().asBlockParams().getFirst().asText().text())
+      assertThat(messages.get(1).content().asContentBlockParams().getFirst().asText().text())
           .as("did not complete, rather than returned an error: it may never have run at all")
           .contains("did not complete")
           .as("the reason is the application's to read, never the model's")
@@ -530,7 +530,7 @@ class AnthropicRequestsTest {
       var messages = params(List.of(refused, open(3, "again?"))).messages();
 
       assertThat(messages).hasSize(1);
-      assertThat(messages.getFirst().content().asBlockParams().getFirst().asText().text())
+      assertThat(messages.getFirst().content().asContentBlockParams().getFirst().asText().text())
           .isEqualTo("again?");
     }
   }
@@ -564,7 +564,7 @@ class AnthropicRequestsTest {
               .messages();
 
       assertThat(messages.get(1).role()).isEqualTo(MessageParam.Role.ASSISTANT);
-      var use = messages.get(1).content().asBlockParams().getFirst().asToolUse();
+      var use = messages.get(1).content().asContentBlockParams().getFirst().asToolUse();
       assertThat(use.id()).isEqualTo("call_1");
       assertThat(use.name()).isEqualTo("lookup");
       assertThat(use.input()._additionalProperties()).containsKey("q");
@@ -572,7 +572,7 @@ class AnthropicRequestsTest {
       assertThat(messages.get(2).role())
           .as("tool results are user content on this wire, which is not obvious")
           .isEqualTo(MessageParam.Role.USER);
-      var result = messages.get(2).content().asBlockParams().getFirst().asToolResult();
+      var result = messages.get(2).content().asContentBlockParams().getFirst().asToolResult();
       assertThat(result.toolUseId()).isEqualTo("call_1");
       assertThat(result.isError()).contains(false);
     }
@@ -594,7 +594,7 @@ class AnthropicRequestsTest {
               .messages()
               .get(2)
               .content()
-              .asBlockParams()
+              .asContentBlockParams()
               .getFirst()
               .asToolResult();
       assertThat(failed.isError()).contains(true);
@@ -608,7 +608,7 @@ class AnthropicRequestsTest {
               .messages()
               .get(2)
               .content()
-              .asBlockParams()
+              .asContentBlockParams()
               .getFirst()
               .asToolResult();
       assertThat(denied.isError()).contains(true);
@@ -633,7 +633,7 @@ class AnthropicRequestsTest {
               new TurnResult.Answered(
                   List.of(thinking("let me recall", "sig-abc"), new Block.Text("1412 metres"))));
 
-      var blocks = thinkingParams(List.of(turn)).messages().get(1).content().asBlockParams();
+      var blocks = thinkingParams(List.of(turn)).messages().get(1).content().asContentBlockParams();
 
       assertThat(blocks).hasSize(2);
       assertThat(blocks.getFirst().asThinking().thinking()).isEqualTo("let me recall");
@@ -651,7 +651,7 @@ class AnthropicRequestsTest {
               new TurnResult.Answered(
                   List.of(thinking("let me recall", ""), new Block.Text("1412 metres"))));
 
-      var blocks = thinkingParams(List.of(turn)).messages().get(1).content().asBlockParams();
+      var blocks = thinkingParams(List.of(turn)).messages().get(1).content().asContentBlockParams();
 
       assertThat(blocks).hasSize(1);
       assertThat(blocks.getFirst().asText().text()).isEqualTo("1412 metres");
@@ -671,7 +671,7 @@ class AnthropicRequestsTest {
               List.of(),
               new TurnResult.Answered(List.of(redacted, new Block.Text("1412 metres"))));
 
-      var blocks = thinkingParams(List.of(turn)).messages().get(1).content().asBlockParams();
+      var blocks = thinkingParams(List.of(turn)).messages().get(1).content().asContentBlockParams();
 
       assertThat(blocks.getFirst().asRedactedThinking().data()).isEqualTo("opaque-bytes");
     }
@@ -694,7 +694,7 @@ class AnthropicRequestsTest {
               List.of(),
               new TurnResult.Answered(List.of(theirs, new Block.Text("1412 metres"))));
 
-      var blocks = thinkingParams(List.of(turn)).messages().get(1).content().asBlockParams();
+      var blocks = thinkingParams(List.of(turn)).messages().get(1).content().asContentBlockParams();
 
       assertThat(blocks).hasSize(1);
       assertThat(blocks.getFirst().asText().text()).isEqualTo("1412 metres");
@@ -712,7 +712,7 @@ class AnthropicRequestsTest {
               List.of(),
               new TurnResult.Answered(List.of(odd, new Block.Text("1412 metres"))));
 
-      assertThat(thinkingParams(List.of(turn)).messages().get(1).content().asBlockParams())
+      assertThat(thinkingParams(List.of(turn)).messages().get(1).content().asContentBlockParams())
           .hasSize(1);
     }
 
@@ -1189,7 +1189,7 @@ class AnthropicRequestsTest {
                   .messages()
                   .getFirst()
                   .content()
-                  .blockParams()
+                  .contentBlockParams()
                   .orElseThrow()
                   .getFirst()
                   .text()
@@ -1209,7 +1209,8 @@ class AnthropicRequestsTest {
       MessageCreateParams params = params(List.of(refused, blank));
 
       assertThat(params.messages()).hasSize(1);
-      assertThat(params.messages().getFirst().content().blockParams().orElseThrow()).hasSize(1);
+      assertThat(params.messages().getFirst().content().contentBlockParams().orElseThrow())
+          .hasSize(1);
     }
 
     @Test
@@ -1226,7 +1227,7 @@ class AnthropicRequestsTest {
 
       assertThat(params.messages()).hasSize(2);
       assertThat(params.messages().get(1).role()).isEqualTo(MessageParam.Role.ASSISTANT);
-      assertThat(params.messages().get(1).content().blockParams().orElseThrow()).hasSize(2);
+      assertThat(params.messages().get(1).content().contentBlockParams().orElseThrow()).hasSize(2);
     }
 
     /** Another vendor's state is not ours to send, so the question is all there is to mark. */
@@ -1640,7 +1641,7 @@ class AnthropicRequestsTest {
     @Test
     void signed_thinking_is_not_replayed_and_its_siblings_keep_their_order() {
       var blocks =
-          params(List.of(thoughtThenAnswered())).messages().get(1).content().asBlockParams();
+          params(List.of(thoughtThenAnswered())).messages().get(1).content().asContentBlockParams();
 
       assertThat(blocks).hasSize(2);
       assertThat(blocks.getFirst().asText().text()).isEqualTo("1412 metres");
@@ -1656,7 +1657,7 @@ class AnthropicRequestsTest {
               List.of(),
               new TurnResult.Answered(List.of(redacted(), new Block.Text("1412 metres"))));
 
-      var blocks = params(List.of(turn)).messages().get(1).content().asBlockParams();
+      var blocks = params(List.of(turn)).messages().get(1).content().asContentBlockParams();
 
       assertThat(blocks).hasSize(1);
       assertThat(blocks.getFirst().asText().text()).isEqualTo("1412 metres");
@@ -1705,7 +1706,7 @@ class AnthropicRequestsTest {
               .messages()
               .get(1)
               .content()
-              .asBlockParams();
+              .asContentBlockParams();
 
       assertThat(blocks).hasSize(3);
       assertThat(blocks.getFirst().asThinking().thinking()).isEqualTo("let me recall");
@@ -1725,7 +1726,7 @@ class AnthropicRequestsTest {
               NONE,
               MAPPER);
 
-      var blocks = params.messages().get(1).content().asBlockParams();
+      var blocks = params.messages().get(1).content().asContentBlockParams();
 
       assertThat(blocks).hasSize(3);
       assertThat(blocks.getFirst().asThinking().signature()).isEqualTo("sig-abc");
@@ -1766,7 +1767,7 @@ class AnthropicRequestsTest {
 
       assertThat(messages)
           .isNotEmpty()
-          .allSatisfy(message -> assertThat(message.content().asBlockParams()).isNotEmpty());
+          .allSatisfy(message -> assertThat(message.content().asContentBlockParams()).isNotEmpty());
       assertThat(blocksOf(params(List.of(turn)))).noneMatch(ContentBlockParam::isThinking);
     }
   }
@@ -1905,7 +1906,11 @@ class AnthropicRequestsTest {
     @Test
     void the_turn_in_flight_keeps_the_reasoning_it_did_before_the_call() {
       List<ContentBlockParam> asked =
-          thinkingParams(List.of(afterOneLookup())).messages().get(1).content().asBlockParams();
+          thinkingParams(List.of(afterOneLookup()))
+              .messages()
+              .get(1)
+              .content()
+              .asContentBlockParams();
 
       assertThat(asked).hasSize(2);
       assertThat(asked.getFirst().asThinking().signature()).isEqualTo("sig-1");
