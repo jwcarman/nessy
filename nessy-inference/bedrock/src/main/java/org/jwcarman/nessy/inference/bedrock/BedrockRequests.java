@@ -17,9 +17,11 @@ package org.jwcarman.nessy.inference.bedrock;
 
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.jwcarman.nessy.api.Ambient;
 import org.jwcarman.nessy.api.JsonSchema;
@@ -42,6 +44,12 @@ import software.amazon.awssdk.services.bedrockruntime.model.AnyToolChoice;
 import software.amazon.awssdk.services.bedrockruntime.model.ContentBlock;
 import software.amazon.awssdk.services.bedrockruntime.model.ConversationRole;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamRequest;
+import software.amazon.awssdk.services.bedrockruntime.model.DocumentBlock;
+import software.amazon.awssdk.services.bedrockruntime.model.DocumentFormat;
+import software.amazon.awssdk.services.bedrockruntime.model.DocumentSource;
+import software.amazon.awssdk.services.bedrockruntime.model.ImageBlock;
+import software.amazon.awssdk.services.bedrockruntime.model.ImageFormat;
+import software.amazon.awssdk.services.bedrockruntime.model.ImageSource;
 import software.amazon.awssdk.services.bedrockruntime.model.Message;
 import software.amazon.awssdk.services.bedrockruntime.model.OutputFormatType;
 import software.amazon.awssdk.services.bedrockruntime.model.ReasoningContentBlock;
@@ -79,6 +87,10 @@ import tools.jackson.databind.json.JsonMapper;
  * do not run together, and a refused turn is left out whole.
  */
 public final class BedrockRequests {
+
+  private static final int IMAGE_CEILING = 3_750_000;
+  private static final int DOCUMENT_CEILING = 4_500_000;
+  private static final String DOCUMENT_ATTACHED = "[document attached]";
 
   private BedrockRequests() {}
 
@@ -119,7 +131,7 @@ public final class BedrockRequests {
                 background(context.ambient().stream().map(BedrockRequests::ambient)).stream())
             .flatMap(rendered -> rendered)
             .toList();
-    builder.messages(alternating(drafted));
+    builder.messages(uniquelyNamed(alternating(drafted)));
 
     // Converse cannot say "not this turn" at all, so answering now is expressed the only way it
     // can be here: by offering nothing. The cached prefix is the price, paid only on the turns a
@@ -299,24 +311,43 @@ public final class BedrockRequests {
   private static ContentBlock answering(ToolOutcome outcome) {
     return switch (outcome) {
       case ToolOutcome.Succeeded(CallId id, var blocks) ->
-          result(id, text(blocks), ToolResultStatus.SUCCESS);
+          result(
+              id,
+              blocks.stream().map(BedrockRequests::resultBlock).toList(),
+              ToolResultStatus.SUCCESS);
       case ToolOutcome.Failed(CallId id, String message) ->
-          result(id, message, ToolResultStatus.ERROR);
+          result(id, List.of(ToolResultContentBlock.fromText(message)), ToolResultStatus.ERROR);
       case ToolOutcome.Denied(CallId id, String reason) ->
           result(
               id,
-              "This call was not run because it was not permitted: " + reason,
+              List.of(
+                  ToolResultContentBlock.fromText(
+                      "This call was not run because it was not permitted: " + reason)),
               ToolResultStatus.ERROR);
     };
   }
 
-  private static ContentBlock result(CallId id, String content, ToolResultStatus status) {
+  private static ContentBlock result(
+      CallId id, List<ToolResultContentBlock> content, ToolResultStatus status) {
     return ContentBlock.fromToolResult(
-        ToolResultBlock.builder()
-            .toolUseId(id.value())
-            .content(ToolResultContentBlock.fromText(content))
-            .status(status)
-            .build());
+        ToolResultBlock.builder().toolUseId(id.value()).content(content).status(status).build());
+  }
+
+  /** One block of a tool's answer, in the shape this wire takes it: text, image or document. */
+  private static ToolResultContentBlock resultBlock(Block.ToolResultContent block) {
+    return switch (block) {
+      case Block.Text(String text) -> ToolResultContentBlock.fromText(text);
+      case Block.Media media -> {
+        ContentBlock sent = media(media);
+        if (sent.image() != null) {
+          yield ToolResultContentBlock.fromImage(sent.image());
+        }
+        if (sent.document() != null) {
+          yield ToolResultContentBlock.fromDocument(sent.document());
+        }
+        yield ToolResultContentBlock.fromText(sent.text());
+      }
+    };
   }
 
   private static Optional<Message> message(
@@ -325,9 +356,15 @@ public final class BedrockRequests {
     for (Block block : blocks) {
       toContent(block, mapper).ifPresent(content::add);
     }
-    return content.isEmpty()
-        ? Optional.empty()
-        : Optional.of(Message.builder().role(role).content(content).build());
+    if (content.isEmpty()) {
+      return Optional.empty();
+    }
+    // Converse refuses a user message that is nothing but a document, so it is given a word.
+    boolean noText = content.stream().noneMatch(block -> block.text() != null);
+    if (noText && content.stream().anyMatch(block -> block.document() != null)) {
+      content.add(ContentBlock.fromText(DOCUMENT_ATTACHED));
+    }
+    return Optional.of(Message.builder().role(role).content(content).build());
   }
 
   private static Optional<ContentBlock> toContent(Block block, JsonMapper mapper) {
@@ -344,6 +381,7 @@ public final class BedrockRequests {
                       .name(name.value())
                       .input(document(mapper.readValue(arguments, Object.class)))
                       .build()));
+      case Block.Media media -> Optional.of(media(media));
       case Block.Provider(String vendor, String payload) -> ours(vendor, payload, mapper);
     };
   }
@@ -418,18 +456,153 @@ public final class BedrockRequests {
     };
   }
 
-  /** The text of a run of blocks, and only the text. */
+  /**
+   * The text of a run of blocks. A media block has no text, so it is the note that stands in for it
+   * here, as it does wherever this wire cannot carry the bytes.
+   */
   static String text(List<? extends Block> blocks) {
     StringBuilder text = new StringBuilder();
     for (Block block : blocks) {
       switch (block) {
         case Block.Text(String value) -> text.append(value);
         case Block.Commentary(String value) -> text.append(value);
+        case Block.Media media -> text.append(omitted(media));
         case Block.Provider _, Block.ToolCall _ -> {
           // Not something a person reads.
         }
       }
     }
     return text.toString();
+  }
+
+  /**
+   * An image block, a document block, or the note that stands in for them: this wire takes the
+   * formats in {@link #imageFormat} and {@link #documentFormat}, and nothing over its ceilings.
+   */
+  private static ContentBlock media(Block.Media media) {
+    Optional<ImageFormat> image = imageFormat(media.mediaType());
+    if (image.isPresent()) {
+      return decodedSize(media) > IMAGE_CEILING
+          ? ContentBlock.fromText(larger(media))
+          : ContentBlock.fromImage(
+              ImageBlock.builder()
+                  .format(image.get())
+                  .source(ImageSource.fromBytes(SdkBytes.fromByteArray(media.bytes())))
+                  .build());
+    }
+    Optional<DocumentFormat> document = documentFormat(media.mediaType());
+    if (document.isPresent()) {
+      return decodedSize(media) > DOCUMENT_CEILING
+          ? ContentBlock.fromText(larger(media))
+          : ContentBlock.fromDocument(
+              DocumentBlock.builder()
+                  .format(document.get())
+                  .name(documentName(media.name()))
+                  .source(DocumentSource.fromBytes(SdkBytes.fromByteArray(media.bytes())))
+                  .build());
+    }
+    return ContentBlock.fromText(omitted(media));
+  }
+
+  /**
+   * The size of the content once decoded, worked out from the base64 text so that a block over its
+   * ceiling is refused without being decoded at all.
+   */
+  private static int decodedSize(Block.Media media) {
+    String data = media.data();
+    int padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+    return data.length() / 4 * 3 - padding;
+  }
+
+  /**
+   * Gives every document in the request a name of its own. Converse is not known to accept two
+   * documents with one name, and an agent with two unnamed documents would then fail on every later
+   * turn, so the first keeps its name and each repeat gets {@code -2}, {@code -3} and so on.
+   */
+  private static List<Message> uniquelyNamed(List<Message> messages) {
+    Set<String> taken = new HashSet<>();
+    return messages.stream()
+        .map(message ->
+            message.toBuilder()
+                .content(
+                    message.content().stream().map(block -> uniquelyNamed(block, taken)).toList())
+                .build())
+        .toList();
+  }
+
+  private static ContentBlock uniquelyNamed(ContentBlock block, Set<String> taken) {
+    if (block.document() != null) {
+      return ContentBlock.fromDocument(uniquelyNamed(block.document(), taken));
+    }
+    if (block.toolResult() != null) {
+      List<ToolResultContentBlock> content =
+          block.toolResult().content().stream().map(inner -> uniquelyNamed(inner, taken)).toList();
+      return ContentBlock.fromToolResult(block.toolResult().toBuilder().content(content).build());
+    }
+    return block;
+  }
+
+  private static ToolResultContentBlock uniquelyNamed(
+      ToolResultContentBlock block, Set<String> taken) {
+    return block.document() == null
+        ? block
+        : ToolResultContentBlock.fromDocument(uniquelyNamed(block.document(), taken));
+  }
+
+  private static DocumentBlock uniquelyNamed(DocumentBlock document, Set<String> taken) {
+    String name = document.name();
+    String candidate = name;
+    for (int repeat = 2; !taken.add(candidate); repeat++) {
+      candidate = name + "-" + repeat;
+    }
+    return document.toBuilder().name(candidate).build();
+  }
+
+  private static Optional<ImageFormat> imageFormat(String mediaType) {
+    return switch (mediaType) {
+      case "image/png" -> Optional.of(ImageFormat.PNG);
+      case "image/jpeg" -> Optional.of(ImageFormat.JPEG);
+      case "image/gif" -> Optional.of(ImageFormat.GIF);
+      case "image/webp" -> Optional.of(ImageFormat.WEBP);
+      default -> Optional.empty();
+    };
+  }
+
+  private static Optional<DocumentFormat> documentFormat(String mediaType) {
+    return switch (mediaType) {
+      case "application/pdf" -> Optional.of(DocumentFormat.PDF);
+      case "text/csv" -> Optional.of(DocumentFormat.CSV);
+      case "application/msword" -> Optional.of(DocumentFormat.DOC);
+      case "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ->
+          Optional.of(DocumentFormat.DOCX);
+      case "application/vnd.ms-excel" -> Optional.of(DocumentFormat.XLS);
+      case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ->
+          Optional.of(DocumentFormat.XLSX);
+      case "text/html" -> Optional.of(DocumentFormat.HTML);
+      case "text/plain" -> Optional.of(DocumentFormat.TXT);
+      case "text/markdown" -> Optional.of(DocumentFormat.MD);
+      default -> Optional.empty();
+    };
+  }
+
+  /**
+   * A name this wire accepts: letters, digits, spaces, hyphens, parentheses and square brackets,
+   * with no run of spaces. Anything else becomes a hyphen; no name means {@code document}.
+   *
+   * <p>{@link Block.Media} already holds a name to non-blank and at most 200 characters, and
+   * neither rewriting can empty it or lengthen it, so neither limit is checked again here.
+   */
+  private static String documentName(Optional<String> name) {
+    return name.map(value -> value.replaceAll("[^A-Za-z0-9 \\-()\\[\\]]", "-"))
+        .map(value -> value.replaceAll(" {2,}", " ").strip())
+        .orElse("document");
+  }
+
+  private static String omitted(Block.Media media) {
+    return "[" + media.mediaType() + " omitted: this model cannot read it]";
+  }
+
+  private static String larger(Block.Media media) {
+    return "[" + media.mediaType() + " omitted: larger than this model accepts]";
   }
 }

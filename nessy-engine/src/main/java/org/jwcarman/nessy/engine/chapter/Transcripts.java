@@ -134,16 +134,27 @@ public final class Transcripts {
     };
   }
 
-  /** The words in a run of blocks: text and commentary joined by newlines, the rest skipped. */
+  /**
+   * The words in a run of blocks: text and commentary joined by newlines, media as its summary,
+   * calls and provider payloads skipped.
+   */
   public static String text(List<? extends Block> blocks) {
     return blocks.stream()
         .map(block ->
             switch (block) {
               case Block.Text(String text) -> text;
               case Block.Commentary(String text) -> text;
+              case Block.Media media -> summary(media);
               case Block.Provider _, Block.ToolCall _ -> "";
             })
         .filter(text -> !text.isEmpty())
         .collect(Collectors.joining("\n"));
+  }
+
+  private static String summary(Block.Media media) {
+    return media
+        .name()
+        .map(name -> "[" + media.mediaType() + " \"" + name + "\"]")
+        .orElse("[" + media.mediaType() + "]");
   }
 }

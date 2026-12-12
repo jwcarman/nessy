@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -273,20 +274,223 @@ class McpToolboxTest {
     }
 
     @Test
-    void non_text_content_degrades_to_json_encoded_text_instead_of_being_dropped() {
+    void an_image_comes_back_as_media() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(McpSchema.ImageContent.builder("YWJj", "image/png").build());
+
+      assertThat(blocks).containsExactly(new Block.Media("image/png", "YWJj", Optional.empty()));
+    }
+
+    @Test
+    void audio_comes_back_as_media() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(new McpSchema.AudioContent(null, "YWJj", "audio/wav"));
+
+      assertThat(blocks).containsExactly(new Block.Media("audio/wav", "YWJj", Optional.empty()));
+    }
+
+    @Test
+    void text_and_an_image_keep_their_order() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(
+              new McpSchema.TextContent("before"),
+              McpSchema.ImageContent.builder("YWJj", "image/png").build(),
+              new McpSchema.TextContent("after"));
+
+      assertThat(blocks)
+          .containsExactly(
+              new Block.Text("before"),
+              new Block.Media("image/png", "YWJj", Optional.empty()),
+              new Block.Text("after"));
+    }
+
+    @Test
+    void a_blob_resource_is_media_named_from_its_uri() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(blobResource("file:///reports/q3.pdf", "application/pdf", "YWJj"));
+
+      assertThat(blocks)
+          .containsExactly(new Block.Media("application/pdf", "YWJj", Optional.of("q3.pdf")));
+    }
+
+    @Test
+    void a_blob_resource_whose_uri_ends_in_a_slash_has_no_name() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(blobResource("file:///reports/", "application/pdf", "YWJj"));
+
+      assertThat(blocks)
+          .containsExactly(new Block.Media("application/pdf", "YWJj", Optional.empty()));
+    }
+
+    @Test
+    void a_blob_resource_whose_uri_segment_is_too_long_has_no_name() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(blobResource("file:///" + "a".repeat(201), "application/pdf", "YWJj"));
+
+      assertThat(blocks)
+          .containsExactly(new Block.Media("application/pdf", "YWJj", Optional.empty()));
+    }
+
+    @Test
+    void a_text_resource_is_text() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(
+              McpSchema.EmbeddedResource.builder(
+                      new McpSchema.TextResourceContents("file:///a.txt", "text/plain", "hello"))
+                  .build());
+
+      assertThat(blocks).containsExactly(new Block.Text("hello"));
+    }
+
+    @Test
+    void an_empty_text_resource_is_skipped() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(
+              McpSchema.EmbeddedResource.builder(
+                      new McpSchema.TextResourceContents("file:///a.txt", "text/plain", ""))
+                  .build());
+
+      assertThat(blocks).containsExactly(new Block.Text("[no content]"));
+    }
+
+    @Test
+    void a_resource_link_names_its_uri() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(McpSchema.ResourceLink.builder().name("a").uri("file:///a.txt").build());
+
+      assertThat(blocks).containsExactly(new Block.Text("[resource: file:///a.txt]"));
+    }
+
+    @Test
+    void empty_text_items_are_skipped() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(new McpSchema.TextContent(""), new McpSchema.TextContent("kept"));
+
+      assertThat(blocks).containsExactly(new Block.Text("kept"));
+    }
+
+    @Test
+    void an_all_empty_result_is_no_content() {
+      List<Block.ToolResultContent> blocks = blocksFor(new McpSchema.TextContent(""));
+
+      assertThat(blocks).containsExactly(new Block.Text("[no content]"));
+    }
+
+    @Test
+    void media_the_block_refuses_becomes_a_text_note() {
+      List<Block.ToolResultContent> blocks =
+          blocksFor(
+              new McpSchema.ImageContent(null, "YWJj", "Text/Plain; charset=utf-8"),
+              new McpSchema.ImageContent(null, "YW\nJj", "image/png"),
+              blobResource("file:///a.bin", null, "YWJj"));
+
+      assertThat(blocks)
+          .containsExactly(
+              new Block.Text("[text/plain; charset=utf-8 content returned, not readable]"),
+              new Block.Text("[image/png content returned, not readable]"),
+              new Block.Text("[unknown content returned, not readable]"));
+    }
+
+    @Test
+    void an_error_with_an_image_keeps_the_base64_out_of_the_failure() {
       try (McpTestServer fixture =
           McpTestServer.open(
               echoTool(),
               (exchange, request) ->
                   McpSchema.CallToolResult.builder()
+                      .addTextContent("boom")
                       .addContent(McpSchema.ImageContent.builder("YWJj", "image/png").build())
+                      .isError(true)
                       .build())) {
         Tool<JsonNode> tool = fixture.tool("echo");
         JsonNode arguments = echoArguments("hi");
 
         ToolResult result = readyResult(tool.call(contextFor(arguments)));
 
-        assertThat(successText(result)).contains("YWJj").contains("image/png");
+        assertThat(failureMessage(result)).isEqualTo("boom");
+      }
+    }
+
+    @Test
+    void an_error_with_no_text_says_no_content() {
+      try (McpTestServer fixture =
+          McpTestServer.open(
+              echoTool(),
+              (exchange, request) ->
+                  McpSchema.CallToolResult.builder()
+                      .addContent(McpSchema.ImageContent.builder("YWJj", "image/png").build())
+                      .isError(true)
+                      .build())) {
+        Tool<JsonNode> tool = fixture.tool("echo");
+        JsonNode arguments = echoArguments("hi");
+
+        ToolResult result = readyResult(tool.call(contextFor(arguments)));
+
+        assertThat(failureMessage(result)).isEqualTo("[no content]");
+      }
+    }
+
+    @Test
+    void content_and_resources_the_sdk_does_not_define_become_notes() {
+      McpSchema.Content content =
+          new McpSchema.Content() {
+            @Override
+            public Map<String, Object> meta() {
+              return Map.of();
+            }
+
+            @Override
+            public String type() {
+              return "mystery";
+            }
+          };
+      McpSchema.ResourceContents resource =
+          new McpSchema.ResourceContents() {
+            @Override
+            public Map<String, Object> meta() {
+              return Map.of();
+            }
+
+            @Override
+            public String uri() {
+              return "file:///a";
+            }
+
+            @Override
+            public String mimeType() {
+              return "x/y";
+            }
+          };
+
+      List<Block.ToolResultContent> blocks =
+          McpTool.blocks(List.of(content, McpSchema.EmbeddedResource.builder(resource).build()));
+
+      assertThat(blocks)
+          .containsExactly(
+              new Block.Text("[mystery content returned, not readable]"),
+              new Block.Text("[unknown content returned, not readable]"));
+    }
+
+    private static McpSchema.EmbeddedResource blobResource(
+        String uri, String mimeType, String blob) {
+      return McpSchema.EmbeddedResource.builder(
+              new McpSchema.BlobResourceContents(uri, mimeType, blob))
+          .build();
+    }
+
+    private static List<Block.ToolResultContent> blocksFor(McpSchema.Content... content) {
+      try (McpTestServer fixture =
+          McpTestServer.open(
+              echoTool(),
+              (exchange, request) ->
+                  McpSchema.CallToolResult.builder().content(List.of(content)).build())) {
+        Tool<JsonNode> tool = fixture.tool("echo");
+        JsonNode arguments = echoArguments("hi");
+
+        ToolResult result = readyResult(tool.call(contextFor(arguments)));
+
+        assertThat(result).isInstanceOf(ToolResult.Success.class);
+        return ((ToolResult.Success) result).blocks();
       }
     }
   }

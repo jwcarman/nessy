@@ -17,7 +17,11 @@ package org.jwcarman.nessy.api.block;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import java.util.Base64;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.regex.Pattern;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 
@@ -53,7 +57,8 @@ import org.jwcarman.nessy.api.tool.ToolName;
   @JsonSubTypes.Type(value = Block.Text.class, name = "text"),
   @JsonSubTypes.Type(value = Block.Provider.class, name = "provider"),
   @JsonSubTypes.Type(value = Block.Commentary.class, name = "commentary"),
-  @JsonSubTypes.Type(value = Block.ToolCall.class, name = "tool-call")
+  @JsonSubTypes.Type(value = Block.ToolCall.class, name = "tool-call"),
+  @JsonSubTypes.Type(value = Block.Media.class, name = "media")
 })
 public sealed interface Block {
 
@@ -295,6 +300,124 @@ public sealed interface Block {
         // it is stored and re-sent for the life of the conversation.
         throw new IllegalArgumentException("text must not be empty");
       }
+    }
+  }
+
+  /**
+   * Bytes for the model to look at or read: an image, a PDF, a spreadsheet.
+   *
+   * <p><b>One kind, not one per format.</b> What separates a picture from a document is the media
+   * type, and every vendor decides by that type which of its own blocks to build. A kind per format
+   * would put the vendor's taxonomy into the grammar, where it would be wrong for the next vendor,
+   * and whether a given model can read a given type is the adapter's business -- an adapter that
+   * cannot says so in text and carries on. The block only guarantees that the type is well formed:
+   * {@code type/subtype}, lowercased, no parameters.
+   *
+   * <p><b>Base64 text, never a {@code byte[]}.</b> An array component would make the record not a
+   * value: arrays compare by identity, and a caller still holding the array could change a stored
+   * block afterwards. Text is immutable, compares by content and is what the wire and the store
+   * want anyway. The factories take bytes so nobody encodes by hand, and {@link #bytes()} hands
+   * back a fresh array every time.
+   *
+   * <p><b>Bounded below Jackson's own limit.</b> At most 75 million characters of encoded text,
+   * under the 100 million Jackson 3 will read for a single string, so a block that was accepted can
+   * always be read back from storage. The check walks the characters and allocates nothing.
+   *
+   * <p><b>Inline bytes only.</b> No URL, no vendor file id. A transcript is re-sent for the life of
+   * the agent: a URL can vanish, a Gemini file expires in two days, and one vendor's file id means
+   * nothing to another. Uploading to a vendor's file store to save re-sending can come later inside
+   * an adapter, as a cache keyed by content hash, without changing this block.
+   *
+   * <p><b>Legal in an input and in a tool result, and nowhere else.</b> No adapter asks a model for
+   * an image, so an answer or an action request never holds one; and ambient, memory and state are
+   * rebuilt and re-sent on every call, which is no place to carry megabytes.
+   *
+   * <p>{@link #toString()} prints the type, the name and the size, never the data, so a block in a
+   * log line or an assertion message is one line rather than megabytes.
+   *
+   * @param mediaType {@code type/subtype}, lowercased, without parameters
+   * @param data the content, base64 (RFC 4648, standard alphabet, padded)
+   * @param name an optional file name for wires that want one; non-blank, at most 200 characters
+   */
+  record Media(String mediaType, String data, Optional<String> name)
+      implements InputContent, ToolResultContent {
+
+    private static final Pattern MEDIA_TYPE =
+        Pattern.compile("[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*");
+    private static final int MAX_DATA_LENGTH = 75_000_000;
+    private static final int MAX_NAME_LENGTH = 200;
+
+    public Media {
+      Objects.requireNonNull(mediaType, "mediaType must not be null");
+      Objects.requireNonNull(data, "data must not be null");
+      Objects.requireNonNull(name, "name must not be null");
+      mediaType = mediaType.toLowerCase(Locale.ROOT);
+      if (!MEDIA_TYPE.matcher(mediaType).matches()) {
+        throw new IllegalArgumentException(
+            "mediaType must be type/subtype without parameters: " + mediaType);
+      }
+      requireBase64(data);
+      if (name.isPresent() && (name.get().isBlank() || name.get().length() > MAX_NAME_LENGTH)) {
+        throw new IllegalArgumentException(
+            "name must be non-blank and at most " + MAX_NAME_LENGTH + " characters");
+      }
+    }
+
+    /** An unnamed block of these bytes. */
+    public static Media of(String mediaType, byte[] bytes) {
+      return new Media(mediaType, encode(bytes), Optional.empty());
+    }
+
+    /** A named block of these bytes. */
+    public static Media of(String mediaType, byte[] bytes, String name) {
+      Objects.requireNonNull(name, "name must not be null");
+      return new Media(mediaType, encode(bytes), Optional.of(name));
+    }
+
+    /** The content, decoded. A fresh array on every call. */
+    public byte[] bytes() {
+      return Base64.getDecoder().decode(data);
+    }
+
+    /** One line: the type, the name if there is one, and the size. Never the data. */
+    @Override
+    public String toString() {
+      int padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+      String label = name.map(n -> mediaType + " \"" + n + "\"").orElse(mediaType);
+      return "Media[" + label + ", " + (data.length() / 4 * 3 - padding) + " bytes]";
+    }
+
+    private static String encode(byte[] bytes) {
+      Objects.requireNonNull(bytes, "bytes must not be null");
+      return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    private static void requireBase64(String data) {
+      int length = data.length();
+      if (length == 0 || length % 4 != 0 || length > MAX_DATA_LENGTH) {
+        throw new IllegalArgumentException(
+            "data must be non-empty padded base64 of at most " + MAX_DATA_LENGTH + " characters");
+      }
+      int dataEnd = length;
+      if (data.charAt(dataEnd - 1) == '=') {
+        dataEnd--;
+        if (data.charAt(dataEnd - 1) == '=') {
+          dataEnd--;
+        }
+      }
+      for (int i = 0; i < dataEnd; i++) {
+        if (!isBase64Character(data.charAt(i))) {
+          throw new IllegalArgumentException("data is not valid base64 at index " + i);
+        }
+      }
+    }
+
+    private static boolean isBase64Character(char c) {
+      return (c >= 'A' && c <= 'Z')
+          || (c >= 'a' && c <= 'z')
+          || (c >= '0' && c <= '9')
+          || c == '+'
+          || c == '/';
     }
   }
 }

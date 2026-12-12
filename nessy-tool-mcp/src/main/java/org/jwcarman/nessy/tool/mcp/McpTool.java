@@ -17,8 +17,12 @@ package org.jwcarman.nessy.tool.mcp;
 
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.JsonSchema;
 import org.jwcarman.nessy.api.JsonSchemaGenerator;
@@ -42,6 +46,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 final class McpTool implements Tool<JsonNode> {
 
+  private static final String NO_CONTENT = "[no content]";
+  private static final int MAX_NAME = 200;
   private static final TypeReference<Map<String, Object>> ARGUMENTS = new TypeReference<>() {};
 
   private final McpSchema.Tool tool;
@@ -88,29 +94,87 @@ final class McpTool implements Tool<JsonNode> {
     return Awaited.ready(toToolResult(result));
   }
 
-  /** The server's own error flag decides which shape this is; the text is the same either way. */
+  /**
+   * The server's own error flag decides which shape this is. A failure is a message, so it carries
+   * only the text items; an image's base64 has no business in one.
+   */
   private ToolResult toToolResult(McpSchema.CallToolResult result) {
-    String text = render(result.content());
-    return Boolean.TRUE.equals(result.isError())
-        ? new ToolResult.Failure(text)
-        : ToolResult.ok(new Block.Text(text));
+    List<Block.ToolResultContent> blocks = blocks(result.content());
+    if (Boolean.TRUE.equals(result.isError())) {
+      String message =
+          blocks.stream()
+              .filter(Block.Text.class::isInstance)
+              .map(block -> ((Block.Text) block).text())
+              .collect(Collectors.joining("\n"));
+      return new ToolResult.Failure(message.isEmpty() ? NO_CONTENT : message);
+    }
+    return ToolResult.ok(blocks);
   }
 
   /**
-   * Text content joins with newlines; anything else degrades to its JSON rather than being dropped,
-   * so an image or a resource the model cannot see is at least something it can read about.
+   * One block per content item, in order. Media the block refuses -- a missing, parameterised or
+   * malformed type, or base64 that is not strict -- becomes a text note instead of failing a tool
+   * that ran. A result with nothing left becomes {@value #NO_CONTENT}, since a success may not be
+   * empty. Package-private only so a test can hand it a content type the SDK never sends.
    */
-  private String render(List<McpSchema.Content> content) {
-    StringBuilder text = new StringBuilder();
+  static List<Block.ToolResultContent> blocks(List<McpSchema.Content> content) {
+    List<Block.ToolResultContent> blocks = new ArrayList<>();
     for (McpSchema.Content item : content) {
-      if (!text.isEmpty()) {
-        text.append('\n');
+      switch (item) {
+        case McpSchema.TextContent text -> addText(blocks, text.text());
+        case McpSchema.ImageContent image ->
+            blocks.add(media(image.mimeType(), image.data(), Optional.empty()));
+        case McpSchema.AudioContent audio ->
+            blocks.add(media(audio.mimeType(), audio.data(), Optional.empty()));
+        case McpSchema.EmbeddedResource embedded -> addResource(blocks, embedded.resource());
+        case McpSchema.ResourceLink link ->
+            blocks.add(new Block.Text("[resource: " + link.uri() + "]"));
+        default -> blocks.add(unreadable(item.type()));
       }
-      text.append(
-          item instanceof McpSchema.TextContent textContent
-              ? textContent.text()
-              : mapper.writeValueAsString(item));
     }
-    return text.toString();
+    if (blocks.isEmpty()) {
+      blocks.add(new Block.Text(NO_CONTENT));
+    }
+    return blocks;
+  }
+
+  private static void addResource(
+      List<Block.ToolResultContent> blocks, McpSchema.ResourceContents resource) {
+    switch (resource) {
+      case McpSchema.BlobResourceContents blob ->
+          blocks.add(media(blob.mimeType(), blob.blob(), nameFrom(blob.uri())));
+      case McpSchema.TextResourceContents text -> addText(blocks, text.text());
+      default -> blocks.add(unreadable("unknown"));
+    }
+  }
+
+  private static void addText(List<Block.ToolResultContent> blocks, String text) {
+    if (!text.isEmpty()) {
+      blocks.add(new Block.Text(text));
+    }
+  }
+
+  private static Block.ToolResultContent media(
+      String mimeType, String data, Optional<String> name) {
+    if (mimeType == null) {
+      return unreadable("unknown");
+    }
+    try {
+      return new Block.Media(mimeType, data, name);
+    } catch (IllegalArgumentException refused) {
+      return unreadable(mimeType.toLowerCase(Locale.ROOT));
+    }
+  }
+
+  private static Block.Text unreadable(String type) {
+    return new Block.Text("[" + type + " content returned, not readable]");
+  }
+
+  /** The last path segment of the URI, unless that is blank or longer than a name may be. */
+  private static Optional<String> nameFrom(String uri) {
+    String segment = uri.substring(uri.lastIndexOf('/') + 1);
+    return segment.isBlank() || segment.length() > MAX_NAME
+        ? Optional.empty()
+        : Optional.of(segment);
   }
 }

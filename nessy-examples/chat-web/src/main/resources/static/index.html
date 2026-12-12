@@ -68,10 +68,16 @@
     </div>
     <footer>
       <div id="working" role="status" aria-live="polite" hidden>working…</div>
+      <ul id="attached" aria-label="Attached files" hidden></ul>
+      <div id="attach-note" role="status" aria-live="polite" hidden></div>
       <form id="send-form">
         <button id="new-chat" type="button" aria-label="New chat" title="New chat">
           <i data-lucide="square-pen" data-glyph="✎"></i>
         </button>
+        <button id="attach" type="button" aria-label="Attach files" title="Attach images or documents">
+          <i data-lucide="paperclip" data-glyph="📎"></i>
+        </button>
+        <input id="files" type="file" multiple hidden />
         <label for="text" class="visually-hidden">Message</label>
         <textarea
           id="text"
