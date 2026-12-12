@@ -586,7 +586,9 @@ function placeFor(turn) {
 
 // The typed lines a turn's user line shows. Lines typed while the agent was busy are given to it
 // as one input, their texts joined with a blank line, so each is looked for as a part of the
-// story's line, in the order they were typed. They are taken out of the pending list, as are any
+// story's line, in the order they were typed. Their attachments come after all the joined texts, as
+// one summary each (the server renders a merged input that way), so a typed line is matched by its
+// text alone, which may end at a blank line or where the summaries begin. They are taken out of the pending list, as are any
 // typed before them that no turn in the story shows (the turn they started was stopped and left
 // no trace in it); those stay on screen as typed.
 function takeTyped(userText) {
@@ -594,11 +596,12 @@ function takeTyped(userText) {
   let from = 0;
   let lastTaken = -1;
   pendingTyped.forEach((typed, index) => {
-    const text = typed.textContent;
+    const text = typed.dataset.said ?? typed.textContent;
     for (let at = userText.indexOf(text, from); at !== -1; at = userText.indexOf(text, at + 1)) {
       const starts = at === 0 || userText.startsWith("\n\n", at - 2);
       const end = at + text.length;
-      const ends = end === userText.length || userText.startsWith("\n\n", end);
+      const ends =
+        end === userText.length || userText.startsWith("\n\n", end) || userText[end] === "[";
       if (starts && ends) {
         taken.push(typed);
         lastTaken = index;
@@ -985,11 +988,9 @@ async function send(event) {
   // agent was given, and messages sent while it was busy are one line there, joined. Sending
   // brings the view back to the newest line.
   following = true;
-  const typed = appendLine(
-    "user",
-    text + sent.map((file) => `[${file.mediaType} "${file.name}"]`).join(""),
-    null,
-  );
+  const files = sent.map((file) => `[${file.mediaType} "${file.name}"]`).join("");
+  const typed = appendLine("user", text + files, null);
+  typed.dataset.said = text;
   pendingTyped.push(typed);
   // 202 and an empty body: the line is now the agent's problem. What the agent does with it
   // arrives on the stream this page is already listening to, and the answer's words with it only
