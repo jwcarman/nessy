@@ -1,7 +1,6 @@
 # Media blocks: images, documents and other bytes in the block grammar
 
-**Status: DESIGN.** Decisions ruled by James, 2026-12-08 to 2026-12-12, are recorded in §9. The
-spec as a whole awaits approval.
+**Status: Approved by James, 2026-12-12.** The decisions behind it are recorded in §9.
 
 Date: 2026-12-08, simplified 2026-12-12. Amends `Block` (the sealed content grammar in
 `nessy-api`). Cites `2026-08-28-actor-composition-design.md` §9 item 4 ("dropping an image silently
