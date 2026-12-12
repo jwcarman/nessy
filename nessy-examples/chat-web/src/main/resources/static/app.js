@@ -597,11 +597,15 @@ function takeTyped(userText) {
   let lastTaken = -1;
   pendingTyped.forEach((typed, index) => {
     const text = typed.dataset.said ?? typed.textContent;
+    // A line with files may end where the summaries begin, and only if its own summaries are there.
+    const files = typed.dataset.files ?? "";
     for (let at = userText.indexOf(text, from); at !== -1; at = userText.indexOf(text, at + 1)) {
       const starts = at === 0 || userText.startsWith("\n\n", at - 2);
       const end = at + text.length;
       const ends =
-        end === userText.length || userText.startsWith("\n\n", end) || userText[end] === "[";
+        end === userText.length ||
+        userText.startsWith("\n\n", end) ||
+        (files !== "" && userText[end] === "[" && userText.includes(files, end));
       if (starts && ends) {
         taken.push(typed);
         lastTaken = index;
@@ -991,6 +995,7 @@ async function send(event) {
   const files = sent.map((file) => `[${file.mediaType} "${file.name}"]`).join("");
   const typed = appendLine("user", text + files, null);
   typed.dataset.said = text;
+  typed.dataset.files = files;
   pendingTyped.push(typed);
   // 202 and an empty body: the line is now the agent's problem. What the agent does with it
   // arrives on the stream this page is already listening to, and the answer's words with it only
