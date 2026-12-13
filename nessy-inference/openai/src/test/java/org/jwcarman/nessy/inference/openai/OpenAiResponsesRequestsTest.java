@@ -988,9 +988,15 @@ class OpenAiResponsesRequestsTest {
                               List.of(Block.Media.of("image/png", new byte[] {1})))))),
               null);
 
-      assertThat(message(itemsOf(List.of(asking)).getFirst()).content().asTextInput())
+      assertThat(message(itemsOf(List.of(asking)).getFirst()).content().orElseThrow().asTextInput())
           .isEqualTo("[image/png omitted: this model cannot read it]");
-      assertThat(itemsOf(List.of(tooled)).get(2).asFunctionCallOutput().output().asString())
+      assertThat(
+              itemsOf(List.of(tooled))
+                  .get(2)
+                  .asFunctionCallOutput()
+                  .output()
+                  .orElseThrow()
+                  .asString())
           .isEqualTo("[image/png omitted: this model cannot read it]");
     }
   }

@@ -1057,9 +1057,9 @@ class OpenAiChatRequestsTest {
                               List.of(Block.Media.of("image/png", new byte[] {1})))))),
               null);
 
-      assertThat(messagesOf(List.of(asking)).get(1).asUser().content().asText())
+      assertThat(messagesOf(List.of(asking)).get(1).asUser().content().orElseThrow().asText())
           .isEqualTo("[image/png omitted: this model cannot read it]");
-      assertThat(messagesOf(List.of(tooled)).get(3).asTool().content().asText())
+      assertThat(messagesOf(List.of(tooled)).get(3).asTool().content().orElseThrow().asText())
           .isEqualTo("[image/png omitted: this model cannot read it]");
     }
   }
