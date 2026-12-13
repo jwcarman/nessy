@@ -190,7 +190,8 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
       String ended = "the stream ended before the answer was complete: ";
       if (error != null) {
         return new InferenceResult.Fault(
-            OpenAiFailures.classify(error.code().orElse("unknown"), ended + error.message()));
+            OpenAiFailures.classify(
+                error.code().orElse("unknown"), ended + error.messageOrThrow()));
       }
       // The SDK throws here only when the terminal event never arrived; a finished stream that
       // cannot
@@ -215,17 +216,17 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
   private static void narrate(ResponseStreamEvent event, InferenceNarrator narrator) {
     event
         .outputTextDelta()
-        .map(delta -> delta.delta())
+        .map(delta -> delta.deltaOrThrow())
         .filter(text -> !text.isEmpty())
         .ifPresent(narrator::text);
     event
         .reasoningSummaryTextDelta()
-        .map(delta -> delta.delta())
+        .map(delta -> delta.deltaOrThrow())
         .filter(text -> !text.isEmpty())
         .ifPresent(narrator::thinking);
     event
         .reasoningTextDelta()
-        .map(delta -> delta.delta())
+        .map(delta -> delta.deltaOrThrow())
         .filter(text -> !text.isEmpty())
         .ifPresent(narrator::thinking);
   }
@@ -241,11 +242,11 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
    */
   private InferenceResult read(Response response) {
     Optional<String> refusal =
-        response.output().stream()
+        response.outputOrThrow().stream()
             .filter(ResponseOutputItem::isMessage)
-            .flatMap(item -> item.asMessage().content().stream())
+            .flatMap(item -> item.asMessage().contentOrThrow().stream())
             .flatMap(content -> content.refusal().stream())
-            .map(ResponseOutputRefusal::refusal)
+            .map(ResponseOutputRefusal::refusalOrThrow)
             .findFirst();
     if (refusal.isPresent()) {
       return new InferenceResult.Refusal(refusal.get());
@@ -254,7 +255,7 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
     List<Block.AnswerContent> reasoning = new ArrayList<>();
     StringBuilder said = new StringBuilder();
     boolean called = false;
-    for (ResponseOutputItem item : response.output()) {
+    for (ResponseOutputItem item : response.outputOrThrow()) {
       if (item.isMessage()) {
         String text = textOf(item.asMessage());
         said.append(text);
@@ -263,7 +264,8 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
         }
       } else if (item.isFunctionCall()) {
         ResponseFunctionToolCall call = item.asFunctionCall();
-        inOrder.add(new Block.ToolCall(call.callId(), call.name(), call.arguments()));
+        inOrder.add(
+            new Block.ToolCall(call.callIdOrThrow(), call.nameOrThrow(), call.argumentsOrThrow()));
         called = true;
       } else if (item.isReasoning()) {
         Optional<Block.Provider> kept = kept(item.asReasoning());
@@ -306,9 +308,9 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
   }
 
   private static String textOf(ResponseOutputMessage message) {
-    return message.content().stream()
+    return message.contentOrThrow().stream()
         .flatMap(content -> content.outputText().stream())
-        .map(ResponseOutputText::text)
+        .map(ResponseOutputText::textOrThrow)
         .collect(Collectors.joining());
   }
 
@@ -321,15 +323,15 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
     return item.encryptedContent()
         .map(encrypted -> {
           Map<String, Object> payload = new LinkedHashMap<>();
-          payload.put("id", item.id());
+          payload.put("id", item.idOrThrow());
           payload.put("encrypted_content", encrypted);
           payload.put(
               "summary",
-              item.summary().stream()
+              item.summaryOrThrow().stream()
                   .map(part -> {
                     Map<String, Object> summary = new LinkedHashMap<>();
                     summary.put("type", "summary_text");
-                    summary.put("text", part.text());
+                    summary.put("text", part.textOrThrow());
                     return summary;
                   })
                   .toList());

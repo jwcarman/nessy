@@ -329,7 +329,6 @@ main#log {
 
 /* What the agent does on the way, and what the page says itself: quieter than messages. */
 .line.tool,
-.line.thinking,
 .line.system {
   font-size: 0.82rem;
   color: var(--muted);
@@ -343,26 +342,213 @@ main#log {
   margin-left: 0.6rem;
 }
 
-.line.thinking {
-  align-self: flex-start;
-  padding: 0 0.85rem;
-  font-style: italic;
-}
-
 .line.system {
   align-self: center;
   text-align: center;
   max-width: 90%;
 }
 
-/* A tool line is the record of a call and is not drawn: the calls are chips along the bottom of
-   the answer that followed them. A person's answer to a card is folded the same way. */
+/* The lines a turn's steps block is drawn from are the record and are not drawn themselves: tool
+   lines, a person's answer to a card, thinking, and what the model said before calling a tool. */
 .line.tool,
-.line.system[data-tool] {
+.line.system[data-tool],
+.line.thinking,
+.line.assistant.commentary {
   display: none;
 }
 
-/* The strip along the bottom of an answer: chips on the left, the copy button on the right. */
+/* A turn's steps block: what it did on the way to its answer, below the surface. It hangs off a
+   rule under the person's message rather than sitting in a box, so it never reads as an answer. The
+   model's thinking is its inner voice, formatted as it wrote it but quieter than its answers; what
+   it said on the way is set as its answers are. While the turn is in progress, light sinks down the
+   rule. */
+.steps {
+  --steps-line: 1.45em;
+  position: relative;
+  align-self: stretch;
+  min-width: 0;
+  margin: 0 0 0 0.4rem;
+  padding: 0.1rem 0 0.15rem 0.95rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.steps::before,
+.steps::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  bottom: 0.15rem;
+  left: 0;
+  width: 2px;
+  border-radius: 1px;
+}
+
+.steps::before {
+  background: var(--border);
+}
+
+.steps[data-running="yes"]::after {
+  background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--accent) 45%,
+      var(--accent) 55%,
+      transparent
+    )
+    0 -100% / 100% 50% no-repeat;
+  animation: sink 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes sink {
+  to {
+    background-position: 0 200%;
+  }
+}
+
+.steps-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0 -0.2rem;
+  padding: 0.15rem 0.35rem 0.15rem 0.2rem;
+  font: 500 0.82rem/1.4 var(--sans);
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0.35rem;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.steps-head:hover {
+  color: var(--fg);
+}
+
+.steps-head:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* A chevron, drawn as the corner of a square: pointing right when closed, down when open. */
+.steps-head::before {
+  content: "";
+  flex: none;
+  width: 0.36rem;
+  height: 0.36rem;
+  margin: 0 0.1rem 0 0.05rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.2s ease;
+}
+
+.steps-head[aria-expanded="true"]::before {
+  transform: translateY(-0.1rem) rotate(45deg);
+}
+
+/* An open block can run long; its heading stays at the top of the conversation while the block
+   scrolls past, so it can be closed from anywhere in it. */
+.steps-head[aria-expanded="true"] {
+  position: sticky;
+  top: -0.6rem;
+  z-index: 1;
+  display: flex;
+  width: calc(100% + 0.2rem);
+  background: var(--bg);
+  box-shadow:
+    0 0 0 0.3rem var(--bg),
+    0 0.7rem 0.6rem -0.2rem var(--bg);
+}
+
+.steps[data-running="yes"] .steps-head {
+  color: var(--accent);
+}
+
+/* While the turn works, the last three lines of its thinking. The oldest is dimmed, not lost: it
+   starts at a third of full strength and is whole by the line below it. Every line of the tail is
+   one height, with no space between paragraphs, lists or headings, so the tail is cut between two
+   lines and never through one. */
+.steps-tail {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(var(--steps-line) * 3);
+  margin: 0.25rem 0 0.1rem;
+  overflow: hidden;
+  font: 0.86rem/var(--steps-line) var(--sans);
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 32%), #000 var(--steps-line));
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 32%), #000 var(--steps-line));
+}
+
+.steps-tail .answer *,
+.steps-tail .answer pre code {
+  margin: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: inherit;
+  line-height: var(--steps-line);
+}
+
+.steps-tail .answer pre,
+.steps-tail .answer table,
+.steps-tail .code-language {
+  border: 0;
+  background: none;
+}
+
+.steps-tail .code-language {
+  display: none;
+}
+
+.steps-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin: 0.35rem 0 0.2rem;
+}
+
+.steps-body.reveal {
+  animation: surface 0.22s ease-out;
+}
+
+@keyframes surface {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+}
+
+.steps-thought {
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.steps-said {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--fg);
+}
+
+/* Headings in the model's thinking are signposts, not titles: no larger than its text. */
+.steps .answer :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steps[data-running="yes"]::after {
+    background: var(--accent);
+    animation: none;
+  }
+
+  .steps-head::before,
+  .steps-body.reveal {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* The strip along the bottom of an answer: its copy button, on the right. */
 .foot {
   display: flex;
   align-items: flex-start;
@@ -419,16 +605,6 @@ main#log {
   color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-#typing .chips:empty {
-  display: none;
-}
-
-#typing .chips {
-  flex-basis: 100%;
-  padding-top: 0.4rem;
-  border-top: 1px solid var(--border);
 }
 
 /* The copy button: a Lucide icon, its words kept in the page as its name and not drawn. The icon

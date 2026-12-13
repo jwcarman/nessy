@@ -138,8 +138,8 @@ class OpenAiEmbeddingProviderTest {
       assertThat(embedding.model()).isEqualTo("text-embedding-3-small");
       assertThat(embedding.vector()).containsExactly(0.1f, 0.2f, 0.3f);
       assertThat(embedder.dimension()).hasValue(Dimension.of(3));
-      assertThat(sent.get().model()).hasToString("text-embedding-3-small");
-      assertThat(sent.get().input().asArrayOfStrings()).containsExactly("a lake monster");
+      assertThat(sent.get().modelOrThrow()).hasToString("text-embedding-3-small");
+      assertThat(sent.get().inputOrThrow().asArrayOfStrings()).containsExactly("a lake monster");
       assertThat(sent.get().dimensions()).isEmpty();
     }
 
