@@ -86,12 +86,12 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>25</maven.compiler.release>
-    <anthropic.version>3.18.0</anthropic.version>
-    <openai.version>5.0.0</openai.version>
+    <anthropic.version>3.21.0</anthropic.version>
+    <openai.version>5.0.1</openai.version>
     <!-- Google's Gen AI Java SDK (Gemini Developer API + Vertex AI), GA line. Current
          release as of this module's creation (2026-08-15); see java-genai's GitHub
          releases for newer lines. -->
-    <google-genai.version>2.8.0</google-genai.version>
+    <google-genai.version>2.9.0</google-genai.version>
     <!-- Guava, pinned only because google-genai brings it in transitively (via
          google-auth-library-oauth2-http) at 33.4.0-android, inside the range of a deserialization
          memory-allocation advisory fixed in 33.7.2. The -jre flavour because Nessy runs only on a
@@ -103,7 +103,7 @@
          since bedrockruntime pulls sibling AWS modules (regions, auth, sdk-core, netty-nio-client)
          that must resolve to one consistent line. Newest stable line on Maven Central as of this
          module's creation (2026-08-16). -->
-    <awssdk.version>2.60.0</awssdk.version>
+    <awssdk.version>2.60.4</awssdk.version>
     <jackson.version>3.3.0</jackson.version>
     <!-- jackson-annotations diverged from jackson-databind's version scheme
          starting with the 2.22 line (no patch digit) — kept as a separate
