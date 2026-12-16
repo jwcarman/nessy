@@ -99,7 +99,7 @@ PostgreSQL rows instead, for anything that must survive a restart — bring a
 `DataSource` and a Spring `PlatformTransactionManager`, and hand
 `new JdbcDirectBackend(dataSource, transactionManager, codecs)` to the
 factory instead. In a Spring Boot application its tables are created at startup
-by [migratory](https://jwcarman.github.io/migratory/); see
+by [migratory](https://jwcarman.org/migratory/); see
 [Storage](../concepts/storage.md).
 
 **A provider.** An `InferenceProvider` is a vendor adapter, one per

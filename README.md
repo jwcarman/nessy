@@ -7,7 +7,7 @@
 [![CI](https://github.com/jwcarman/nessy/actions/workflows/maven.yml/badge.svg)](https://github.com/jwcarman/nessy/actions/workflows/maven.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/org.jwcarman.nessy/nessy-engine)](https://central.sonatype.com/namespace/org.jwcarman.nessy)
 [![Javadoc](https://javadoc.io/badge2/org.jwcarman.nessy/nessy-api/javadoc.svg)](https://javadoc.io/doc/org.jwcarman.nessy/nessy-api)
-[![Docs](https://img.shields.io/badge/docs-jwcarman.github.io%2Fnessy-blue)](https://jwcarman.github.io/nessy/)
+[![Docs](https://img.shields.io/badge/docs-jwcarman.org%2Fnessy-blue)](https://jwcarman.org/nessy/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Java](https://img.shields.io/badge/dynamic/xml?url=https://raw.githubusercontent.com/jwcarman/nessy/main/pom.xml&query=//*[local-name()='maven.compiler.release']/text()&label=Java&color=orange)](https://openjdk.org/)
 
@@ -22,7 +22,7 @@ An agent harness framework for Java.
 
 ## Read the docs
 
-The [documentation site](https://jwcarman.github.io/nessy/) is the manual:
+The [documentation site](https://jwcarman.org/nessy/) is the manual:
 concepts, guides, examples, and reference, in one place. This README is just
 the front door: enough to run something real and decide what to install.
 
@@ -72,13 +72,13 @@ AskOutcome<String> outcome = harness.ask(AgentId.random(), "what is 2+2?");
 The example needs Java 25 and four dependencies: `nessy-engine`,
 `nessy-backend-inmemory`, `nessy-inference-anthropic` and
 `org.jwcarman.codec:codec-jackson` (version `0.10.0`; the BOM below does not
-manage it). [Getting Started](https://jwcarman.github.io/nessy/guides/getting-started/)
+manage it). [Getting Started](https://jwcarman.org/nessy/guides/getting-started/)
 has the pom and the imports.
 
 `ask` never throws for anything it understands: a model declining, a turn
 running out of budget or the agent already being busy are `AskOutcome` arms —
 `Answered`, `Refused`, `Failed`, `Busy`, `Terminated` — to branch on, not faults. See
-[The Harness](https://jwcarman.github.io/nessy/guides/harness/) for the
+[The Harness](https://jwcarman.org/nessy/guides/harness/) for the
 queued door, which trades that returned outcome for a backlog and answers
 narrated to listeners.
 
@@ -211,23 +211,23 @@ add `nessy-inference-spi`; an application building an agent depends on
 
 | Capability | Site page |
 |---|---|
-| Agent as scope: one lock per id, durable state instead of a live instance | [Agent as Scope](https://jwcarman.github.io/nessy/concepts/agent-as-scope/) |
-| Durable computation: effects as rows, deadlines as columns, recovery without a sweep | [Durable Computation](https://jwcarman.github.io/nessy/concepts/durable-computation/) |
-| Tools: structured calls, typed inputs, and deferring to the world | [Tools](https://jwcarman.github.io/nessy/concepts/tools/) |
-| Authorization: approvers, answering a waiting call, and describing what a person is consenting to | [Authorization](https://jwcarman.github.io/nessy/concepts/authorization/) |
-| Risk: an assessment over the NIST SP 800-30 matrix, and two thresholds with a person in between | [Authorization](https://jwcarman.github.io/nessy/concepts/authorization/#gating-on-risk) |
-| Context: six strata, from instructions to ambient, history cut into summarised chapters, and keeping the cache | [Context](https://jwcarman.github.io/nessy/concepts/context/) |
-| Memory: what an agent recalls, memory and state sources, notes, and embeddings | [Memory](https://jwcarman.github.io/nessy/concepts/memory/) |
-| Planning: a plan the model holds, and the family of patterns to come | [Planning](https://jwcarman.github.io/nessy/concepts/planning/) |
-| Storage: a table per thing, a codec seam for encryption, every model call on record | [Storage](https://jwcarman.github.io/nessy/concepts/storage/) |
-| Providers: four adapter modules, both OpenAI shapes, every OpenAI-compatible endpoint, and thinking as a provider setting | [Providers](https://jwcarman.github.io/nessy/guides/providers/) |
-| Prompts: a system prompt fixed at build, as a template with holes and variables for the values | [Prompts](https://jwcarman.github.io/nessy/guides/prompts/) |
-| Narration: listeners, the builder, and streams a browser can resume | [Narration](https://jwcarman.github.io/nessy/guides/narration/) |
-| MCP: import a remote server's tools as ordinary tools | [MCP Clients](https://jwcarman.github.io/nessy/guides/mcp-clients/) |
-| The harness: two doors, kept not closed; outcomes, coalescing, and approval desks | [The Harness](https://jwcarman.github.io/nessy/guides/harness/) |
-| Trajectories: a deterministic behavioral fingerprint on every completed turn, and behavior across turns as a query | [Trajectories](https://jwcarman.github.io/nessy/concepts/trajectories/) |
-| Observability: GenAI semantic conventions, traces that cross the outbox, and the record | [Observability](https://jwcarman.github.io/nessy/guides/observability/) |
-| Spring Boot: a harness and every optional module from `nessy.*` properties and beans | [Spring Boot](https://jwcarman.github.io/nessy/guides/spring-boot/) |
+| Agent as scope: one lock per id, durable state instead of a live instance | [Agent as Scope](https://jwcarman.org/nessy/concepts/agent-as-scope/) |
+| Durable computation: effects as rows, deadlines as columns, recovery without a sweep | [Durable Computation](https://jwcarman.org/nessy/concepts/durable-computation/) |
+| Tools: structured calls, typed inputs, and deferring to the world | [Tools](https://jwcarman.org/nessy/concepts/tools/) |
+| Authorization: approvers, answering a waiting call, and describing what a person is consenting to | [Authorization](https://jwcarman.org/nessy/concepts/authorization/) |
+| Risk: an assessment over the NIST SP 800-30 matrix, and two thresholds with a person in between | [Authorization](https://jwcarman.org/nessy/concepts/authorization/#gating-on-risk) |
+| Context: six strata, from instructions to ambient, history cut into summarised chapters, and keeping the cache | [Context](https://jwcarman.org/nessy/concepts/context/) |
+| Memory: what an agent recalls, memory and state sources, notes, and embeddings | [Memory](https://jwcarman.org/nessy/concepts/memory/) |
+| Planning: a plan the model holds, and the family of patterns to come | [Planning](https://jwcarman.org/nessy/concepts/planning/) |
+| Storage: a table per thing, a codec seam for encryption, every model call on record | [Storage](https://jwcarman.org/nessy/concepts/storage/) |
+| Providers: four adapter modules, both OpenAI shapes, every OpenAI-compatible endpoint, and thinking as a provider setting | [Providers](https://jwcarman.org/nessy/guides/providers/) |
+| Prompts: a system prompt fixed at build, as a template with holes and variables for the values | [Prompts](https://jwcarman.org/nessy/guides/prompts/) |
+| Narration: listeners, the builder, and streams a browser can resume | [Narration](https://jwcarman.org/nessy/guides/narration/) |
+| MCP: import a remote server's tools as ordinary tools | [MCP Clients](https://jwcarman.org/nessy/guides/mcp-clients/) |
+| The harness: two doors, kept not closed; outcomes, coalescing, and approval desks | [The Harness](https://jwcarman.org/nessy/guides/harness/) |
+| Trajectories: a deterministic behavioral fingerprint on every completed turn, and behavior across turns as a query | [Trajectories](https://jwcarman.org/nessy/concepts/trajectories/) |
+| Observability: GenAI semantic conventions, traces that cross the outbox, and the record | [Observability](https://jwcarman.org/nessy/guides/observability/) |
+| Spring Boot: a harness and every optional module from `nessy.*` properties and beans | [Spring Boot](https://jwcarman.org/nessy/guides/spring-boot/) |
 
 ## Roadmap
 
