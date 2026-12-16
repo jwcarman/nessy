@@ -16,7 +16,7 @@
 
 site_name: Nessy
 site_description: An agent harness framework for Java.
-site_url: https://jwcarman.github.io/nessy/
+site_url: https://jwcarman.org/nessy/
 repo_url: https://github.com/jwcarman/nessy
 repo_name: jwcarman/nessy
 edit_uri: edit/main/docs/

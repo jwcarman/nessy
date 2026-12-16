@@ -43,7 +43,7 @@ the database's character set would make the turn's ending fail to commit.
 
 Nessy runs no SQL of its own. Each module that owns tables puts a Liquibase
 changelog and a `META-INF/migratory.properties` in its jar, and
-[migratory](https://jwcarman.github.io/migratory/) finds every one on the
+[migratory](https://jwcarman.org/migratory/) finds every one on the
 classpath and runs them, in order, before your application's own Liquibase.
 Add a module and its tables come with it; you list nothing.
 
