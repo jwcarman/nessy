@@ -18,6 +18,16 @@ text, or only blanks, is a `400`. A `409` comes at once, even while the
 terminated conversation's last turn is still in progress. A message told to a
 terminated agent is dropped and nothing is queued.
 
+**Uploads are media blocks.** The body of `POST /api/agents/{id}/messages` is
+`{"text": "...", "attachments": [{"name": "...", "mediaType": "image/png", "data": "<base64>"}]}`;
+`attachments` may be left out. Each attachment becomes a `Block.Media` after the text, so an image or a
+PDF reaches a model that can read it (the Anthropic and Bedrock adapters send it; the others send a
+note saying the model cannot read it). A blank or missing `name` means the file has none. An attachment
+`Block.Media` refuses (a bad media type, bad base64, a name over 200 characters) is a `400` with
+`{"error": "..."}`, and nothing is queued. A message still needs text. A transcript line shows a file as
+`[image/png "pixel.png"]`, or `[image/png]` when it has no name. Messages told while a turn is in
+progress are merged as below, their attachments kept in order.
+
 **One stream carries the rest.** It says what the agent is doing, and when a
 turn has answered. A streaming provider's words arrive on it as
 `content-delta` events while they are written; the `answered` event carries
@@ -54,8 +64,8 @@ After it, the call is recorded as failed and the card is gone.
 
 **The page shows what the agent is doing.** While a turn is in progress
 the page shows a typing bubble, and "waiting for you…" while an approval card is
-waiting. The tool calls a turn makes are chips along the bottom of the answer
-that followed them. The input is never disabled, because a message sent now is
+waiting. What a turn does on the way to its answer is one quiet steps block
+above that answer. The input is never disabled, because a message sent now is
 accepted.
 
 **A page opened or reconnected mid-turn catches up from the state.** The page
@@ -109,6 +119,10 @@ box. If the
 conversation has messages, it asks before it terminates the conversation's
 agent.
 
+**Attaching files.** The paperclip beside the message box picks images or documents. The chosen
+files are listed by name above the box, each with a button to remove it, and are sent with the next
+message and then cleared. The page refuses a file over 10 MB, before it is sent, and says which.
+
 **Answers are formatted.** Answers are rendered as Markdown by markdown-it,
 with raw HTML off. Headings, lists, quotes, links, tables and code blocks are
 drawn as such; a code block shows its language, and highlight.js colours it
@@ -120,12 +134,24 @@ as you typed them.
 **Copy.** Each finished answer has a copy icon in the strip along its bottom.
 It copies the answer's Markdown, as the agent wrote it.
 
-**Tool calls are chips.** When the agent called tools before an answer, the
-strip along the bottom of that answer holds one chip per call, in the order
-they ran, with a check when the call is done and a cross when it failed or was
-denied. A chip opens to show what was asked, your answer to its card if there
-was one, and how the call ended. While the agent is still working, the typing
-bubble carries the chips for the calls under way.
+**The steps block.** What a turn did on the way to its answer is one block
+above the answer, hanging off a thin rule and closed until you open it. It
+holds the model's thinking, what it said before calling a tool, and the tool
+calls. While the turn works, its heading says "Thinking…" or "Calling a
+tool…", light sinks down the rule (a steady rule if you prefer reduced
+motion), and the closed block shows the last three lines of the thinking, the
+oldest dimmed. Once the answer starts, the block settles, and its heading says
+how long the work took and how many tools it called, for example "Worked for
+38s with 1 tool". An open block keeps its heading pinned at the top while you
+scroll through it, so you can close it from anywhere. Words the model writes are shown as a bubble while they stream; if a tool
+call follows them, they were on the way to the answer, and they move into the
+block. Thinking is only seen live: the story does not keep it, so after a
+reload a turn's block holds what it said and the calls it made.
+
+**Tool calls are chips.** In an open steps block, each run of calls is a row of
+chips, in the order they ran, with a check when the call is done and a cross
+when it failed or was denied. A chip opens to show what was asked, your answer
+to its card if there was one, and how the call ended.
 
 **Scrolling.** While you are at the bottom of the conversation, new content
 keeps the view at the bottom. If you scroll up, the view stays where you put

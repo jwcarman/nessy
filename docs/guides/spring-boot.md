@@ -271,7 +271,7 @@ Jackson.
 ## The schema
 
 With `nessy-backend-jdbc` and a `DataSource`, Nessy's tables are created by
-[migratory](https://jwcarman.github.io/migratory/), which runs every module's
+[migratory](https://jwcarman.org/migratory/), which runs every module's
 Liquibase changelog at startup, before your application's own Liquibase.
 `nessy_note`, the notebook's table, and `nessy_plan_task`, the plan's, come
 from the notebook and planning jars the same way. Because Spring Boot's

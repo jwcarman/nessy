@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- **A `switch` over `Block` outside Nessy needs a `Media` arm.** `Block.Media` joins the sealed
+  grammar, so an exhaustive switch (or a visitor) written against it no longer compiles until it
+  handles the new case.
 - **`Effects.insert` takes one `PendingEffect`.** The record holds the eight values the method
   used to take separately (agent type and id, effect, timeout, undispatchable outcome, deadline,
   trace context, time) and checks them for null. A custom `Effects` implementation changes its
@@ -20,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`Block.Media`** (`mediaType`, base64 `data`, optional `name`): an image or document, legal in
+  input and in a tool result. The Anthropic and Bedrock adapters send it as the vendor's image or
+  document block, or, for a type or size the model cannot take, a short text note in its place; the
+  OpenAI and Gemini adapters send the note for now. Summaries and transcripts render it as
+  `[<mediaType>]`, or `[<mediaType> "<name>"]` when named.
+- **MCP tools return media.** An MCP tool that answers with an image or a document hands the model
+  a `Block.Media`, not text.
+- **chat-web takes image and document uploads.**
 - **`anthropic.effort`** (`AnthropicProperties.EFFORT`, `AnthropicEffort`): how much the model
   spends on a response, sent as `output_config.effort`. Set it on the provider
   (`nessy.providers.<name>.properties`) or per agent type. Absent sends nothing, and the model keeps
@@ -52,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`gpt-6.2-sol`) send no summary deltas: the summary arrives only in the finished reasoning item.
   When a reasoning item finishes and none of its thinking was streamed, its summary is now narrated
   as thinking then. A model that streams the deltas is narrated once, as before.
+- **The OpenAI Responses adapter no longer fails a plain question to a model that does not reason.**
+  It asked for encrypted reasoning on every request, and OpenAI now answers that with a 400
+  ("Encrypted content is not supported with this model") when no tools are on offer. It asks only
+  when tools are on offer or `openai.reasoning.effort` or `openai.reasoning.summary` is set.
 
 ## [0.8.0] - 2026-11-27
 

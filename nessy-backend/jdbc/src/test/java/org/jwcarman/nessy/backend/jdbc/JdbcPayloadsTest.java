@@ -357,6 +357,22 @@ class JdbcPayloadsTest {
   }
 
   @Test
+  @DisplayName("media round trips byte identical")
+  void media_round_trips_byte_identical() {
+    Payloads transformed = under(REVERSED, AgentId.random());
+    List<Block> blocks =
+        List.of(
+            new Block.Text("look"),
+            Block.Media.of("image/png", new byte[] {0, 1, 2, (byte) 255, (byte) 128}, "scan"));
+
+    PayloadRef ref = transformed.put(blocks);
+    PayloadRef again = transformed.put(blocks);
+
+    assertThat(again).isEqualTo(ref);
+    assertThat(transformed.get(ref)).isEqualTo(new Payloads.Resolved.Found(blocks));
+  }
+
+  @Test
   @DisplayName("a reference does not depend on the storage transform")
   void a_reference_does_not_depend_on_the_storage_transform() {
     Payloads transformed = under(REVERSED, AgentId.random());

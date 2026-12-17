@@ -94,7 +94,7 @@ class ChatApprovalEdgesIntegrationTest {
 
   @LocalServerPort private int port;
   @Autowired private SendEmailTool email;
-  @Autowired private QueuedHarness<String> harness;
+  @Autowired private QueuedHarness<ChatInput> harness;
   @Autowired private AgentWork work;
   @Autowired private DataSourceProperties database;
 
@@ -225,7 +225,7 @@ class ChatApprovalEdgesIntegrationTest {
             assertThat(work.status(ChatConfiguration.TYPE, agent).activity())
                 .isEqualTo(Activity.TERMINATED));
 
-    TellOutcome outcome = harness.tell(agent, "too late");
+    TellOutcome outcome = harness.tell(agent, new ChatInput("too late", null));
 
     assertThat(outcome).isInstanceOf(TellOutcome.Terminated.class);
 

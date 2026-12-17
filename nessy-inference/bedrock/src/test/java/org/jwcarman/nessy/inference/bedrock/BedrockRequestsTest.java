@@ -26,6 +26,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -55,8 +56,11 @@ import org.jwcarman.nessy.inference.Toolset;
 import software.amazon.awssdk.services.bedrockruntime.model.ContentBlock;
 import software.amazon.awssdk.services.bedrockruntime.model.ConversationRole;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamRequest;
+import software.amazon.awssdk.services.bedrockruntime.model.DocumentFormat;
+import software.amazon.awssdk.services.bedrockruntime.model.ImageFormat;
 import software.amazon.awssdk.services.bedrockruntime.model.Message;
 import software.amazon.awssdk.services.bedrockruntime.model.ToolConfiguration;
+import software.amazon.awssdk.services.bedrockruntime.model.ToolResultContentBlock;
 import software.amazon.awssdk.services.bedrockruntime.model.ToolResultStatus;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -771,6 +775,255 @@ class BedrockRequestsTest {
       assertThatThrownBy(() -> BedrockRequests.toRequest(request, Map.of(), MAPPER))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("'bedrock.inferenceConfig.topP' must be a number");
+    }
+  }
+
+  @Nested
+  class Media {
+
+    private static final String DOCX =
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    private static final String XLSX =
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    private List<ContentBlock> sent(Block.InputContent... blocks) {
+      Turn asking =
+          new Turn(new TurnId(1), new Input(new Seq(1), List.of(blocks)), List.of(), null);
+      ConverseStreamRequest converse = BedrockRequests.toRequest(request(List.of(asking)), MAPPER);
+      return converse.messages().getFirst().content();
+    }
+
+    private static Block.Media document(String mediaType, int size) {
+      return Block.Media.of(mediaType, new byte[size]);
+    }
+
+    @Test
+    void an_input_with_text_an_image_and_a_pdf_is_sent_in_order() {
+      byte[] picture = {1, 2, 3};
+      byte[] report = {4, 5, 6, 7};
+
+      List<ContentBlock> content =
+          sent(
+              new Block.Text("look"),
+              Block.Media.of("image/png", picture),
+              Block.Media.of("application/pdf", report, "q3"));
+
+      assertThat(content).hasSize(3);
+      assertThat(content.get(0).text()).isEqualTo("look");
+      assertThat(content.get(1).image().format()).isEqualTo(ImageFormat.PNG);
+      assertThat(content.get(1).image().source().bytes().asByteArray()).isEqualTo(picture);
+      assertThat(content.get(2).document().format()).isEqualTo(DocumentFormat.PDF);
+      assertThat(content.get(2).document().name()).isEqualTo("q3");
+      assertThat(content.get(2).document().source().bytes().asByteArray()).isEqualTo(report);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "image/png,PNG",
+      "image/jpeg,JPEG",
+      "image/gif,GIF",
+      "image/webp,WEBP",
+    })
+    void each_image_media_type_maps_to_its_format(String mediaType, String format) {
+      List<ContentBlock> content = sent(document(mediaType, 1), new Block.Text("x"));
+
+      assertThat(content.getFirst().image().format().name()).isEqualTo(format);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "application/pdf,PDF",
+      "text/csv,CSV",
+      "application/msword,DOC",
+      DOCX + ",DOCX",
+      "application/vnd.ms-excel,XLS",
+      XLSX + ",XLSX",
+      "text/html,HTML",
+      "text/plain,TXT",
+      "text/markdown,MD",
+    })
+    void each_document_media_type_maps_to_its_format(String mediaType, String format) {
+      List<ContentBlock> content = sent(document(mediaType, 1), new Block.Text("x"));
+
+      assertThat(content.getFirst().document().format().name()).isEqualTo(format);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"image/heic", "application/zip"})
+    void a_media_type_this_wire_does_not_take_is_the_note(String mediaType) {
+      List<ContentBlock> content = sent(document(mediaType, 1));
+
+      assertThat(content).hasSize(1);
+      assertThat(content.getFirst().text())
+          .isEqualTo("[" + mediaType + " omitted: this model cannot read it]");
+    }
+
+    @Test
+    void over_the_ceiling_is_the_note() {
+      List<ContentBlock> content =
+          sent(
+              document("image/png", 3_750_001),
+              document("application/pdf", 4_500_001),
+              document("image/png", 3_750_000),
+              document("application/pdf", 4_500_000));
+
+      assertThat(content.get(0).text())
+          .isEqualTo("[image/png omitted: larger than this model accepts]");
+      assertThat(content.get(1).text())
+          .isEqualTo("[application/pdf omitted: larger than this model accepts]");
+      assertThat(content.get(2).image()).isNotNull();
+      assertThat(content.get(3).document()).isNotNull();
+    }
+
+    @Test
+    void document_names_are_made_legal() {
+      byte[] bytes = {1};
+      String longest = "a".repeat(200);
+
+      List<ContentBlock> content =
+          sent(
+              Block.Media.of("application/pdf", bytes, "q3 report.pdf"),
+              Block.Media.of("application/pdf", bytes, "a   b"),
+              Block.Media.of("application/pdf", bytes, "..."),
+              Block.Media.of("application/pdf", bytes),
+              Block.Media.of("application/pdf", bytes, "  padded  "),
+              Block.Media.of("application/pdf", bytes, longest));
+
+      assertThat(content.get(0).document().name()).isEqualTo("q3 report-pdf");
+      assertThat(content.get(1).document().name()).isEqualTo("a b");
+      assertThat(content.get(2).document().name()).isEqualTo("---");
+      assertThat(content.get(3).document().name()).isEqualTo("document");
+      assertThat(content.get(4).document().name()).isEqualTo("padded");
+      assertThat(content.get(5).document().name()).isEqualTo(longest);
+    }
+
+    @Test
+    void a_message_that_is_only_a_document_gains_a_text_block() {
+      List<ContentBlock> alone = sent(document("application/pdf", 1));
+      List<ContentBlock> withText =
+          sent(new Block.Text("read this"), document("application/pdf", 1));
+
+      assertThat(alone).hasSize(2);
+      assertThat(alone.get(0).document()).isNotNull();
+      assertThat(alone.get(1).text()).isEqualTo("[document attached]");
+      assertThat(withText).hasSize(2);
+      assertThat(withText.get(0).text()).isEqualTo("read this");
+      assertThat(withText.get(1).document()).isNotNull();
+    }
+
+    @Test
+    void a_tool_result_carries_text_and_an_image() {
+      byte[] picture = {9, 8};
+      Exchange exchange =
+          exchangeOf(
+              new Seq(2),
+              List.of(new Block.ToolCall("call_1", "snap", "{}")),
+              List.of(
+                  new ToolOutcome.Succeeded(
+                      new CallId("call_1"),
+                      List.of(
+                          new Block.Text("here"),
+                          Block.Media.of("image/jpeg", picture),
+                          Block.Media.of("application/pdf", picture, "d"),
+                          Block.Media.of("image/heic", picture)))));
+      Turn turn = new Turn(new TurnId(1), asked(1, "snap"), List.of(exchange), null);
+
+      ConverseStreamRequest converse = BedrockRequests.toRequest(request(List.of(turn)), MAPPER);
+
+      List<ToolResultContentBlock> content =
+          converse.messages().get(2).content().getFirst().toolResult().content();
+      assertThat(content).hasSize(4);
+      assertThat(content.get(0).text()).isEqualTo("here");
+      assertThat(content.get(1).image().format()).isEqualTo(ImageFormat.JPEG);
+      assertThat(content.get(1).image().source().bytes().asByteArray()).isEqualTo(picture);
+      assertThat(content.get(2).document().format()).isEqualTo(DocumentFormat.PDF);
+      assertThat(content.get(2).document().name()).isEqualTo("d");
+      assertThat(content.get(3).text())
+          .isEqualTo("[image/heic omitted: this model cannot read it]");
+    }
+
+    @Test
+    void two_unnamed_pdfs_in_one_request_are_named_apart() {
+      byte[] bytes = {1};
+
+      List<ContentBlock> content =
+          sent(
+              new Block.Text("two"),
+              Block.Media.of("application/pdf", bytes),
+              Block.Media.of("application/pdf", bytes),
+              Block.Media.of("application/pdf", bytes));
+
+      assertThat(content.get(1).document().name()).isEqualTo("document");
+      assertThat(content.get(2).document().name()).isEqualTo("document-2");
+      assertThat(content.get(3).document().name()).isEqualTo("document-3");
+    }
+
+    @Test
+    void two_pdfs_both_named_report_are_named_apart() {
+      byte[] bytes = {1};
+
+      List<ContentBlock> content =
+          sent(
+              new Block.Text("two"),
+              Block.Media.of("application/pdf", bytes, "report.pdf"),
+              Block.Media.of("application/pdf", bytes, "report.pdf"));
+
+      assertThat(content.get(1).document().name()).isEqualTo("report-pdf");
+      assertThat(content.get(2).document().name()).isEqualTo("report-pdf-2");
+    }
+
+    @Test
+    void a_repeat_never_takes_a_name_another_document_already_has() {
+      byte[] bytes = {1};
+
+      List<ContentBlock> content =
+          sent(
+              new Block.Text("three"),
+              Block.Media.of("application/pdf", bytes, "a"),
+              Block.Media.of("application/pdf", bytes, "a"),
+              Block.Media.of("application/pdf", bytes, "a-2"));
+
+      assertThat(content.get(1).document().name()).isEqualTo("a");
+      assertThat(content.get(2).document().name()).isEqualTo("a-2");
+      assertThat(content.get(3).document().name()).isEqualTo("a-2-2");
+    }
+
+    @Test
+    void names_are_unique_across_the_input_and_the_tool_results_together() {
+      byte[] bytes = {1};
+      Exchange exchange =
+          exchangeOf(
+              new Seq(2),
+              List.of(new Block.ToolCall("call_1", "snap", "{}")),
+              List.of(
+                  new ToolOutcome.Succeeded(
+                      new CallId("call_1"),
+                      List.of(
+                          Block.Media.of("application/pdf", bytes),
+                          Block.Media.of("application/pdf", bytes)))));
+      Turn turn =
+          new Turn(
+              new TurnId(1),
+              new Input(
+                  new Seq(1),
+                  List.of(new Block.Text("snap"), Block.Media.of("application/pdf", bytes))),
+              List.of(exchange),
+              null);
+
+      ConverseStreamRequest converse = BedrockRequests.toRequest(request(List.of(turn)), MAPPER);
+
+      List<ToolResultContentBlock> results =
+          converse.messages().get(2).content().getFirst().toolResult().content();
+      assertThat(converse.messages().getFirst().content().get(1).document().name())
+          .isEqualTo("document");
+      assertThat(results.get(0).document().name()).isEqualTo("document-2");
+      assertThat(results.get(1).document().name()).isEqualTo("document-3");
+    }
+
+    @Test
+    void the_text_of_media_is_its_note() {
+      assertThat(BedrockRequests.text(List.of(Block.Media.of("image/png", new byte[] {1}))))
+          .isEqualTo("[image/png omitted: this model cannot read it]");
     }
   }
 }

@@ -226,6 +226,21 @@ class InMemoryPayloadsTest {
   }
 
   @Test
+  void media_round_trips_byte_identical() {
+    Payloads transformed = under(REVERSED);
+    List<Block> blocks =
+        List.of(
+            new Block.Text("look"),
+            Block.Media.of("image/png", new byte[] {0, 1, 2, (byte) 255, (byte) 128}, "scan"));
+
+    PayloadRef ref = transformed.put(blocks);
+    PayloadRef again = transformed.put(blocks);
+
+    assertThat(again).isEqualTo(ref);
+    assertThat(transformed.get(ref)).isEqualTo(new Payloads.Resolved.Found(blocks));
+  }
+
+  @Test
   void blocks_and_a_document_never_share_a_reference() {
     PayloadRef emptyBlocks = payloads.put(List.of());
 

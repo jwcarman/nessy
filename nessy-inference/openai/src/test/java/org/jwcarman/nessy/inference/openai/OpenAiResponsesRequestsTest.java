@@ -611,11 +611,45 @@ class OpenAiResponsesRequestsTest {
   class TheStatelessContract {
 
     @Test
-    void every_request_says_store_false_and_asks_for_encrypted_reasoning() {
+    void every_request_says_store_false() {
       ResponseCreateParams params = params(request(List.of(open(1, "hi"))));
 
       assertThat(params.store()).contains(false);
-      assertThat(params.include().orElseThrow())
+    }
+
+    /** A model that does not reason answers 400 to the include on a request with no tools. */
+    @Test
+    void a_plain_question_does_not_ask_for_encrypted_reasoning() {
+      ResponseCreateParams params = params(request(List.of(open(1, "hi"))));
+
+      assertThat(params.include()).isEmpty();
+    }
+
+    @Test
+    void a_request_offering_tools_asks_for_encrypted_reasoning() {
+      InferenceRequest request =
+          new InferenceRequest(
+              SYSTEM,
+              InferenceContext.of(List.of(open(1, "hi"))),
+              Toolset.of(List.of(offer("lookup", LOOKUP_SCHEMA))),
+              OPTIONS);
+
+      assertThat(params(request).include().orElseThrow())
+          .containsExactly(ResponseIncludable.REASONING_ENCRYPTED_CONTENT);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"openai.reasoning.effort=high", "openai.reasoning.summary=auto"})
+    void a_reasoning_option_asks_for_encrypted_reasoning(String property) {
+      String[] pair = property.split("=");
+      InferenceRequest request =
+          new InferenceRequest(
+              SYSTEM,
+              InferenceContext.of(List.of(open(1, "hi"))),
+              Toolset.none(),
+              new InferenceOptions("gpt-6-sol", 1024, Map.of(pair[0], pair[1])));
+
+      assertThat(params(request).include().orElseThrow())
           .containsExactly(ResponseIncludable.REASONING_ENCRYPTED_CONTENT);
     }
 
@@ -961,5 +995,43 @@ class OpenAiResponsesRequestsTest {
         .containsExactly(
             "The answer's shape is asked for without strict mode: its schema uses array at the"
                 + " root, which strict mode cannot express");
+  }
+
+  @Nested
+  class AMediaBlock {
+
+    @Test
+    void media_is_sent_as_the_note_until_this_adapter_maps_it() {
+      Turn asking =
+          new Turn(
+              new TurnId(1),
+              new Input(new Seq(1), List.of(Block.Media.of("image/png", new byte[] {1}))),
+              List.of(),
+              null);
+      Turn tooled =
+          new Turn(
+              new TurnId(1),
+              asked(1, "look it up"),
+              List.of(
+                  exchangeOf(
+                      new Seq(2),
+                      List.of(call("call_1")),
+                      List.of(
+                          new ToolOutcome.Succeeded(
+                              new CallId("call_1"),
+                              List.of(Block.Media.of("image/png", new byte[] {1})))))),
+              null);
+
+      assertThat(message(itemsOf(List.of(asking)).getFirst()).content().orElseThrow().asTextInput())
+          .isEqualTo("[image/png omitted: this model cannot read it]");
+      assertThat(
+              itemsOf(List.of(tooled))
+                  .get(2)
+                  .asFunctionCallOutput()
+                  .output()
+                  .orElseThrow()
+                  .asString())
+          .isEqualTo("[image/png omitted: this model cannot read it]");
+    }
   }
 }
