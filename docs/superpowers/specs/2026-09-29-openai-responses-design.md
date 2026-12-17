@@ -449,11 +449,19 @@ absent is `Usage.unreported(model)`, as today.
 **Ruling (James, 2026-09-29): every reasoning item is stored in the event log; which ones are
 replayed is the adapter's private projection.** The request carries
 `include: ["reasoning.encrypted_content"]` (`ResponseIncludable.REASONING_ENCRYPTED_CONTENT`,
-verified) on every call, and every encrypted item that comes back -- beside function calls or
+verified) whenever tools are on offer or a reasoning option is set, and every encrypted item that comes back -- beside function calls or
 beside the final answer -- is kept in the transcript as `Block.Provider(vendor, payload)`, in its
 arrival position. The log records what the model produced; it does not pre-judge what the next
 request will need. Storage is the transcript's contract; replay is a projection decision, and a
 projection decision can change without touching a stored event.
+
+*Amendment (James, 2026-12-16): `include` is no longer sent on every call.* OpenAI began answering
+400 ("Encrypted content is not supported with this model") when a model that does not reason is
+asked for encrypted reasoning on a request with no tools; the same request with a tool on offer is
+accepted. The include is therefore sent only when tools are on offer or `openai.reasoning.effort`
+or `openai.reasoning.summary` is set. A tool call is where replay matters, so nothing this section
+relies on is lost; a plain question to a reasoning model with no reasoning option keeps no
+encrypted item to carry into the next turn.
 
 **The replay rule, to start with:** a reasoning item is replayed **with the tool results it led
 to** -- when the projection reaches an `Exchange` whose outcomes are being sent back, the
@@ -670,7 +678,8 @@ Nested groups, matching the chat test's:
 item that followed it; a failed turn is explained and a refused one says so in its place; an
 exchange becomes one item per block in stored order followed by one output per call; the three
 outcomes flatten to the three strings; tool choice by arm; the schema becomes `text.format`;
-`store` is false and `include` names encrypted reasoning on every request; `previous_response_id`
+`store` is false on every request and `include` names encrypted reasoning when tools or a
+reasoning option are present; `previous_response_id`
 is never set; no `reasoning` object is sent. And the strict rewrite, on schemas written by hand
 in the shape the generator emits (`nessy-engine` already depends on this module for
 `DirectHarnessLiveTest`, so the generator cannot be a test dependency here without a reactor
@@ -770,7 +779,7 @@ either round; nothing in this record is still waiting on a yes.
 | `OpenAiChatProviderConfig` -- the rename of `OpenAiProviderConfig` | public type, renamed | agreed in principle ("if the config is per-class"); the finding that it is per-class is this record's | 4b |
 | `OpenAiResponsesProviderConfig` | public type | agreed in principle, same clause | 4b |
 | wire values `openai-chat` and `openai-responses`; the removal of `openai` with no alias | Boot property values | agreed | 4a |
-| `store: false`, `include: ["reasoning.encrypted_content"]`, `previous_response_id` and `conversation` unreachable | request contract | agreed | 5a, 5j |
+| `store: false`, `include: ["reasoning.encrypted_content"]` (with tools or a reasoning option; amended 2026-12-16), `previous_response_id` and `conversation` unreachable | request contract | agreed | 5a, 5j |
 | the system prompt in `instructions` | request contract | agreed (second round: "everything else stands") | 5b |
 | strict function tools, by adapter-side schema rewrite, per-tool fallback with a log line | request contract | agreed | 5d |
 | every reasoning item stored; replay with the tool results it led to, never across turns; widening is internal | transcript contract + private projection | agreed | 5j |

@@ -129,8 +129,15 @@ final class OpenAiResponsesRequests {
             .model(options.modelName())
             .instructions(request.systemPrompt().value())
             .inputOfResponse(input)
-            .store(false)
-            .addInclude(ResponseIncludable.REASONING_ENCRYPTED_CONTENT);
+            .store(false);
+    // Encrypted reasoning is asked for only where reasoning can follow: beside a tool call, or when
+    // a reasoning option is set. Asked for on a plain question, a model that does not reason
+    // answers 400 -- and the adapter never guesses which kind it holds (Responses record §5g).
+    if (!request.toolset().offers().isEmpty()
+        || read.effort().isPresent()
+        || read.summary().isPresent()) {
+      builder.addInclude(ResponseIncludable.REASONING_ENCRYPTED_CONTENT);
+    }
     if (options.hasMaxTokens()) {
       builder.maxOutputTokens(options.maxTokens());
     }

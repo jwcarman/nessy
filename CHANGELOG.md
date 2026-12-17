@@ -57,6 +57,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `v1beta`, set `GOOGLE_GENAI_API_VERSION=v1beta`, or hand in your own `Client` through
   `client(...)`. A client handed in is unaffected.
 
+### Fixed
+
+- **The OpenAI Responses adapter no longer fails a plain question to a model that does not reason.**
+  It asked for encrypted reasoning on every request, and OpenAI now answers that with a 400
+  ("Encrypted content is not supported with this model") when no tools are on offer. It asks only
+  when tools are on offer or `openai.reasoning.effort` or `openai.reasoning.summary` is set.
+
 ## [0.8.0] - 2026-11-27
 
 ### Breaking changes
