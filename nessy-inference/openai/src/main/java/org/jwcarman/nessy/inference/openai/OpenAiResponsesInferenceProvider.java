@@ -33,11 +33,13 @@ import com.openai.models.responses.ResponseStatus;
 import com.openai.models.responses.ResponseStreamEvent;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.Usage;
@@ -156,12 +158,13 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
       boolean[] any = {false};
       boolean[] ended = {false};
       ResponseErrorEvent[] error = {null};
+      Set<Long> thought = new HashSet<>();
       stream.stream()
           .forEach(event -> {
             any[0] = true;
             accumulator.accumulate(event);
             if (!ended[0]) {
-              narrate(event, narrator);
+              narrate(event, narrator, thought);
             }
             event.error().ifPresent(e -> error[0] = e);
             ended[0] |= event.isCompleted() || event.isFailed() || event.isIncomplete();
@@ -212,8 +215,14 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
    * What a person watching is told as the stream lands: the answer's text, and thinking -- a
    * reasoning summary, or raw reasoning text a compatible server streams unasked. Function-call
    * argument fragments and refusal deltas are not narrated; empty deltas are skipped.
+   *
+   * <p>Some models never stream the summary: it arrives only inside the finished reasoning item. So
+   * when a reasoning item is done and none of its thinking was streamed, its summary is narrated
+   * then, whole. {@code thought} holds the output indexes whose thinking was streamed, so a model
+   * that does stream it is never narrated twice.
    */
-  private static void narrate(ResponseStreamEvent event, InferenceNarrator narrator) {
+  private static void narrate(
+      ResponseStreamEvent event, InferenceNarrator narrator, Set<Long> thought) {
     event
         .outputTextDelta()
         .map(delta -> delta.deltaOrThrow())
@@ -221,14 +230,30 @@ public final class OpenAiResponsesInferenceProvider implements InferenceProvider
         .ifPresent(narrator::text);
     event
         .reasoningSummaryTextDelta()
-        .map(delta -> delta.deltaOrThrow())
-        .filter(text -> !text.isEmpty())
-        .ifPresent(narrator::thinking);
+        .ifPresent(delta -> {
+          delta.outputIndex().ifPresent(thought::add);
+          thinking(delta.deltaOrThrow(), narrator);
+        });
     event
         .reasoningTextDelta()
-        .map(delta -> delta.deltaOrThrow())
-        .filter(text -> !text.isEmpty())
-        .ifPresent(narrator::thinking);
+        .ifPresent(delta -> {
+          delta.outputIndex().ifPresent(thought::add);
+          thinking(delta.deltaOrThrow(), narrator);
+        });
+    event
+        .outputItemDone()
+        .filter(done -> done.outputIndex().map(index -> !thought.contains(index)).orElse(true))
+        .flatMap(done -> done.item())
+        .flatMap(ResponseOutputItem::reasoning)
+        .flatMap(ResponseReasoningItem::summary)
+        .ifPresent(summary ->
+            summary.forEach(part -> part.text().ifPresent(text -> thinking(text, narrator))));
+  }
+
+  private static void thinking(String text, InferenceNarrator narrator) {
+    if (!text.isEmpty()) {
+      narrator.thinking(text);
+    }
   }
 
   /**

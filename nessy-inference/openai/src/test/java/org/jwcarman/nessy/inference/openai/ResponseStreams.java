@@ -304,6 +304,19 @@ final class ResponseStreams {
             List.of()));
   }
 
+  /**
+   * The {@code output_item.done} event for {@code item}; {@code index} may be null, and then the
+   * key is absent, as a compatible server might leave it.
+   */
+  static ResponseStreamEvent itemDone(int seq, Integer index, Map<String, Object> item) {
+    Map<String, Object> fields =
+        fields("type", "response.output_item.done", "sequence_number", seq, "item", item);
+    if (index != null) {
+      fields.put("output_index", index);
+    }
+    return event(fields);
+  }
+
   /** Any event, from the JSON a server would send. */
   static ResponseStreamEvent event(Map<String, Object> fields) {
     try {

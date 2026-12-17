@@ -59,6 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The OpenAI Responses adapter narrates a reasoning summary that is never streamed.** Some models
+  (`gpt-6.2-sol`) send no summary deltas: the summary arrives only in the finished reasoning item.
+  When a reasoning item finishes and none of its thinking was streamed, its summary is now narrated
+  as thinking then. A model that streams the deltas is narrated once, as before.
 - **The OpenAI Responses adapter no longer fails a plain question to a model that does not reason.**
   It asked for encrypted reasoning on every request, and OpenAI now answers that with a 400
   ("Encrypted content is not supported with this model") when no tools are on offer. It asks only
