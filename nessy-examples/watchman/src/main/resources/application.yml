@@ -41,7 +41,7 @@ nessy:
   # naming scripted instead both selects and creates WatchmanConfiguration's own provider bean
   # (for soaks and tests, with no model behind it) -- the provider choice IS the switch.
   provider: ${WATCHMAN_PROVIDER:lmstudio}
-  model: ${WATCHMAN_MODEL_ID:qwen/qwen3-coder-30b}
+  model: ${WATCHMAN_MODEL_ID:qwen/qwen4-35b-a3b}
   providers:
     lmstudio:
       enabled: true
