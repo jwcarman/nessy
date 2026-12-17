@@ -17,6 +17,7 @@ package org.jwcarman.nessy.examples.chatweb;
 
 import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.jwcarman.nessy.api.AgentType;
@@ -26,7 +27,6 @@ import org.jwcarman.nessy.api.ChapterPolicy;
 import org.jwcarman.nessy.api.ContextConfig;
 import org.jwcarman.nessy.api.QueuedHarness;
 import org.jwcarman.nessy.api.QueuedHarnessFactory;
-import org.jwcarman.nessy.api.block.Block;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.engine.chapter.ProseSummarizer;
 import org.jwcarman.nessy.engine.observability.ObservedInferenceProvider;
@@ -78,7 +78,7 @@ public class ChatConfiguration {
    * prose, write the summaries.
    */
   @Bean
-  public QueuedHarness<String> harness(
+  public QueuedHarness<ChatInput> harness(
       QueuedHarnessFactory factory,
       TurnHistories histories,
       NessyProperties properties,
@@ -91,9 +91,10 @@ public class ChatConfiguration {
     Approver deferring = _ -> Awaited.deferred();
     return factory.create(
         TYPE,
+        ChatInput.class,
         config ->
             config
-                .inputRenderer(said -> List.of(new Block.Text(said)))
+                .inputRenderer(ChatInput::blocks)
                 .backlogPolicy(together())
                 .systemPrompt(properties.resolveSystemPrompt())
                 .inference(in ->
@@ -130,12 +131,18 @@ public class ChatConfiguration {
    * Messages that arrive while the agent is busy are given to it together.
    *
    * <p>One constant key makes everything waiting a single input, joined with a blank line, the
-   * earlier message first. A person who sends three lines in a row means one thing, and one turn
-   * answers it better than three. A message sent to an idle agent starts its turn at once and is
-   * never merged.
+   * earlier message first, and their attachments kept in order. A person who sends three lines in a
+   * row means one thing, and one turn answers it better than three. A message sent to an idle agent
+   * starts its turn at once and is never merged.
    */
-  static BacklogPolicy<String> together() {
-    return BacklogPolicy.mergeBy(said -> "chat", (earlier, later) -> earlier + "\n\n" + later);
+  static BacklogPolicy<ChatInput> together() {
+    return BacklogPolicy.mergeBy(
+        said -> "chat",
+        (earlier, later) -> {
+          List<ChatInput.Attachment> attachments = new ArrayList<>(earlier.attachments());
+          attachments.addAll(later.attachments());
+          return new ChatInput(earlier.text() + "\n\n" + later.text(), attachments);
+        });
   }
 
   /** The agent's own model writes the summaries, unless {@code summaryModel} names another. */

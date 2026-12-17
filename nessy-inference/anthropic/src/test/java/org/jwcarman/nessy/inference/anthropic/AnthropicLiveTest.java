@@ -20,12 +20,23 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.Ambient;
@@ -970,6 +981,145 @@ class AnthropicLiveTest {
           .isNotEmpty()
           .allSatisfy(block -> assertThat(((Block.Text) block).text()).isNotBlank())
           .anySatisfy(block -> assertThat(((Block.Text) block).text()).contains("80"));
+    }
+  }
+
+  // ---- media: the word in the picture, or in the document, comes back in the answer ----
+
+  private static byte[] nessyPng() {
+    BufferedImage image = new BufferedImage(400, 120, BufferedImage.TYPE_INT_RGB);
+    Graphics2D graphics = image.createGraphics();
+    try {
+      graphics.setColor(Color.WHITE);
+      graphics.fillRect(0, 0, 400, 120);
+      graphics.setColor(Color.BLACK);
+      graphics.setRenderingHint(
+          RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 80));
+      graphics.drawString("NESSY", 30, 90);
+    } finally {
+      graphics.dispose();
+    }
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    try {
+      ImageIO.write(image, "png", out);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return out.toByteArray();
+  }
+
+  private static byte[] lochPdf() {
+    try (InputStream in = AnthropicLiveTest.class.getResourceAsStream("/loch.pdf")) {
+      return Objects.requireNonNull(in, "loch.pdf is a test resource").readAllBytes();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static Block.Media nessyImage() {
+    return Block.Media.of("image/png", nessyPng());
+  }
+
+  private static Block.Media lochDocument() {
+    return Block.Media.of("application/pdf", lochPdf(), "loch.pdf");
+  }
+
+  private static Turn asked(Block.Media media, String question) {
+    return new Turn(
+        new TurnId(1),
+        new Input(new Seq(1), List.of(media, new Block.Text(question))),
+        List.of(),
+        null);
+  }
+
+  /** The model called a tool and the tool returned the media; the model is asked what it saw. */
+  private static Turn returned(Block.Media media, String question) {
+    Exchange fetched =
+        exchangeOf(
+            new Seq(2),
+            List.of(new Block.ToolCall(new CallId("call_fetch"), new ToolName("fetch"), "{}")),
+            List.of(new ToolOutcome.Succeeded(new CallId("call_fetch"), List.of(media))));
+    return new Turn(
+        new TurnId(1),
+        new Input(new Seq(1), List.of(new Block.Text(question))),
+        List.of(fetched),
+        null);
+  }
+
+  private static final ToolOffer FETCH =
+      new ToolOffer(
+          new ToolName("fetch"),
+          "fetches the file",
+          new JsonSchema("{\"type\":\"object\",\"properties\":{}}"));
+
+  private static InferenceRequest mediaRequest(List<Turn> turns) {
+    return asking(turns, List.of(FETCH));
+  }
+
+  private static String saidAbout(InferenceResult result) {
+    assertThat(result)
+        .as("the reply, whole: %s", result)
+        .isInstanceOf(InferenceResult.Answer.class);
+    return ((InferenceResult.Answer) result)
+        .blocks().stream()
+            .filter(Block.Text.class::isInstance)
+            .map(block -> ((Block.Text) block).text())
+            .collect(Collectors.joining());
+  }
+
+  @Test
+  void an_image_in_the_input_is_read() {
+    try (AnthropicInferenceProvider provider = provider()) {
+      InferenceResult result =
+          provider.infer(
+              mediaRequest(
+                  List.of(asked(nessyImage(), "What word is written in this image? One word."))));
+
+      assertThat(saidAbout(result)).containsIgnoringCase("NESSY");
+    }
+  }
+
+  @Test
+  void a_pdf_in_the_input_is_read() {
+    try (AnthropicInferenceProvider provider = provider()) {
+      InferenceResult result =
+          provider.infer(
+              mediaRequest(
+                  List.of(
+                      asked(lochDocument(), "What word is written in this document? One word."))));
+
+      assertThat(saidAbout(result)).containsIgnoringCase("LOCH");
+    }
+  }
+
+  @Test
+  void an_image_in_a_tool_result_is_read() {
+    try (AnthropicInferenceProvider provider = provider()) {
+      InferenceResult result =
+          provider.infer(
+              mediaRequest(
+                  List.of(
+                      returned(
+                          nessyImage(),
+                          "The file you fetched is above. What word is written in it? One word."))));
+
+      assertThat(saidAbout(result)).containsIgnoringCase("NESSY");
+    }
+  }
+
+  @Test
+  void a_pdf_in_a_tool_result_is_read() {
+    try (AnthropicInferenceProvider provider = provider()) {
+      InferenceResult result =
+          provider.infer(
+              mediaRequest(
+                  List.of(
+                      returned(
+                          lochDocument(),
+                          "The file you fetched is above. What word is written in it? One word."))));
+
+      assertThat(saidAbout(result)).containsIgnoringCase("LOCH");
     }
   }
 }

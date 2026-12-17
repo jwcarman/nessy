@@ -149,12 +149,13 @@ final class OpenAiRendering {
   }
 
   /**
-   * The text of a run of blocks, and only the text.
+   * The text of a run of blocks: what a person reads, plus the note that stands where media is.
    *
    * <p>Exhaustive, so a new block kind has to say here whether it is something a person reads.
-   * Anything that is not text contributes nothing rather than being cast and thrown: a call travels
-   * as a call, not as text, and another vendor's reasoning state belongs to whoever attached it --
-   * handing those bytes to this endpoint would at best be ignored and at worst rejected.
+   * Media contributes its note, since this path carries no media. Anything else that is not text
+   * contributes nothing rather than being cast and thrown: a call travels as a call, not as text,
+   * and another vendor's reasoning state belongs to whoever attached it -- handing those bytes to
+   * this endpoint would at best be ignored and at worst rejected.
    *
    * <p>Commentary is re-sent beside the answer because it is part of what the assistant said; each
    * adapter decides where the calls and the text travel, and this renders only the text.
@@ -170,7 +171,12 @@ final class OpenAiRendering {
     return switch (block) {
       case Block.Text(String value) -> Optional.of(value);
       case Block.Commentary(String value) -> Optional.of(value);
+      case Block.Media media -> Optional.of(omitted(media));
       case Block.Provider _, Block.ToolCall _ -> Optional.empty();
     };
+  }
+
+  private static String omitted(Block.Media media) {
+    return "[" + media.mediaType() + " omitted: this model cannot read it]";
   }
 }
