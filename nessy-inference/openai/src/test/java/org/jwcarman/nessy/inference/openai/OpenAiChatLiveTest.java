@@ -371,7 +371,7 @@ class OpenAiChatLiveTest {
 
   /** A model that reasons, for the effort case; the Responses live test's default. */
   private static final String REASONING_MODEL =
-      System.getenv().getOrDefault("NESSY_LIVE_REASONING_MODEL", "gpt-6-sol");
+      System.getenv().getOrDefault("NESSY_LIVE_REASONING_MODEL", "gpt-6.2-sol");
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 

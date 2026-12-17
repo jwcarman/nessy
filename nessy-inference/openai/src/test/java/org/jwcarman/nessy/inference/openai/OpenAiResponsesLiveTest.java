@@ -92,7 +92,7 @@ class OpenAiResponsesLiveTest {
 
   /** A model that reasons, and calls tools only over this wire (spec §1). */
   private static final String REASONING_MODEL =
-      System.getenv().getOrDefault("NESSY_LIVE_REASONING_MODEL", "gpt-6-sol");
+      System.getenv().getOrDefault("NESSY_LIVE_REASONING_MODEL", "gpt-6.2-sol");
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
