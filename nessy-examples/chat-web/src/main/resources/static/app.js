@@ -1184,8 +1184,14 @@ async function send(event) {
     response = null;
   }
   if (mine !== generation || (response !== null && response.ok)) return;
-  // Not accepted, so no turn will take it up.
+  // Not accepted, so no turn will take it up. Its files go back on the list, ahead of any chosen
+  // meanwhile, so the next send carries them, or a refused one can be removed first; a terminated
+  // conversation will take nothing more, so they stay gone.
   pendingTyped = pendingTyped.filter((line) => line !== typed);
+  if (response === null || response.status !== 409) {
+    attachments = sent.concat(attachments);
+    showAttachments();
+  }
   appendLine(
     "system",
     response !== null && response.status === 409
