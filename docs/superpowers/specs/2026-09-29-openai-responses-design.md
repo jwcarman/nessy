@@ -710,7 +710,7 @@ test's nine cases through the new adapter -- a real answer, narration in pieces,
 arguments that fit the schema, two tools, `Any`, `Answer` producing prose with the tools still on
 offer, `None`, and the two structured-output cases -- plus the cases this wire adds:
 
-- on a reasoning model (`NESSY_LIVE_REASONING_MODEL`, defaulting to `gpt-6-sol`), a tool call
+- on a reasoning model (`NESSY_LIVE_REASONING_MODEL`, defaulting to `gpt-6.2-sol` since 2026-12-16, `gpt-6-sol` before), a tool call
   comes back with a `Provider` block, the result is sent back with it, and the second call
   answers -- the measurement behind §1 and the proof §7c waits for;
 - on the same model, a **multi-iteration turn** (a question whose answer needs two tool calls in
