@@ -191,7 +191,7 @@
     <highlightjs-webjar.version>11.12.0</highlightjs-webjar.version>
     <lucide-webjar.version>1.66.0</lucide-webjar.version>
     <jug.version>5.2.0</jug.version>
-    <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
+    <maven-surefire-plugin.version>3.7.0</maven-surefire-plugin.version>
     <hikaricp.version>7.1.0</hikaricp.version>
     <!-- The 2.x line, the one Boot 4.1.1 manages: module artifacts are testcontainers-<module>
          (org.testcontainers:testcontainers-postgresql) and each container class lives in its
