@@ -86,7 +86,7 @@ static AgentState idle(Seq at)    // unchanged: no refusals
 
 ### Task 3: The core on Pawl
 
-**Files:** in `nessy-harness`: create `PawlCore`, `StoredJson` (replaces `Json`); tests `PawlCoreTest`, `StoredJsonTest`. `nessy-harness` gains `nessy-api` and `nessy-core`. The old rules stay until Task 4, so everything compiles.
+**Files:** in `nessy-harness`: create `PawlCore`, `StoredJson` (replaces `Json`); tests `PawlCoreTest`, `StoredJsonTest`. `nessy-harness` gains `nessy-api` and `nessy-core`. The old harness can't compile beside it, so delete the old rules, `Json`, and everything that uses them here; Task 4 takes what it adapts from commit `fca7ee3aa`.
 
 **Interfaces, produced:**
 
@@ -95,12 +95,12 @@ sealed interface AgentTask {
   record Perform(AgentEffect effect)
   record ReportTurn(TurnId turn)
   record TakeNext() }
-final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, AgentTask>   // name the new task type PerformTask until Task 4 if the old AgentTask is in the way
+final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, AgentTask>
   PawlCore(TurnPolicy policy, List<Duration> retryPauses)
 final class StoredJson { static final CodecFactory CODECS }
 ```
 
-- `initial()` is `AgentState.idle(Seq.NONE)`. `apply` is `state.apply(event)`. `decide` is `state.execute(command, policy, now)`, with each effect as a `Perform`. The `Infer` of a `RetryInference` is planned after the pause for the retry it is: `retryPauses` by the number of `InferenceAttempted` since the last other event is not known to the state, so use the turn's `trajectory().retries()`, capped at the last pause.
+- `initial()` is `AgentState.idle(Seq.NONE)`. `apply` is `state.apply(event)`. `decide` is `state.execute(command, policy, now)`, with each effect as a `Perform`. The `Infer` of a `RetryInference` is planned after a pause: `retryPauses` indexed by the turn's `trajectory().retries()` before this one, and the last pause once they run out.
 - An event that ends a turn (`TurnTrajectory.endingOf`) also plans `ReportTurn(turn)` and `TakeNext`. A `Terminal` state gets `ignore()` for `StartTurn` and `Terminate`, since Pawl calls the rules for whatever arrives.
 - `StoredJson` round-trips every state, event and task, and Varve's content. The core has no Jackson annotations on its states and gets none: use mixins, and a key serializer for `Map<CallId, …>`.
 
