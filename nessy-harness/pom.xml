@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright © 2026 James Carman
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.jwcarman.nessy</groupId>
+    <artifactId>nessy-parent</artifactId>
+    <version>0.9.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>nessy-harness</artifactId>
+  <name>Nessy Harness</name>
+  <description>A durable agent harness: Varve talks to the model, Pawl makes the work survive.</description>
+
+  <properties>
+    <!-- Varve and Pawl are built against this line. The rest of Nessy has its own, so this module
+         sets it for itself, and the parent's codec-bom import follows. -->
+    <codec.version>0.12.0</codec.version>
+    <varve.version>0.1.0-SNAPSHOT</varve.version>
+    <pawl.version>0.2.0</pawl.version>
+  </properties>
+
+  <repositories>
+    <repository>
+      <id>central-snapshots</id>
+      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+      <releases>
+        <enabled>false</enabled>
+      </releases>
+      <snapshots>
+        <enabled>true</enabled>
+      </snapshots>
+    </repository>
+  </repositories>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-core</artifactId>
+      <version>${varve.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-tool</artifactId>
+      <version>${varve.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.pawl</groupId>
+      <artifactId>pawl-core</artifactId>
+      <version>${pawl.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.pawl</groupId>
+      <artifactId>pawl-postgres</artifactId>
+      <version>${pawl.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.codec</groupId>
+      <artifactId>codec-jackson</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-jdbc</artifactId>
+    </dependency>
+    <!-- This module's table is a Liquibase changelog, declared in META-INF/migratory.properties
+         and run by migratory. -->
+    <dependency>
+      <groupId>org.jwcarman.migratory</groupId>
+      <artifactId>migratory-spring-boot-starter</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.pawl</groupId>
+      <artifactId>pawl-test</artifactId>
+      <version>${pawl.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-openai</artifactId>
+      <version>${varve.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.mimeo</groupId>
+      <artifactId>mimeo</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.zaxxer</groupId>
+      <artifactId>HikariCP</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.awaitility</groupId>
+      <artifactId>awaitility</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <Automatic-Module-Name>org.jwcarman.nessy.harness</Automatic-Module-Name>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

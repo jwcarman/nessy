@@ -62,6 +62,7 @@
     <module>nessy-api</module>
     <module>nessy-backend</module>
     <module>nessy-engine</module>
+    <module>nessy-harness</module>
     <module>nessy-prompt</module>
     <module>nessy-embedding</module>
     <module>nessy-inference</module>
