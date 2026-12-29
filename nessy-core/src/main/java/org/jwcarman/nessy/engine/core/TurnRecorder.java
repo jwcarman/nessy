@@ -37,10 +37,10 @@ import org.slf4j.LoggerFactory;
  * Writes a turn's row the moment the turn ends, from the state the fold held just before.
  *
  * <p>Every event that ends a turn is accepted by {@link AgentState.Inferring} and leaves {@link
- * AgentState.Idle} behind, which carries nothing. So the summary is taken from the inferring state
- * the ending event is applied to, plus the event itself, and that is the only moment it can be. The
- * harness calls this after the append and inside the same locked transaction, so the row and the
- * ending commit together or not at all.
+ * AgentState.Idle} behind, which carries nothing of the turn. So the summary is taken from the
+ * inferring state the ending event is applied to, plus the event itself, and that is the only
+ * moment it can be. The harness calls this after the append and inside the same locked transaction,
+ * so the row and the ending commit together or not at all.
  *
  * <p><b>The tally is moved on by the ending event here.</b> The fold's own transition to idle does
  * not count the final call (idle has no tally to count it into), and a row that said a turn made

@@ -52,9 +52,9 @@ import org.jwcarman.nessy.engine.agent.OutstandingAction;
  *
  * <p><b>Only {@link Idle} accepts a command from outside.</b> {@code StartTurn} and {@code
  * Terminate} are both held by the harness and presented when the agent can take them; a busy state
- * accepts only news of work it is already waiting for -- that the work finished, or that it was put
- * aside to finish later. That is one rule rather than two, and it is what removes the need for a
- * state that means "terminating, but finishing first".
+ * accepts only news of work it is already waiting for -- that the work finished, that it failed and
+ * is to be done again, or that it was put aside to finish later. That is one rule rather than two,
+ * and it is what removes the need for a state that means "terminating, but finishing first".
  *
  * <p>A busy state answering with {@link Decision.Ignore} is not the mechanism -- the harness not
  * presenting is. The refusal is what makes a race harmless when two harnesses both read an idle
@@ -64,6 +64,15 @@ public sealed interface AgentState {
 
   /** Where this state sits. New events must come strictly after it. */
   Seq seq();
+
+  /**
+   * How many turns in a row have ended refused. A refusal adds one, an answer or a request for
+   * tools sets it to zero, and anything else leaves it. A terminated agent answers zero.
+   *
+   * <p>It counts only the events applied: a state rebuilt from {@link #idle} and the events since
+   * some point knows nothing of the refusals before that point.
+   */
+  int refusals();
 
   /** An agent with nothing since the watermark. */
   static AgentState idle(Seq at) {
@@ -134,7 +143,12 @@ public sealed interface AgentState {
   // ---------------------------------------------------------------------------------------------
 
   /** Between turns, and willing to start one. */
-  record Idle(Seq seq) implements AgentState {
+  record Idle(Seq seq, int refusals) implements AgentState {
+
+    /** Between turns, with no refusals. */
+    public Idle(Seq seq) {
+      this(seq, 0);
+    }
 
     @Override
     public AgentState accept(AgentEvent event) {
@@ -144,7 +158,8 @@ public sealed interface AgentState {
                 started.seq(),
                 started.turn(),
                 TurnStats.opened(started.startedAt()),
-                TurnTrajectory.State.opened(started.arrivedAt(), started.label()));
+                TurnTrajectory.State.opened(started.arrivedAt(), started.label()),
+                refusals);
         // Only here: Terminate is accepted only by Idle, so this fact can only ever follow an
         // idle agent. A busy arm carrying this case would claim something that cannot happen.
         case AgentEvent.Terminated _ -> new Terminal();
@@ -175,28 +190,38 @@ public sealed interface AgentState {
   }
 
   /** A turn is open and the model has been asked. */
-  record Inferring(Seq seq, TurnId turn, TurnStats stats, TurnTrajectory.State trajectory)
+  record Inferring(
+      Seq seq, TurnId turn, TurnStats stats, TurnTrajectory.State trajectory, int refusals)
       implements AgentState {
+
+    /** A turn with no refusals behind it. */
+    public Inferring(Seq seq, TurnId turn, TurnStats stats, TurnTrajectory.State trajectory) {
+      this(seq, turn, stats, trajectory, 0);
+    }
 
     @Override
     public AgentState accept(AgentEvent event) {
       return switch (event) {
         // A turn that ends takes its tally with it: the state left behind is idle, and an idle
-        // agent is between turns with nothing to count.
+        // agent is between turns with no turn to tally.
         case AgentEvent.InferenceAnswered answered -> new Idle(answered.seq());
-        case AgentEvent.InferenceRefused refused -> new Idle(refused.seq());
-        case AgentEvent.InferenceFailed failed -> new Idle(failed.seq());
+        case AgentEvent.InferenceRefused refused -> new Idle(refused.seq(), refusals + 1);
+        case AgentEvent.InferenceFailed failed -> new Idle(failed.seq(), refusals);
         // A turn the policy ended, which lands here rather than on AwaitingActions: the discharge
         // that freed the last call is applied first, and it leaves this state behind. Without
         // this arm the decision and the replay disagree -- the live turn ends correctly and every
         // later read of the agent throws, which makes an ended turn an unusable agent.
-        case AgentEvent.TurnStopped ended -> new Idle(ended.seq());
+        case AgentEvent.TurnStopped ended -> new Idle(ended.seq(), refusals);
         // Still asking. An attempt that failed and was tried again moves the story forward
         // without moving the turn: the call it belongs to has not settled, and the state this
         // rebuilds to must be the one the next event expects to find.
         case AgentEvent.InferenceAttempted attempted ->
             new Inferring(
-                attempted.seq(), turn, TurnTally.after(stats, attempted), trajectory.retried());
+                attempted.seq(),
+                turn,
+                TurnTally.after(stats, attempted),
+                trajectory.retried(),
+                refusals);
         case AgentEvent.ActionsRequested requested ->
             AwaitingActions.opening(requested, TurnTally.after(stats, requested), trajectory);
         default -> throw unexpected(event, this);
@@ -214,6 +239,8 @@ public sealed interface AgentState {
         case AgentCommand.CompleteInference done when !done.turn().equals(turn) ->
             Decision.ignore();
         case AgentCommand.CompleteInference done -> completed(done);
+        case AgentCommand.RetryInference retry when !retry.turn().equals(turn) -> Decision.ignore();
+        case AgentCommand.RetryInference retry -> retried(retry);
         // Busy. Both external commands are held by the harness and presented when this turn
         // closes -- work already in flight is owed its outcome, and abandoning it here would
         // leave effects with rows and nothing to deliver them to.
@@ -250,6 +277,16 @@ public sealed interface AgentState {
                 at, turn, attempt.failure(), attempt.usage(), attempt.manifest()));
       }
       return closing(done, at.next()).prepend(attempts);
+    }
+
+    /** The attempt is written down and the same call is asked for again. */
+    private Decision retried(AgentCommand.RetryInference retry) {
+      FailedAttempt attempt = retry.attempt();
+      return Decision.of(
+          List.of(
+              new AgentEvent.InferenceAttempted(
+                  seq.next(), turn, attempt.failure(), attempt.usage(), attempt.manifest())),
+          List.of(new AgentEffect.Infer(turn, retry.answerOnly())));
     }
 
     private Decision closing(AgentCommand.CompleteInference done, Seq at) {
@@ -309,7 +346,8 @@ public sealed interface AgentState {
       Seq requestSeq,
       Map<CallId, OutstandingAction> outstanding,
       TurnStats stats,
-      TurnTrajectory.State trajectory)
+      TurnTrajectory.State trajectory,
+      int refusals)
       implements AgentState {
 
     public AwaitingActions {
@@ -319,6 +357,17 @@ public sealed interface AgentState {
         throw new IllegalArgumentException("an agent awaiting nothing is not awaiting");
       }
       outstanding = Map.copyOf(outstanding);
+    }
+
+    /** Calls outstanding in a turn with no refusals behind it. */
+    public AwaitingActions(
+        Seq seq,
+        TurnId turn,
+        Seq requestSeq,
+        Map<CallId, OutstandingAction> outstanding,
+        TurnStats stats,
+        TurnTrajectory.State trajectory) {
+      this(seq, turn, requestSeq, outstanding, stats, trajectory, 0);
     }
 
     static AwaitingActions opening(
@@ -348,9 +397,11 @@ public sealed interface AgentState {
         // A deferral records that a call was put aside and changes nothing about it: the same
         // calls in the same phases since the same seqs, and only this state's position moves.
         case AgentEvent.ApprovalDeferred deferred ->
-            new AwaitingActions(deferred.seq(), turn, requestSeq, outstanding, stats, trajectory);
+            new AwaitingActions(
+                deferred.seq(), turn, requestSeq, outstanding, stats, trajectory, refusals);
         case AgentEvent.ToolDeferred deferred ->
-            new AwaitingActions(deferred.seq(), turn, requestSeq, outstanding, stats, trajectory);
+            new AwaitingActions(
+                deferred.seq(), turn, requestSeq, outstanding, stats, trajectory, refusals);
         default -> throw unexpected(event, this);
       };
     }
@@ -362,7 +413,7 @@ public sealed interface AgentState {
       }
       Map<CallId, OutstandingAction> next = new LinkedHashMap<>(outstanding);
       next.put(callId, call.running(at));
-      return new AwaitingActions(at, turn, requestSeq, next, stats, trajectory);
+      return new AwaitingActions(at, turn, requestSeq, next, stats, trajectory, refusals);
     }
 
     /** One fewer thing to wait for -- and back to inferring when it was the last. */
@@ -379,8 +430,8 @@ public sealed interface AgentState {
       TurnTrajectory.State settled =
           trajectory.settled(call.toolName(), TurnTrajectory.outcomeOf(settling));
       return next.isEmpty()
-          ? new Inferring(at, turn, stats, settled.roundClosed())
-          : new AwaitingActions(at, turn, requestSeq, next, stats, settled);
+          ? new Inferring(at, turn, stats, settled.roundClosed(), refusals)
+          : new AwaitingActions(at, turn, requestSeq, next, stats, settled, refusals);
     }
 
     @Override
@@ -568,6 +619,11 @@ public sealed interface AgentState {
     @Override
     public Seq seq() {
       throw new IllegalStateException("a terminated agent has no position");
+    }
+
+    @Override
+    public int refusals() {
+      return 0;
     }
 
     /** Refuses before the order guard rather than after: there is nothing to be in order with. */

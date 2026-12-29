@@ -33,8 +33,7 @@ import org.jwcarman.nessy.inference.Failure;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * What the harness asks of an {@link AgentState}. Seven of them, and the same seven whatever the
- * harness is.
+ * What the harness asks of an {@link AgentState}. Eight of them, whatever the harness is.
  *
  * <p><b>Imperative name, past-tense payload.</b> {@code CompleteToolCall} is a request that the
  * state may decline; the {@code ToolSucceeded} inside it is a fact that already happened. Both
@@ -106,6 +105,18 @@ public sealed interface AgentCommand {
       this(turn, outcome, List.of());
     }
   }
+
+  /**
+   * A model call failed and is to be made again.
+   *
+   * <p>Accepted only while the model is being asked for that turn, and ignored everywhere else. It
+   * writes down the attempt and asks for the call again.
+   *
+   * @param attempt what the failed attempt learned
+   * @param answerOnly whether the call asked again may only answer, as the failed one did
+   */
+  record RetryInference(TurnId turn, FailedAttempt attempt, boolean answerOnly)
+      implements AgentCommand {}
 
   /**
    * An approval decision came back for one call.
