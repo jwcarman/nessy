@@ -1,6 +1,30 @@
 # The new Nessy, first slice: `TellHarness` on Varve and Pawl
 
-Status: approved by James, 2026-12-29.
+Status: approved by James, 2026-12-29. Revised the same day on his ruling: the core state machine is
+Nessy's own, and only what runs it changes.
+
+## Nessy's core stays
+
+`AgentState`, `AgentCommand`, `Decision`, `TurnTally`, `TurnTrajectory`, `TurnRecorder` and
+`OutstandingAction` move from `nessy-engine` into a module of their own, `nessy-core`, with their tests and
+without a change of package. Today's engine and the new harness run the same code. The events and effects
+stay where they are, in `nessy-backend-spi`.
+
+Pawl runs the core. Its `Decider` hands each command to `AgentState.execute` and each event to
+`AgentState.apply`, and an `AgentEffect` is a Pawl task. Pawl replaces the effect dispatcher, the outbox,
+the locks and the event store. Varve replaces the vendor modules.
+
+Two things are added to the core. Nothing in it is changed or removed:
+
+- **`AgentCommand.RetryInference`:** a model call failed and should be made again. It writes the
+  `InferenceAttempted` event that exists today and asks for the call again. Today the dispatcher remembers
+  failed attempts on the effect's row, and Pawl keeps no such thing.
+- **The refusal count**, described below.
+
+Nessy's `Usage` and `Failure` stay in the events. Varve's are converted as they arrive, until the old
+vendor modules are deleted at cutover.
+
+Any other change to the core needs James's yes first.
 
 ## What it proves
 
@@ -48,8 +72,9 @@ harnesses.replies().approve(type, agentId, idempotencyKey, ApprovalResult.approv
 | Name | Where it comes from |
 |---|---|
 | `TellHarness`, `TellHarnessFactory`, `TellHarnessConfig` | `TellHarness` is approved. The other two follow today's `QueuedHarness…` |
-| `AgentType`, `AgentId`, `IdempotencyKey`, `InputRenderer`, `Approver`, `ApprovalRequest`, `ApprovalResult`, `Awaited`, `Replies`, `ReplyOutcome` | today's Nessy, trimmed to what this slice uses |
-| `TellOutcome` | today's Nessy. Only `Accepted` for now |
+| `AgentType`, `AgentId`, `IdempotencyKey`, `Approver`, `ApprovalRequest`, `ApprovalResult`, `Awaited`, `ReplyOutcome`, `TellOutcome`, `TurnPolicy`, `Customizer` | today's Nessy, the very same types from `nessy-api` |
+| `InputRenderer`, `Replies` | today's Nessy, but the renderer makes Varve's content, and `Replies` has only `approve` until tools can answer late |
+| `turnPolicy(...)` | today's Nessy, with its default of `TurnPolicy.calls(20, 25)` |
 | **`whenTurnEnds(...)`** | **new.** Without it nobody could see an answer. It is saved work, so it may be called twice, and is called again if it throws |
 | **`tools(source, approver)`** | **new shape.** Tools and approver go in together, so a tool without an approver doesn't compile |
 
@@ -63,11 +88,12 @@ Different rules for tools of one source use Varve's `only`: `.tools(mcp.only("se
    history and the active turn.
 3. For each tool call, Nessy asks the approver. A denial becomes a failed result the model can read.
 4. Once approved, `toolbox.call(call)` runs the tool. Calls in one round run side by side.
-5. When every call has a result, the model is asked again, up to 20 times. The last time it must answer.
+5. When every call has a result, the model is asked again, unless the `TurnPolicy` says to answer now or
+   to stop.
 6. The turn ends, `whenTurnEnds` is called, and the next backlog item starts.
 
-Each arrow between these steps is saved by Pawl. The events keep every original turn. The state holds
-only what is sent to the model, so compaction later shrinks the state without losing anything.
+Each arrow between these steps is saved by Pawl. Content is stored on its own and the events point to it, as
+today, so events and state stay small. The history a model sees is read from the events.
 
 ## Rules
 
@@ -75,11 +101,12 @@ only what is sent to the model, so compaction later shrinks the state without lo
 - **Every call is finished before the model is asked again:** with a result, a denial, or as lost.
 - **The model is told about a lost call, and the turn goes on.** If a tool throws or never comes back, and
   no tries are left, nobody knows whether it was done. Its result is a failure that says so: "Nobody knows
-  whether this was done. It may have been. Check before trying it again." The saved events keep it apart
-  from a failure the tool reported.
+  whether this was done. It may have been. Check before trying it again." The event is today's `ToolFailed`:
+  `PAST_DEADLINE` if it never came back, `FAILED` if it threw.
 - **Tools run once unless told otherwise.** `TaskPolicy.retrying(n)` is for tools that are safe to repeat.
 - **Refused is not failed.** A refusal ends the turn as Varve's `Refused`.
-- **Each step counts once.** An answer from an attempt that had been given up on is ignored.
+- **Each answer counts once.** The core checks the turn and the request an answer is for, and Pawl ignores an
+  attempt that had been given up on.
 
 ## Counting refusals
 
@@ -113,16 +140,18 @@ Any tool calls the model makes in these checks are not run.
 - **Next:** compaction, then state, memory and ambient.
 - **Before anything real runs on it:** acting on the refusal count, telling the model what a refused turn's tools
   did, and giving tools the idempotency key.
-- **Later:** tools that answer late, `Busy` and other backlog policies, `terminate`, narration, tracing,
-  `AskHarness`, the Spring Boot starter.
+- **In the core already, and not yet reachable from the harness:** `terminate`, tools that answer late, turn rows
+  with their trajectories, input labels, action and result lines written by the application.
+- **Later:** backlog policies, chapters, narration, tracing, encrypting what is stored, `AskHarness`, the Spring
+  Boot starter.
 
 ## Where it goes
 
-- One new module, `nessy-harness`, package `org.jwcarman.nessy.harness`, on the branch `next-generation`.
-  The old modules stay untouched until cutover.
+- Two new modules on the branch `next-generation`: `nessy-core`, and `nessy-harness` in package
+  `org.jwcarman.nessy.harness`. Until cutover the old modules lose only the files that moved.
 - It uses `varve-core` and `varve-tool` 0.1.0-SNAPSHOT, `pawl-core` and `pawl-postgres` 0.2.0, and codec
   0.12.0. The rest of Nessy stays on codec 0.10.0, so the new module sets its own version.
-- It owns one table for the backlog, created by a Migratory changelog like Nessy's other tables.
+- It owns two tables, for the backlog and for content, created by a Migratory changelog like Nessy's other tables.
 - The branch can't be released until Varve is, because it depends on a Varve snapshot.
 
 ## Done when
@@ -137,9 +166,11 @@ These pass on Postgres, with a scripted model:
 5. A lost call is told to the model, which can still answer, and the agent takes its next input.
 6. Six threads telling one agent at once: every input is handled once, and each thread's stay in order.
 7. An input told in a transaction that rolls back was never told.
-8. A failed model call that is retried leaves the usage of both calls.
+8. A failed model call that is retried leaves the usage of both calls, and counts as two calls for the `TurnPolicy`.
 9. A refused turn isn't in the next turn's context. Varve leaves it out since its commit d0e73af.
 10. Two refusals in a row count as two, across a restart. A failed call leaves the count alone, and an
     answer sets it to zero.
+
+11. Every test the core has today passes unchanged, in its new module.
 
 Then one run against a local Qwen model.
