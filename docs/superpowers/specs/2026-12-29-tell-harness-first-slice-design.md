@@ -151,7 +151,7 @@ Any tool calls the model makes in these checks are not run.
   `org.jwcarman.nessy.harness`. Until cutover the old modules lose only the files that moved.
 - It uses `varve-core` and `varve-tool` 0.1.0-SNAPSHOT, `pawl-core` and `pawl-postgres` 0.2.0, and codec
   0.12.0. The rest of Nessy stays on codec 0.10.0, so the new module sets its own version.
-- It owns two tables, for the backlog and for content, created by a Migratory changelog like Nessy's other tables.
+- It owns three tables, for the backlog, for content and for which Pawl task an open approval belongs to, created by a Migratory changelog like Nessy's other tables.
 - The branch can't be released until Varve is, because it depends on a Varve snapshot.
 
 ## Done when
