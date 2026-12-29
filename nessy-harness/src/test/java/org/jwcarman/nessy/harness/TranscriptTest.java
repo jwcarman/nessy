@@ -46,7 +46,10 @@ class TranscriptTest {
 
   private final AgentId agent = AgentId.random();
   private final Contents contents =
-      new Contents(new JdbcTemplate(Harnesses.dataSource()), Harnesses.freshType());
+      new Contents(
+          new JdbcTemplate(Harnesses.dataSource()),
+          Harnesses.freshType(),
+          Harnesses.transactions());
   private final Transcript transcript = new Transcript(contents);
 
   private PayloadRef stored(Block... blocks) {

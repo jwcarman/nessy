@@ -29,7 +29,9 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +53,7 @@ import org.slf4j.LoggerFactory;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class LoggingTest {
 
-  private final Logger nessy = (Logger) LoggerFactory.getLogger("org.jwcarman.nessy");
+  private final Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
   private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
   private final TellHarnessFactory factory = Harnesses.factory();
   private final Turns turns = new Turns();
@@ -59,12 +61,12 @@ class LoggingTest {
   @BeforeEach
   void listen() {
     logged.start();
-    nessy.addAppender(logged);
+    root.addAppender(logged);
   }
 
   @AfterEach
   void close() {
-    nessy.detachAppender(logged);
+    root.detachAppender(logged);
     factory.close();
   }
 
@@ -137,5 +139,105 @@ class LoggingTest {
     assertThat(loud)
         .extracting(LoggingTest::everythingIn)
         .noneMatch(line -> line.contains("SECRET"));
+  }
+
+  /** Pawl's log is written of what Nessy hands it, so it is listened to as well. */
+  private List<String> saidAnywhereWhile(Runnable work) {
+    var heard = new ListAppender<ILoggingEvent>();
+    heard.start();
+    root.addAppender(heard);
+    try {
+      work.run();
+    } finally {
+      root.detachAppender(heard);
+    }
+    return List.copyOf(heard.list).stream()
+        .filter(event -> event.getLevel().isGreaterOrEqual(Level.INFO))
+        .map(LoggingTest::everythingIn)
+        .toList();
+  }
+
+  @Test
+  void does_not_quote_what_a_tool_or_an_approver_threw() {
+    var model =
+        new ScriptedModel(context ->
+            context.activeTurn().exchanges().isEmpty()
+                ? Samples.calls(call("a", "look"), call("b", "pay"))
+                : Samples.answer("done"));
+    var harness =
+        factory.create(
+            Harnesses.freshType(),
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .whenTurnEnds(turns)
+                    .tools(
+                        tool(
+                            "look",
+                            it -> {
+                              throw new IllegalStateException("SECRET-argument");
+                            }),
+                        request -> Awaited.ready(ApprovalResult.approved()))
+                    .tools(
+                        tool("pay", it -> ToolResult.of(it, "paid")),
+                        request -> {
+                          throw new IllegalStateException("SECRET-argument");
+                        }));
+
+    var said =
+        saidAnywhereWhile(() -> {
+          harness.tell(AgentId.random(), "pay it");
+          turns.atLeast(1);
+        });
+
+    assertThat(said).isNotEmpty();
+    assertThat(said).noneMatch(line -> line.contains("SECRET"));
+  }
+
+  @Test
+  void does_not_quote_an_input_that_cannot_be_rendered() {
+    var broken = new AtomicBoolean();
+    var go = new CountDownLatch(1);
+    var model =
+        new ScriptedModel(context -> {
+          try {
+            go.await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          return Samples.answer("done");
+        });
+    var refused = new AtomicInteger();
+    var harness =
+        factory.create(
+            Harnesses.freshType(),
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .whenTurnEnds(turns)
+                    .inputRenderer(input -> {
+                      if (broken.get()) {
+                        refused.incrementAndGet();
+                        throw new IllegalStateException("cannot render " + input);
+                      }
+                      return List.of(new Block.Text(input));
+                    }));
+    var agent = AgentId.random();
+
+    var said =
+        saidAnywhereWhile(() -> {
+          harness.tell(agent, "one");
+          harness.tell(agent, "SECRET-input");
+          broken.set(true);
+          go.countDown();
+          await().atMost(LIMIT).until(() -> refused.get() >= 2);
+        });
+
+    assertThat(said).isNotEmpty();
+    assertThat(said).noneMatch(line -> line.contains("SECRET"));
   }
 }

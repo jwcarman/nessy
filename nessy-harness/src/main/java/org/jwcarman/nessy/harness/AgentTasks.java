@@ -142,9 +142,22 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     };
   }
 
+  /**
+   * What is thrown here Pawl logs, causes and all, and a message may quote an input, arguments or a
+   * result. So only the kind of failure and where it happened goes on.
+   */
   @Override
   public TaskOutcome<AgentCommand> perform(AgentTask task, TaskContext context) {
     var agentId = agent(context);
+    try {
+      return attempt(agentId, task, context);
+    } catch (Exception e) {
+      LOG.debug("{}/{}: an attempt failed", type.value(), agentId.value(), e);
+      throw new Unquoted(e);
+    }
+  }
+
+  private TaskOutcome<AgentCommand> attempt(AgentId agentId, AgentTask task, TaskContext context) {
     return switch (task) {
       case AgentTask.Perform(var effect) ->
           switch (effect) {
@@ -188,7 +201,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               yield Optional.empty();
             }
           };
-      case AbandonedTask.Unreadable<AgentTask> _ -> unreadable(agentId);
+      case AbandonedTask.Unreadable<AgentTask> _ -> unreadable(agentId, context.taskId());
     };
   }
 
@@ -225,22 +238,46 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   }
 
   /**
-   * Nobody knows what the task was. Where the agent can only be waiting on one thing, that is
-   * ended; otherwise there is no telling which.
+   * Nobody knows what the task was, unless it was asking for an approval: then its call is failed.
+   * Otherwise, where the agent can only be waiting on one thing, that is ended. An unreadable task
+   * of a tool call leaves its turn open when other calls are outstanding too, because there is no
+   * telling which call was its own.
    */
-  private Optional<AgentCommand> unreadable(AgentId agentId) {
+  private Optional<AgentCommand> unreadable(AgentId agentId, String taskId) {
     var state = states.apply(agentId);
     LOG.error("{}/{}: {}", type.value(), agentId.value(), UNREADABLE);
     if (state instanceof AgentState.Inferring inferring) {
       return Optional.of(failedTurn(inferring.turn(), UNREADABLE));
     }
-    if (state instanceof AgentState.AwaitingActions awaiting
-        && awaiting.outstanding().size() == 1) {
+    if (!(state instanceof AgentState.AwaitingActions awaiting)) {
+      return Optional.empty();
+    }
+    var asking = approvals.askedBy(agentId, taskId);
+    if (asking.isPresent()) {
+      return unapproved(agentId, awaiting, asking.get());
+    }
+    if (awaiting.outstanding().size() == 1) {
       var only = awaiting.outstanding().keySet().iterator().next();
       return Optional.of(
           failedCall(awaiting.turn(), awaiting.requestSeq(), only, CallFailure.FAILED, UNKNOWN));
     }
     return Optional.empty();
+  }
+
+  private Optional<AgentCommand> unapproved(
+      AgentId agentId, AgentState.AwaitingActions awaiting, IdempotencyKey key) {
+    approvals.remove(agentId, key);
+    return awaiting.outstanding().values().stream()
+        .filter(action -> action.idempotencyKey().equals(key))
+        .filter(action -> action.phase() == OutstandingAction.Phase.AWAITING_APPROVAL)
+        .findFirst()
+        .map(action ->
+            failedCall(
+                awaiting.turn(),
+                awaiting.requestSeq(),
+                action.callId(),
+                CallFailure.NOT_AUTHORISED,
+                UNAPPROVED));
   }
 
   private TaskOutcome<AgentCommand> infer(AgentId agentId, AgentEffect.Infer effect) {
@@ -541,7 +578,9 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private static String why(AbandonedTask<AgentTask> abandoned) {
     return switch (abandoned) {
       case AbandonedTask.Failed<AgentTask>(_, var cause) ->
-          "It failed with " + cause.getClass().getName() + ".";
+          "It failed with "
+              + (cause instanceof Unquoted unquoted ? unquoted.kind : cause.getClass().getName())
+              + ".";
       case AbandonedTask.Lost<AgentTask> _ -> "It never came back.";
       case AbandonedTask.Expired<AgentTask> _ -> "It ran out of time.";
       case AbandonedTask.Unreadable<AgentTask> _ -> "It could not be read.";
@@ -550,5 +589,18 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   private static AgentId agent(TaskContext context) {
     return new AgentId(UUID.fromString(context.instanceId()));
+  }
+
+  /** A failure with nothing of what it said: its class name and its stack trace. */
+  private static final class Unquoted extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    private final String kind;
+
+    Unquoted(Exception failure) {
+      super(failure.getClass().getName(), null, false, true);
+      this.kind = failure.getClass().getName();
+      setStackTrace(failure.getStackTrace());
+    }
   }
 }

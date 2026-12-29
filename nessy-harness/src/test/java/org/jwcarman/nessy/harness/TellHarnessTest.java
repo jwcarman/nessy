@@ -73,6 +73,7 @@ import org.jwcarman.varve.Turn;
 import org.jwcarman.varve.Usage;
 import org.jwcarman.varve.tool.ToolSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 
 @Tag("container")
@@ -366,6 +367,50 @@ class TellHarnessTest {
 
       assertThat(resultOf(turns.atLeast(1).getFirst())).isEqualTo(new Turn.Result.Failed());
       assertThat(model.shown).hasSize(3);
+    }
+
+    @Test
+    void that_fails_when_it_may_only_answer_is_asked_again_for_an_answer_only() {
+      var failed = new AtomicBoolean();
+      var model =
+          new ScriptedModel(context -> {
+            if (context.activeTurn().exchanges().isEmpty()) {
+              return calls(call("a", "read"));
+            }
+            return failed.compareAndSet(false, true) ? failure(Kind.TRANSIENT) : answer("done");
+          });
+      var harness =
+          harness(
+              model,
+              config ->
+                  config.tools(echo("read"), Approver.allow()).turnPolicy(TurnPolicy.calls(1, 5)));
+
+      harness.tell(agent, note("one"));
+      turns.atLeast(1);
+
+      assertThat(model.asked)
+          .extracting(options -> options.toolChoice())
+          .containsExactly(ToolChoice.AUTO, ToolChoice.ANSWER, ToolChoice.ANSWER);
+    }
+
+    @Test
+    void has_three_tries_at_each_call_and_not_at_the_whole_turn() {
+      var asked = new AtomicInteger();
+      var model =
+          new ScriptedModel(context -> {
+            if (asked.incrementAndGet() % 3 != 0) {
+              return failure(Kind.TRANSIENT);
+            }
+            return context.activeTurn().exchanges().isEmpty()
+                ? calls(call("a", "read"))
+                : answer("done");
+          });
+      var harness = harness(model, echo("read"));
+
+      harness.tell(agent, note("one"));
+
+      assertThat(resultOf(turns.atLeast(1).getFirst())).isEqualTo(answered());
+      assertThat(model.shown).hasSize(6);
     }
 
     @Test
@@ -699,6 +744,62 @@ class TellHarnessTest {
   }
 
   @Nested
+  class A_pool_that_reads_repeatably_unless_told_otherwise {
+
+    @Test
+    void can_be_told_and_has_its_turns() {
+      try (var pool = Harnesses.pool()) {
+        pool.setTransactionIsolation("TRANSACTION_REPEATABLE_READ");
+        try (var its =
+            TellHarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
+          var harness =
+              its.create(
+                  Harnesses.freshType(),
+                  Note.class,
+                  config ->
+                      config
+                          .instructions("You take notes.")
+                          .inference(answering(), OPTIONS)
+                          .whenTurnEnds(turns));
+
+          harness.tell(agent, note("one"));
+          harness.tell(agent, note("two"));
+
+          assertThat(turns.atLeast(2))
+              .allSatisfy(turn -> assertThat(resultOf(turn)).isEqualTo(answered()));
+        }
+      }
+    }
+  }
+
+  @Nested
+  class A_pool_whose_connections_do_not_commit_by_themselves {
+
+    @Test
+    void keeps_everything_the_agent_said_and_was_told() {
+      try (var pool = Harnesses.pool()) {
+        pool.setAutoCommit(false);
+        try (var its =
+            TellHarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
+          var harness =
+              its.create(
+                  Harnesses.freshType(),
+                  Note.class,
+                  config ->
+                      config
+                          .instructions("You take notes.")
+                          .inference(answering(), OPTIONS)
+                          .whenTurnEnds(turns));
+
+          harness.tell(agent, note("one"));
+
+          assertThat(resultOf(turns.atLeast(1).getFirst())).isEqualTo(answered());
+        }
+      }
+    }
+  }
+
+  @Nested
   class The_callback {
 
     @Test
@@ -847,6 +948,16 @@ class TellHarnessTest {
       turns.atLeast(1);
 
       assertThat(attempts).hasValue(1);
+    }
+
+    @Test
+    void whose_result_is_very_long_does_not_end_the_agent() {
+      var model = new ScriptedModel(callingThenAnswering(call("a", "read")));
+      var harness = harness(model, tool("read", it -> ToolResult.of(it, "x".repeat(101_000_000))));
+
+      harness.tell(agent, note("one"));
+
+      assertThat(resultOf(turns.atLeast(1).getFirst())).isEqualTo(answered());
     }
 
     @Test

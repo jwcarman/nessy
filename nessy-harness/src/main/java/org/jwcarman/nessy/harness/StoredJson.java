@@ -22,6 +22,8 @@ import org.jwcarman.nessy.api.Tokens;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.varve.Block;
 import tools.jackson.core.JsonParser;
+import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.json.JsonMapper;
@@ -37,9 +39,20 @@ final class StoredJson {
   @JsonTypeInfo(use = JsonTypeInfo.Id.SIMPLE_NAME)
   private interface Named {}
 
+  // Whatever can be written can be read back. A limit on reading alone would let a long result be
+  // stored and then leave its agent unable to read its own history.
+  private static final JsonFactory FACTORY =
+      JsonFactory.builder()
+          .streamReadConstraints(
+              StreamReadConstraints.builder()
+                  .maxStringLength(Integer.MAX_VALUE)
+                  .maxNameLength(Integer.MAX_VALUE)
+                  .build())
+          .build();
+
   static final CodecFactory CODECS =
       new JacksonCodecFactory(
-          JsonMapper.builder()
+          JsonMapper.builder(FACTORY)
               .addMixIn(AgentState.class, Named.class)
               .addMixIn(Block.class, Named.class)
               .addModule(new SimpleModule().addDeserializer(Tokens.class, new TokensReader()))

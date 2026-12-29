@@ -82,6 +82,16 @@ final class Harnesses {
     return Shared.DATA_SOURCE;
   }
 
+  /** A pool of its own on the same database, to be set up and closed by one test. */
+  static HikariDataSource pool() {
+    var shared = Shared.DATA_SOURCE;
+    var pool = new HikariDataSource();
+    pool.setJdbcUrl(shared.getJdbcUrl());
+    pool.setUsername(shared.getUsername());
+    pool.setPassword(shared.getPassword());
+    return pool;
+  }
+
   /** The same database by another way in, so that its transactions are not the factory's. */
   static DataSource anotherDataSource() {
     var shared = Shared.DATA_SOURCE;

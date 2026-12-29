@@ -22,6 +22,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Which Pawl task is asking about each call that is still to be decided, so that an answer that
@@ -31,22 +32,25 @@ final class ApprovalTasks {
 
   private final JdbcClient jdbc;
   private final AgentType type;
+  private final TransactionTemplate transactions;
 
-  ApprovalTasks(JdbcTemplate operations, AgentType type) {
+  ApprovalTasks(JdbcTemplate operations, AgentType type, TransactionTemplate transactions) {
     this.jdbc = JdbcClient.create(operations);
     this.type = type;
+    this.transactions = transactions;
   }
 
   /** Every attempt at a task has the same id, so writing it again changes nothing. */
   void save(AgentId agentId, IdempotencyKey key, String taskId) {
-    jdbc.sql(
-            """
-            INSERT INTO nessy_approval_task (agent_type, agent_id, idempotency_key, task_id)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT DO NOTHING
-            """)
-        .params(type.value(), agentId.value(), key.value(), UUID.fromString(taskId))
-        .update();
+    transactions.executeWithoutResult(status ->
+        jdbc.sql(
+                """
+                INSERT INTO nessy_approval_task (agent_type, agent_id, idempotency_key, task_id)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """)
+            .params(type.value(), agentId.value(), key.value(), UUID.fromString(taskId))
+            .update());
   }
 
   Optional<String> find(AgentId agentId, IdempotencyKey key) {
@@ -60,13 +64,26 @@ final class ApprovalTasks {
         .optional();
   }
 
-  void remove(AgentId agentId, IdempotencyKey key) {
-    jdbc.sql(
+  /** Which call a task is asking about, if it is asking about one. */
+  Optional<IdempotencyKey> askedBy(AgentId agentId, String taskId) {
+    return jdbc.sql(
             """
-            DELETE FROM nessy_approval_task
-            WHERE agent_type = ? AND agent_id = ? AND idempotency_key = ?
+            SELECT idempotency_key FROM nessy_approval_task
+            WHERE agent_type = ? AND agent_id = ? AND task_id = ?
             """)
-        .params(type.value(), agentId.value(), key.value())
-        .update();
+        .params(type.value(), agentId.value(), UUID.fromString(taskId))
+        .query((row, n) -> IdempotencyKey.of(row.getObject("idempotency_key", UUID.class)))
+        .optional();
+  }
+
+  void remove(AgentId agentId, IdempotencyKey key) {
+    transactions.executeWithoutResult(status ->
+        jdbc.sql(
+                """
+                DELETE FROM nessy_approval_task
+                WHERE agent_type = ? AND agent_id = ? AND idempotency_key = ?
+                """)
+            .params(type.value(), agentId.value(), key.value())
+            .update());
   }
 }

@@ -18,6 +18,7 @@ package org.jwcarman.nessy.harness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +26,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
@@ -32,6 +35,7 @@ import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
+import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.backend.effect.AgentEffect;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentCommand;
@@ -41,7 +45,9 @@ import org.jwcarman.pawl.AbandonedTask;
 import org.jwcarman.pawl.TaskContext;
 import org.jwcarman.pawl.TaskOutcome;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -57,6 +63,10 @@ class AgentTasksTest {
       new JdbcTemplate(new DriverManagerDataSource("jdbc:postgresql://localhost:1/none", "x", "x"));
 
   private AgentTasks tasksOf(AgentState state) {
+    return tasksOf(state, nothing);
+  }
+
+  private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals) {
     var config = new TellHarnessConfig<String>().instructions("Hi.").inference(model, OPTIONS);
     config.tools(
         Harnesses.echo("pay"),
@@ -71,9 +81,13 @@ class AgentTasksTest {
         Harnesses.QUICK,
         id -> state,
         id -> List.of(),
-        new Contents(nothing, TYPE),
-        new ApprovalTasks(nothing, TYPE),
+        new Contents(nothing, TYPE, transactions(nothing)),
+        new ApprovalTasks(approvals, TYPE, transactions(approvals)),
         id -> {});
+  }
+
+  private static TransactionTemplate transactions(JdbcTemplate jdbc) {
+    return new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
   }
 
   private static TaskContext context() {
@@ -120,6 +134,37 @@ class AgentTasksTest {
   }
 
   @Test
+  void a_tool_is_not_called_while_its_approval_is_still_open() {
+    var tasks = tasksOf(awaiting());
+    var early =
+        new AgentTask.Perform(
+            new AgentEffect.CallTool(
+                Stories.TURN, Stories.REQUEST, Stories.PAY, ToolName.of("pay"), Stories.PAY_KEY));
+
+    assertThat(tasks.perform(early, context())).isEqualTo(TaskOutcome.done());
+  }
+
+  @Test
+  void each_kind_of_work_is_given_the_time_and_the_tries_it_needs() {
+    var tasks = tasksOf(awaiting());
+    var timing = Harnesses.QUICK;
+
+    var infer = tasks.policyFor(new AgentTask.Perform(new AgentEffect.Infer(Stories.TURN)));
+    assertThat(infer.maxAttempts()).isEqualTo(3);
+    assertThat(infer.attemptTimeout()).isEqualTo(timing.attempt());
+
+    var approve = tasks.policyFor(new AgentTask.Perform(Stories.APPROVE_READ));
+    assertThat(approve.maxAttempts()).isEqualTo(3);
+    assertThat(approve.attemptTimeout()).isEqualTo(timing.attempt());
+    assertThat(approve.totalTimeout()).isEqualTo(timing.approvalPatience());
+
+    for (var work : List.of(new AgentTask.ReportTurn(Stories.TURN), new AgentTask.TakeNext())) {
+      assertThat(tasks.policyFor(work).totalTimeout()).isEqualTo(Duration.ofDays(365));
+      assertThat(tasks.policyFor(work).maxAttempts()).isGreaterThan(10_000);
+    }
+  }
+
+  @Test
   void a_model_call_that_is_given_up_on_ends_the_turn() {
     var tasks = tasksOf(AgentState.idle(Seq.NONE));
     var infer = new AgentTask.Perform(new AgentEffect.Infer(Stories.TURN));
@@ -138,41 +183,51 @@ class AgentTasksTest {
     assertThat(command).contains(gaveUp("A task could not be read."));
   }
 
-  @Test
-  void a_task_that_cannot_be_read_settles_the_only_call_outstanding() {
-    var state =
-        awaiting()
-            .apply(
-                new AgentEvent.ToolDenied(
-                    Seq.of(3),
-                    Stories.TURN,
-                    Stories.READ,
-                    "no",
-                    Optional.empty(),
-                    Stories.facts(),
-                    Stories.READ_KEY));
-    var tasks = tasksOf(state);
+  /** An unreadable task may have been asking for an approval, so these look in the table. */
+  @Nested
+  @Tag("container")
+  class With_calls_outstanding {
 
-    var command = tasks.onAbandoned(unreadable(), context());
+    private JdbcTemplate database() {
+      return new JdbcTemplate(Harnesses.dataSource());
+    }
 
-    assertThat(command)
-        .contains(
-            new AgentCommand.CompleteToolCall(
-                Stories.TURN,
-                Stories.REQUEST,
-                Stories.PAY,
-                new AgentCommand.ToolOutcome.Failed(
-                    CallFailure.FAILED,
-                    "Nobody knows whether this was done. It may have been. Check before trying"
-                        + " it again.",
-                    JsonNodeFactory.instance.objectNode())));
-  }
+    @Test
+    void a_task_that_cannot_be_read_settles_the_only_call_outstanding() {
+      var state =
+          awaiting()
+              .apply(
+                  new AgentEvent.ToolDenied(
+                      Seq.of(3),
+                      Stories.TURN,
+                      Stories.READ,
+                      "no",
+                      Optional.empty(),
+                      Stories.facts(),
+                      Stories.READ_KEY));
+      var tasks = tasksOf(state, database());
 
-  @Test
-  void a_task_that_cannot_be_read_says_nothing_when_it_cannot_tell_which_call_it_was() {
-    var tasks = tasksOf(awaiting());
+      var command = tasks.onAbandoned(unreadable(), context());
 
-    assertThat(tasks.onAbandoned(unreadable(), context())).isEmpty();
+      assertThat(command)
+          .contains(
+              new AgentCommand.CompleteToolCall(
+                  Stories.TURN,
+                  Stories.REQUEST,
+                  Stories.PAY,
+                  new AgentCommand.ToolOutcome.Failed(
+                      CallFailure.FAILED,
+                      "Nobody knows whether this was done. It may have been. Check before trying"
+                          + " it again.",
+                      JsonNodeFactory.instance.objectNode())));
+    }
+
+    @Test
+    void a_task_that_cannot_be_read_says_nothing_when_it_cannot_tell_which_call_it_was() {
+      var tasks = tasksOf(awaiting(), database());
+
+      assertThat(tasks.onAbandoned(unreadable(), context())).isEmpty();
+    }
   }
 
   private static AgentCommand gaveUp(String reason) {

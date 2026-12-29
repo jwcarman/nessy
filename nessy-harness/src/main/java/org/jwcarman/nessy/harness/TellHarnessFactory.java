@@ -25,6 +25,7 @@ import org.jwcarman.pawl.Pawl;
 import org.jwcarman.pawl.postgres.PostgresStorage;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -49,6 +50,9 @@ public final class TellHarnessFactory implements AutoCloseable {
     this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource"));
     this.transactions =
         new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactions"));
+    // Whatever the database does unless told otherwise. A caller's own transaction keeps its
+    // level, and the backlog turns away one that will not do.
+    this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     this.pawl =
         Pawl.on(new PostgresStorage(dataSource, transactionManager), StoredJson.CODECS)
             .pollEvery(timing.pollEvery());
@@ -103,8 +107,8 @@ public final class TellHarnessFactory implements AutoCloseable {
             timing,
             pawl,
             new Backlog(jdbc, type),
-            new Contents(jdbc, type),
-            new ApprovalTasks(jdbc, type),
+            new Contents(jdbc, type, transactions),
+            new ApprovalTasks(jdbc, type, transactions),
             transactions);
     harnesses.put(type, harness);
     return harness;

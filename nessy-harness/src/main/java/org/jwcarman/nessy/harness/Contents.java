@@ -30,6 +30,7 @@ import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.varve.Block;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * What the agents of one kind were told, said and were given back. Each piece is filed under the
@@ -44,22 +45,26 @@ final class Contents {
 
   private final JdbcClient jdbc;
   private final AgentType type;
+  private final TransactionTemplate transactions;
 
-  Contents(JdbcTemplate operations, AgentType type) {
+  Contents(JdbcTemplate operations, AgentType type, TransactionTemplate transactions) {
     this.jdbc = JdbcClient.create(operations);
     this.type = type;
+    this.transactions = transactions;
   }
 
   PayloadRef put(AgentId agentId, List<? extends Block> content) {
     byte[] body = CODEC.encode(new Stored(List.copyOf(content)));
     byte[] hash = sha256(body);
-    jdbc.sql(
-            """
-            INSERT INTO nessy_content (agent_type, agent_id, hash, body) VALUES (?, ?, ?, ?)
-            ON CONFLICT DO NOTHING
-            """)
-        .params(type.value(), agentId.value(), hash, body)
-        .update();
+    // Said, rather than left to the connection: a pool may not commit by itself.
+    transactions.executeWithoutResult(status ->
+        jdbc.sql(
+                """
+                INSERT INTO nessy_content (agent_type, agent_id, hash, body) VALUES (?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """)
+            .params(type.value(), agentId.value(), hash, body)
+            .update());
     return PayloadRef.of(HEX.formatHex(hash));
   }
 

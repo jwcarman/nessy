@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -58,6 +59,7 @@ import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -377,6 +379,78 @@ class ApprovalTest {
         .filteredOn(AgentEvent.ToolApproved.class::isInstance)
         .extracting(event -> ((AgentEvent.ToolApproved) event).facts().get("limit").asString())
         .containsExactly("500");
+  }
+
+  @Test
+  void an_approval_task_that_cannot_be_read_does_not_hold_up_the_turn_for_good() {
+    var go = new CountDownLatch(1);
+    var patience =
+        new Timing(QUICK.attempt(), Duration.ofSeconds(2), QUICK.retryPauses(), QUICK.pollEvery());
+    factory = Harnesses.factory(patience);
+    var both = new ScriptedModel(callingThenAnswering(PAY, call("b", "read")));
+    var slow =
+        tool(
+            "read",
+            it -> {
+              try {
+                go.await();
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+              return ToolResult.of(it, "found");
+            });
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(both, OPTIONS)
+                    .tools(Harnesses.echo("pay"), askingAPerson())
+                    .tools(slow, Approver.allow())
+                    .whenTurnEnds(turns));
+
+    harness.tell(agent, "pay it");
+    theRequest();
+    await().atMost(LIMIT).until(() -> approvalDeferrals(harness) == 1);
+    int spoiled =
+        JdbcClient.create(Harnesses.anotherDataSource())
+            .sql(
+                "UPDATE pawl_task SET body = 'x' WHERE id IN"
+                    + " (SELECT task_id FROM nessy_approval_task WHERE agent_id = ?)")
+            .param(agent.value())
+            .update();
+    assertThat(spoiled).isEqualTo(1);
+    await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 1);
+    go.countDown();
+
+    assertThat(resultsOfTheTurn()).hasSize(2);
+  }
+
+  @Test
+  void a_deferred_approval_can_be_answered_on_a_pool_whose_connections_do_not_commit() {
+    try (var pool = Harnesses.pool()) {
+      pool.setAutoCommit(false);
+      factory = TellHarnessFactory.of(pool, new DataSourceTransactionManager(pool), QUICK);
+      var harness =
+          factory.create(
+              type,
+              String.class,
+              config ->
+                  config
+                      .instructions("You pay bills.")
+                      .inference(model, OPTIONS)
+                      .tools(Harnesses.echo("pay"), askingAPerson())
+                      .whenTurnEnds(turns));
+
+      harness.tell(agent, "pay it");
+      var request = theRequest();
+
+      assertThat(answer(request, ApprovalResult.approved())).isEqualTo(new ReplyOutcome.Applied());
+      assertThat(resultsOfTheTurn()).containsExactly(ToolResult.of(PAY, "pay done"));
+      factory.close();
+    }
   }
 
   @Test
