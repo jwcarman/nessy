@@ -142,7 +142,8 @@ See [Authorization](concepts/authorization.md).
 | `nessy-backend-spi` | backend authors: `DirectBackend`, `QueuedBackend`, `Chapters` for an agent's closed chapters, and `Leases` for background work that must run once across processes |
 | `nessy-backend-jdbc` | one PostgreSQL `DataSource` behind either door, with its tables as a migratory changelog |
 | `nessy-backend-inmemory` | the same stores with nothing behind them but the process |
-| `nessy-engine` | application builders: `DefaultDirectHarnessFactory`, `DefaultQueuedHarnessFactory`, and the fold behind them |
+| `nessy-core` | the agent's state machine: commands in, events and effects out |
+| `nessy-engine` | application builders: `DefaultDirectHarnessFactory`, `DefaultQueuedHarnessFactory`, and what runs behind them |
 | `nessy-inference-anthropic`, `nessy-inference-openai`, `nessy-inference-gemini`, `nessy-inference-bedrock` | the provider adapters; the OpenAI module speaks Chat Completions and the Responses API, and reaches every OpenAI-compatible endpoint |
 | `nessy-console` | terminal applications: `Repl.run` |
 | `nessy-spring-boot-starter` | Boot applications: one dependency, no code of its own |

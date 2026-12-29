@@ -109,6 +109,12 @@
       <artifactId>nessy-api</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <!-- The agent's state machine, which this module runs. -->
+    <dependency>
+      <groupId>org.jwcarman.nessy</groupId>
+      <artifactId>nessy-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
     <!-- The provider contracts: InferenceProvider/InferenceRequest/InferenceResult and their
          options, which nessy-api no longer brings in transitively now that the dependency runs
          the other way. -->
