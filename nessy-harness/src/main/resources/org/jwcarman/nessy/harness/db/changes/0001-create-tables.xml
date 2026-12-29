@@ -40,12 +40,56 @@
       <column name="input" type="BYTEA">
         <constraints nullable="false"/>
       </column>
+      <column name="arrived_at" type="TIMESTAMP WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
     </createTable>
     <createIndex tableName="nessy_backlog" indexName="ix_nessy_backlog_agent">
       <column name="agent_type"/>
       <column name="agent_id"/>
       <column name="seq"/>
     </createIndex>
+  </changeSet>
+
+  <!--
+    What was said and returned, filed under the SHA-256 of its bytes. Events hold the hash.
+  -->
+  <changeSet id="nessy-harness-create-nessy_content" author="nessy">
+    <createTable tableName="nessy_content">
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_content" nullable="false"/>
+      </column>
+      <column name="agent_id" type="UUID">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_content" nullable="false"/>
+      </column>
+      <column name="hash" type="BYTEA">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_content" nullable="false"/>
+      </column>
+      <column name="body" type="BYTEA">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+
+  <!--
+    Which Pawl task is asking about a call, so that an answer that comes later can be given to it.
+    A row goes when its call is answered or given up on.
+  -->
+  <changeSet id="nessy-harness-create-nessy_approval_task" author="nessy">
+    <createTable tableName="nessy_approval_task">
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_approval_task" nullable="false"/>
+      </column>
+      <column name="agent_id" type="UUID">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_approval_task" nullable="false"/>
+      </column>
+      <column name="idempotency_key" type="UUID">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_approval_task" nullable="false"/>
+      </column>
+      <column name="task_id" type="UUID">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
   </changeSet>
 
 </databaseChangeLog>

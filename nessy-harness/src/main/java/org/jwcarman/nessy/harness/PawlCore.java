@@ -18,12 +18,17 @@ package org.jwcarman.nessy.harness;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.TurnPolicy;
+import org.jwcarman.nessy.api.tool.CallId;
+import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.backend.effect.AgentEffect;
+import org.jwcarman.nessy.backend.event.ActionRequest;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
@@ -63,9 +68,15 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
     return state.apply(event);
   }
 
+  /**
+   * @throws IllegalArgumentException if the command is a model's request for calls of which two
+   *     share a call id or an idempotency key. Calls are filed by id, so approving one would run
+   *     the other. Nothing is recorded and no work is planned.
+   */
   @Override
   public Decision<AgentEvent, AgentTask> decide(
       AgentState state, AgentCommand command, Instant now) {
+    requireDistinctCalls(command);
     if (isRefusedLoudly(state, command)) {
       return ignore();
     }
@@ -82,6 +93,25 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
       }
     }
     return new Decision<>(decided.events(), tasks);
+  }
+
+  private static void requireDistinctCalls(AgentCommand command) {
+    if (!(command instanceof AgentCommand.CompleteInference done)
+        || !(done.outcome() instanceof AgentCommand.InferenceOutcome.RequestedActions asked)) {
+      return;
+    }
+    Set<CallId> ids = new HashSet<>();
+    Set<IdempotencyKey> keys = new HashSet<>();
+    for (ActionRequest action : asked.actions()) {
+      switch (action) {
+        case ActionRequest.ToolCall call -> {
+          if (!ids.add(call.id()) || !keys.add(call.idempotencyKey())) {
+            throw new IllegalArgumentException(
+                "two calls of one request share a call id or an idempotency key");
+          }
+        }
+      }
+    }
   }
 
   /**

@@ -1,0 +1,554 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Seq;
+import org.jwcarman.nessy.api.Truncator;
+import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.Usage;
+import org.jwcarman.nessy.api.tool.ApprovalRequest;
+import org.jwcarman.nessy.api.tool.ApprovalResult;
+import org.jwcarman.nessy.api.tool.CallId;
+import org.jwcarman.nessy.api.tool.IdempotencyKey;
+import org.jwcarman.nessy.api.tool.ToolConfig;
+import org.jwcarman.nessy.api.tool.ToolName;
+import org.jwcarman.nessy.backend.effect.AgentEffect;
+import org.jwcarman.nessy.backend.effect.FailedAttempt;
+import org.jwcarman.nessy.backend.event.ActionRequest;
+import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.engine.agent.OutstandingAction;
+import org.jwcarman.nessy.engine.core.AgentCommand;
+import org.jwcarman.nessy.engine.core.AgentState;
+import org.jwcarman.nessy.inference.Failure;
+import org.jwcarman.pawl.AbandonedTask;
+import org.jwcarman.pawl.TaskContext;
+import org.jwcarman.pawl.TaskHandler;
+import org.jwcarman.pawl.TaskOutcome;
+import org.jwcarman.pawl.TaskPolicy;
+import org.jwcarman.varve.Block;
+import org.jwcarman.varve.InferenceContext;
+import org.jwcarman.varve.InferenceResult;
+import org.jwcarman.varve.ToolChoice;
+import org.jwcarman.varve.ToolResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
+ * calls, and reports turns. Nothing it logs holds arguments, content, results or a vendor's words.
+ */
+final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
+
+  private static final Logger LOG = LoggerFactory.getLogger(AgentTasks.class);
+
+  private static final int TRIES = 3;
+  private static final int AS_OFTEN_AS_IT_TAKES = 100_000;
+  private static final Duration AS_LONG_AS_IT_TAKES = Duration.ofDays(365);
+
+  private static final String NO_ANSWER = "The model gave no answer.";
+  private static final String UNREADABLE = "A task could not be read.";
+  private static final String UNAPPROVED = "Nobody approved it.";
+  private static final String UNKNOWN =
+      "Nobody knows whether this was done. It may have been. Check before trying it again.";
+  private static final String NO_MESSAGE = "The tool failed and gave no message.";
+
+  private final AgentType type;
+  private final TellHarnessConfig<?> config;
+  private final Bindings bindings;
+  private final Timing timing;
+  private final Function<AgentId, AgentState> states;
+  private final Function<AgentId, List<AgentEvent>> events;
+  private final Contents contents;
+  private final Transcript transcript;
+  private final ApprovalTasks approvals;
+  private final Consumer<AgentId> takeNext;
+
+  AgentTasks(
+      AgentType type,
+      TellHarnessConfig<?> config,
+      Bindings bindings,
+      Timing timing,
+      Function<AgentId, AgentState> states,
+      Function<AgentId, List<AgentEvent>> events,
+      Contents contents,
+      ApprovalTasks approvals,
+      Consumer<AgentId> takeNext) {
+    this.type = type;
+    this.config = config;
+    this.bindings = bindings;
+    this.timing = timing;
+    this.states = states;
+    this.events = events;
+    this.contents = contents;
+    this.transcript = new Transcript(contents);
+    this.approvals = approvals;
+    this.takeNext = takeNext;
+  }
+
+  @Override
+  public TaskPolicy policyFor(AgentTask task) {
+    return switch (task) {
+      case AgentTask.Perform(var effect) -> policyFor(effect);
+      case AgentTask.ReportTurn _, AgentTask.TakeNext _ ->
+          TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
+              .attemptTimeout(timing.attempt())
+              .totalTimeout(AS_LONG_AS_IT_TAKES);
+    };
+  }
+
+  private TaskPolicy policyFor(AgentEffect effect) {
+    return switch (effect) {
+      // For crashes only: whether a call that failed is made again is for the core to say.
+      case AgentEffect.Infer _ -> TaskPolicy.retrying(TRIES).attemptTimeout(timing.attempt());
+      case AgentEffect.Approve _ ->
+          TaskPolicy.retrying(TRIES)
+              .attemptTimeout(timing.attempt())
+              .totalTimeout(timing.approvalPatience());
+      case AgentEffect.CallTool call ->
+          bindings
+              .find(call.toolName().value())
+              .flatMap(Binding::policy)
+              .orElseGet(() -> TaskPolicy.once(timing.attempt()));
+    };
+  }
+
+  @Override
+  public TaskOutcome<AgentCommand> perform(AgentTask task, TaskContext context) {
+    var agentId = agent(context);
+    return switch (task) {
+      case AgentTask.Perform(var effect) ->
+          switch (effect) {
+            case AgentEffect.Infer infer -> infer(agentId, infer);
+            case AgentEffect.Approve approve -> approve(agentId, approve, context);
+            case AgentEffect.CallTool call -> call(agentId, call);
+          };
+      case AgentTask.ReportTurn(var turn) -> {
+        config.whenTurnEnds.accept(agentId, transcript.turn(agentId, turn, events.apply(agentId)));
+        yield TaskOutcome.done();
+      }
+      case AgentTask.TakeNext() -> {
+        takeNext.accept(agentId);
+        yield TaskOutcome.done();
+      }
+    };
+  }
+
+  @Override
+  public Optional<AgentCommand> onAbandoned(
+      AbandonedTask<AgentTask> abandoned, TaskContext context) {
+    var agentId = agent(context);
+    return switch (abandoned) {
+      case AbandonedTask.Known<AgentTask> known ->
+          switch (known.task()) {
+            case AgentTask.Perform(var effect) -> Optional.of(givenUp(agentId, effect, abandoned));
+            case AgentTask.ReportTurn _ -> {
+              LOG.error(
+                  "{}/{}: gave up telling the callback that a turn is over: {}",
+                  type.value(),
+                  agentId.value(),
+                  why(abandoned));
+              yield Optional.empty();
+            }
+            case AgentTask.TakeNext() -> {
+              LOG.error(
+                  "{}/{}: gave up starting the next input; the next one told will try again: {}",
+                  type.value(),
+                  agentId.value(),
+                  why(abandoned));
+              yield Optional.empty();
+            }
+          };
+      case AbandonedTask.Unreadable<AgentTask> _ -> unreadable(agentId);
+    };
+  }
+
+  private AgentCommand givenUp(
+      AgentId agentId, AgentEffect effect, AbandonedTask<AgentTask> abandoned) {
+    return switch (effect) {
+      case AgentEffect.Infer infer -> {
+        LOG.warn("{}/{}: {} {}", type.value(), agentId.value(), NO_ANSWER, why(abandoned));
+        yield failedTurn(infer.turn(), NO_ANSWER);
+      }
+      case AgentEffect.Approve approve -> {
+        approvals.remove(agentId, approve.idempotencyKey());
+        yield failedCall(
+            approve.turn(),
+            approve.requestSeq(),
+            approve.callId(),
+            CallFailure.NOT_AUTHORISED,
+            UNAPPROVED);
+      }
+      case AgentEffect.CallTool call -> {
+        LOG.warn(
+            "{}/{}: nobody knows whether a call to {} was made: {}",
+            type.value(),
+            agentId.value(),
+            call.toolName(),
+            why(abandoned));
+        var kind =
+            abandoned instanceof AbandonedTask.Failed<AgentTask>
+                ? CallFailure.FAILED
+                : CallFailure.PAST_DEADLINE;
+        yield failedCall(call.turn(), call.requestSeq(), call.callId(), kind, UNKNOWN);
+      }
+    };
+  }
+
+  /**
+   * Nobody knows what the task was. Where the agent can only be waiting on one thing, that is
+   * ended; otherwise there is no telling which.
+   */
+  private Optional<AgentCommand> unreadable(AgentId agentId) {
+    var state = states.apply(agentId);
+    LOG.error("{}/{}: {}", type.value(), agentId.value(), UNREADABLE);
+    if (state instanceof AgentState.Inferring inferring) {
+      return Optional.of(failedTurn(inferring.turn(), UNREADABLE));
+    }
+    if (state instanceof AgentState.AwaitingActions awaiting
+        && awaiting.outstanding().size() == 1) {
+      var only = awaiting.outstanding().keySet().iterator().next();
+      return Optional.of(
+          failedCall(awaiting.turn(), awaiting.requestSeq(), only, CallFailure.FAILED, UNKNOWN));
+    }
+    return Optional.empty();
+  }
+
+  private TaskOutcome<AgentCommand> infer(AgentId agentId, AgentEffect.Infer effect) {
+    if (!(states.apply(agentId) instanceof AgentState.Inferring inferring)
+        || !inferring.turn().equals(effect.turn())) {
+      return TaskOutcome.done();
+    }
+    var history = events.apply(agentId);
+    var story = transcript.read(agentId, history);
+    var shown =
+        new InferenceContext(
+            config.instructions,
+            bindings.descriptors(),
+            List.of(),
+            story.history(),
+            List.of(),
+            List.of(),
+            story.active().orElseThrow());
+    var options =
+        effect.answerOnly() ? config.options.withToolChoice(ToolChoice.ANSWER) : config.options;
+    var result = config.provider.infer(shown, options);
+    var spent = usage(result);
+    var turn = effect.turn();
+    return TaskOutcome.tell(
+        switch (result) {
+          case InferenceResult.Answer answer ->
+              completed(turn, answered(agentId, answer.content(), false, spent));
+          case InferenceResult.Truncated cut -> {
+            LOG.warn("{}/{}: The answer was cut off.", type.value(), agentId.value());
+            yield completed(turn, answered(agentId, cut.content(), true, spent));
+          }
+          case InferenceResult.Refusal refusal -> {
+            LOG.warn("{}/{}: The model refused.", type.value(), agentId.value());
+            yield completed(
+                turn,
+                new AgentCommand.InferenceOutcome.Refused(
+                    refusal.reason(), spent, Optional.empty()));
+          }
+          case InferenceResult.Failure failure -> {
+            LOG.warn(
+                "{}/{}: the model call failed: {}", type.value(), agentId.value(), failure.kind());
+            LOG.debug(
+                "{}/{}: the model call failed: {}",
+                type.value(),
+                agentId.value(),
+                failure.reason());
+            yield failed(effect, history, failureOf(failure), spent);
+          }
+          case InferenceResult.ToolCalls wanted -> {
+            if (repeatsACallId(wanted)) {
+              LOG.error("{}/{}: the model used one call id twice", type.value(), agentId.value());
+              yield failed(
+                  effect,
+                  history,
+                  new Failure.Unknown("the model's response repeated a call id"),
+                  spent);
+            }
+            yield completed(turn, requested(agentId, wanted, spent));
+          }
+        });
+  }
+
+  private AgentCommand.InferenceOutcome answered(
+      AgentId agentId, List<Block.AnswerContent> content, boolean truncated, Usage spent) {
+    return new AgentCommand.InferenceOutcome.Answered(
+        contents.put(agentId, content), truncated, spent, Optional.empty());
+  }
+
+  private AgentCommand.InferenceOutcome requested(
+      AgentId agentId, InferenceResult.ToolCalls wanted, Usage spent) {
+    var actions =
+        wanted.calls().stream()
+            .map(call ->
+                (ActionRequest)
+                    new ActionRequest.ToolCall(
+                        CallId.of(call.id()),
+                        ToolName.of(call.tool()),
+                        line(call.tool() + "(" + call.arguments() + ")"),
+                        IdempotencyKey.of(UUID.randomUUID())))
+            .toList();
+    return new AgentCommand.InferenceOutcome.RequestedActions(
+        contents.put(agentId, wanted.content()), actions, spent, Optional.empty());
+  }
+
+  /** A failed call is made again, unless it never could succeed or has been tried enough. */
+  private static AgentCommand failed(
+      AgentEffect.Infer effect, List<AgentEvent> history, Failure failure, Usage spent) {
+    int tries = 1;
+    for (int i = history.size() - 1;
+        i >= 0 && history.get(i) instanceof AgentEvent.InferenceAttempted;
+        i--) {
+      tries++;
+    }
+    if (failure instanceof Failure.Permanent || tries >= TRIES) {
+      return completed(
+          effect.turn(),
+          new AgentCommand.InferenceOutcome.Failed(failure, spent, Optional.empty()));
+    }
+    return new AgentCommand.RetryInference(
+        effect.turn(), new FailedAttempt(failure, spent, Optional.empty()), effect.answerOnly());
+  }
+
+  private TaskOutcome<AgentCommand> approve(
+      AgentId agentId, AgentEffect.Approve effect, TaskContext context) {
+    var key = effect.idempotencyKey();
+    if (!isDue(
+        agentId,
+        effect.turn(),
+        effect.requestSeq(),
+        effect.callId(),
+        OutstandingAction.Phase.AWAITING_APPROVAL)) {
+      return TaskOutcome.done();
+    }
+    var binding = bindings.find(effect.toolName().value());
+    if (binding.isEmpty()) {
+      return TaskOutcome.tell(
+          failedCall(
+              effect.turn(),
+              effect.requestSeq(),
+              effect.callId(),
+              CallFailure.FAILED,
+              "there is no tool named '" + effect.toolName().value() + "'"));
+    }
+    var asked = find(agentId, effect.requestSeq(), effect.callId());
+    // Before the approver is asked, because it may answer before it returns.
+    approvals.save(agentId, key, context.taskId());
+    var request =
+        new ApprovalRequest(
+            type,
+            agentId,
+            effect.turn(),
+            effect.callId(),
+            key,
+            effect.toolName(),
+            asked.call().arguments(),
+            asked.action(),
+            Instant.now(),
+            context.deadline());
+    var answer =
+        Objects.requireNonNull(
+            binding.get().approver().approve(request), "an approver must return an answer");
+    // Taken after the approver has answered, so a fact it added while deciding is among them.
+    ObjectNode facts = request.facts().deepCopy();
+    return switch (answer) {
+      case Awaited.Ready<ApprovalResult>(var result) -> {
+        approvals.remove(agentId, key);
+        yield TaskOutcome.tell(
+            decided(effect.turn(), effect.requestSeq(), effect.callId(), result, facts));
+      }
+      // If it was answered while the approver was at work, Pawl has dropped the task and this.
+      case Awaited.Deferred<ApprovalResult>() ->
+          TaskOutcome.tellAndAwaitReply(
+              new AgentCommand.DeferApproval(
+                  effect.turn(), effect.requestSeq(), effect.callId(), context.deadline(), facts));
+    };
+  }
+
+  private TaskOutcome<AgentCommand> call(AgentId agentId, AgentEffect.CallTool effect) {
+    if (!isDue(
+        agentId,
+        effect.turn(),
+        effect.requestSeq(),
+        effect.callId(),
+        OutstandingAction.Phase.RUNNING)) {
+      return TaskOutcome.done();
+    }
+    var call = find(agentId, effect.requestSeq(), effect.callId()).call();
+    // What is thrown, a missing result included, is Pawl's to deal with.
+    var result = Objects.requireNonNull(bindings.call(call), "a tool must return a result");
+    var text = textOf(result);
+    AgentCommand.ToolOutcome outcome =
+        result.failed()
+            ? new AgentCommand.ToolOutcome.Failed(
+                CallFailure.FAILED,
+                Truncator.dropMiddle()
+                    .truncate(text.isEmpty() ? NO_MESSAGE : text, ToolConfig.LINE_CAP),
+                JsonNodeFactory.instance.objectNode())
+            : new AgentCommand.ToolOutcome.Succeeded(
+                contents.put(agentId, result.content()), line(text));
+    return TaskOutcome.tell(
+        new AgentCommand.CompleteToolCall(
+            effect.turn(), effect.requestSeq(), effect.callId(), outcome));
+  }
+
+  private boolean isDue(
+      AgentId agentId, TurnId turn, Seq requestSeq, CallId callId, OutstandingAction.Phase phase) {
+    if (!(states.apply(agentId) instanceof AgentState.AwaitingActions awaiting)
+        || !awaiting.turn().equals(turn)
+        || !awaiting.requestSeq().equals(requestSeq)) {
+      return false;
+    }
+    var outstanding = awaiting.outstanding().get(callId);
+    return outstanding != null && outstanding.phase() == phase;
+  }
+
+  /** A call the model asked for, and the line that says what it would do. */
+  private record Asked(Block.ToolCall call, String action) {}
+
+  private Asked find(AgentId agentId, Seq requestSeq, CallId callId) {
+    var requested =
+        events.apply(agentId).stream()
+            .filter(AgentEvent.ActionsRequested.class::isInstance)
+            .map(AgentEvent.ActionsRequested.class::cast)
+            .filter(event -> event.seq().equals(requestSeq))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("no request at " + requestSeq));
+    var call =
+        contents.get(agentId, List.of(requested.request())).get(requested.request()).stream()
+            .filter(Block.ToolCall.class::isInstance)
+            .map(Block.ToolCall.class::cast)
+            .filter(block -> block.id().equals(callId.value()))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("no call " + callId));
+    var action =
+        requested.actions().stream()
+            .map(ActionRequest.ToolCall.class::cast)
+            .filter(request -> request.id().equals(callId))
+            .map(ActionRequest.ToolCall::action)
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("no action for " + callId));
+    return new Asked(call, action);
+  }
+
+  static AgentCommand decided(
+      TurnId turn, Seq requestSeq, CallId callId, ApprovalResult result, ObjectNode facts) {
+    return new AgentCommand.CompleteApproval(
+        turn,
+        requestSeq,
+        callId,
+        switch (result) {
+          case ApprovalResult.Approved(var decidedBy) ->
+              new AgentCommand.ApprovalOutcome.Approved(decidedBy, facts);
+          case ApprovalResult.Denied(var reason, var decidedBy) ->
+              new AgentCommand.ApprovalOutcome.Denied(reason, decidedBy, facts);
+        });
+  }
+
+  private static AgentCommand completed(TurnId turn, AgentCommand.InferenceOutcome outcome) {
+    return new AgentCommand.CompleteInference(turn, outcome);
+  }
+
+  private static AgentCommand failedTurn(TurnId turn, String reason) {
+    return completed(
+        turn,
+        new AgentCommand.InferenceOutcome.Failed(
+            new Failure.Unknown(reason), Usage.unreported(), Optional.empty()));
+  }
+
+  private static AgentCommand failedCall(
+      TurnId turn, Seq requestSeq, CallId callId, CallFailure kind, String message) {
+    return new AgentCommand.CompleteToolCall(
+        turn,
+        requestSeq,
+        callId,
+        new AgentCommand.ToolOutcome.Failed(kind, message, JsonNodeFactory.instance.objectNode()));
+  }
+
+  private static boolean repeatsACallId(InferenceResult.ToolCalls wanted) {
+    var seen = new HashSet<String>();
+    return !wanted.calls().stream().allMatch(call -> seen.add(call.id()));
+  }
+
+  private static Failure failureOf(InferenceResult.Failure failure) {
+    return switch (failure.kind()) {
+      case PERMANENT -> new Failure.Permanent(failure.reason());
+      case TRANSIENT -> new Failure.Transient(failure.reason());
+      case UNKNOWN -> new Failure.Unknown(failure.reason());
+    };
+  }
+
+  private static Usage usage(InferenceResult result) {
+    var spent = result.usage();
+    return new Usage(
+        spent.model(),
+        count(spent.input()),
+        count(spent.output()),
+        count(spent.cacheRead()),
+        count(spent.cacheWrite()),
+        count(spent.reasoning()));
+  }
+
+  private static Integer count(OptionalInt tokens) {
+    return tokens.isPresent() ? tokens.getAsInt() : null;
+  }
+
+  private static String textOf(ToolResult result) {
+    return result.content().stream()
+        .filter(Block.Text.class::isInstance)
+        .map(block -> ((Block.Text) block).text())
+        .collect(Collectors.joining(" "));
+  }
+
+  private static String line(String text) {
+    return Truncator.dropMiddle().truncate(text, ToolConfig.DEFAULT_LINE_LIMIT);
+  }
+
+  /** What may be logged of why a task was given up on: a failure's message may quote data. */
+  private static String why(AbandonedTask<AgentTask> abandoned) {
+    return switch (abandoned) {
+      case AbandonedTask.Failed<AgentTask>(_, var cause) ->
+          "It failed with " + cause.getClass().getName() + ".";
+      case AbandonedTask.Lost<AgentTask> _ -> "It never came back.";
+      case AbandonedTask.Expired<AgentTask> _ -> "It ran out of time.";
+      case AbandonedTask.Unreadable<AgentTask> _ -> "It could not be read.";
+    };
+  }
+
+  private static AgentId agent(TaskContext context) {
+    return new AgentId(UUID.fromString(context.instanceId()));
+  }
+}

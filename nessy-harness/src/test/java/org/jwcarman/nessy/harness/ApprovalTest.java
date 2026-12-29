@@ -1,0 +1,422 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
+import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.QUICK;
+import static org.jwcarman.nessy.harness.Harnesses.call;
+import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
+import static org.jwcarman.nessy.harness.Harnesses.running;
+import static org.jwcarman.nessy.harness.Harnesses.tool;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.TellOutcome;
+import org.jwcarman.nessy.api.tool.ApprovalRequest;
+import org.jwcarman.nessy.api.tool.ApprovalResult;
+import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.api.tool.IdempotencyKey;
+import org.jwcarman.nessy.api.tool.ReplyOutcome;
+import org.jwcarman.nessy.api.tool.ToolName;
+import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.engine.core.AgentState;
+import org.jwcarman.nessy.harness.Harnesses.Turns;
+import org.jwcarman.varve.Block;
+import org.jwcarman.varve.ToolResult;
+import org.jwcarman.varve.Turn;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+@Tag("container")
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class ApprovalTest {
+
+  private static final Block.ToolCall PAY = call("a", "pay");
+
+  private final Turns turns = new Turns();
+  private final AgentId agent = AgentId.random();
+  private final AgentType type = Harnesses.freshType();
+  private final AtomicInteger paid = new AtomicInteger();
+  private final List<ApprovalRequest> inbox = new CopyOnWriteArrayList<>();
+
+  /** Asks to pay when told to, and answers anything else. */
+  private final ScriptedModel model =
+      new ScriptedModel(context ->
+          context.activeTurn().input().equals(List.of(new Block.Text("pay it")))
+              ? callingThenAnswering(PAY).apply(context)
+              : Samples.answer("done"));
+
+  private TellHarnessFactory factory;
+
+  @AfterEach
+  void close() {
+    factory.close();
+  }
+
+  private TellHarness<String> harness(Timing timing, Approver approver) {
+    factory = Harnesses.factory(timing);
+    var pay =
+        tool(
+            "pay",
+            it -> {
+              paid.incrementAndGet();
+              return ToolResult.of(it, "paid");
+            });
+    return factory.create(
+        type,
+        String.class,
+        config ->
+            config
+                .instructions("You pay bills.")
+                .inference(model, OPTIONS)
+                .tools(pay, approver)
+                .whenTurnEnds(turns));
+  }
+
+  private TellHarness<String> harness(Approver approver) {
+    return harness(QUICK, approver);
+  }
+
+  /** Puts the request where a person will see it. */
+  private Approver askingAPerson() {
+    return request -> {
+      inbox.add(request);
+      return Awaited.deferred();
+    };
+  }
+
+  private ApprovalRequest theRequest() {
+    await().atMost(LIMIT).until(() -> !inbox.isEmpty());
+    return inbox.getFirst();
+  }
+
+  private ReplyOutcome answer(ApprovalRequest request, ApprovalResult result) {
+    return factory.replies().approve(type, agent, request.idempotencyKey(), result);
+  }
+
+  private List<ToolResult> resultsOfTheTurn() {
+    return turns.atLeast(1).getFirst().exchanges().getLast().results();
+  }
+
+  @Test
+  void a_denied_call_never_runs_and_the_model_is_told_why() {
+    var harness =
+        harness(request -> Awaited.ready(ApprovalResult.deniedBy("Too expensive.", "dana")));
+
+    harness.tell(agent, "pay it");
+
+    assertThat(resultsOfTheTurn())
+        .containsExactly(ToolResult.failed(PAY, "Not done: Too expensive."));
+    assertThat(model.shown.getLast().activeTurn().exchanges().getLast().results())
+        .containsExactly(ToolResult.failed(PAY, "Not done: Too expensive."));
+    assertThat(paid).hasValue(0);
+  }
+
+  @Test
+  void a_deferred_approval_waits_for_the_answer() {
+    var harness = harness(askingAPerson());
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+
+    assertThat(request.agentType()).isEqualTo(type);
+    assertThat(request.agentId()).isEqualTo(agent);
+    assertThat(request.toolName()).isEqualTo(ToolName.of("pay"));
+    assertThat(request.callId().value()).isEqualTo("a");
+    assertThat(request.arguments()).isEqualTo("{}");
+    assertThat(request.action()).isEqualTo("pay({})");
+    assertThat(running(harness).state(agent)).isInstanceOf(AgentState.AwaitingActions.class);
+    assertThat(paid).hasValue(0);
+    assertThat(answer(request, ApprovalResult.approvedBy("dana")))
+        .isEqualTo(new ReplyOutcome.Applied());
+    assertThat(resultsOfTheTurn()).containsExactly(ToolResult.of(PAY, "paid"));
+    assertThat(paid).hasValue(1);
+  }
+
+  @Test
+  void a_second_answer_is_ignored() {
+    var harness = harness(askingAPerson());
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+    answer(request, ApprovalResult.approved());
+
+    assertThat(answer(request, ApprovalResult.approved())).isEqualTo(new ReplyOutcome.Ignored());
+    turns.atLeast(1);
+    assertThat(answer(request, ApprovalResult.approved())).isEqualTo(new ReplyOutcome.Ignored());
+    assertThat(paid).hasValue(1);
+  }
+
+  @Test
+  void nobody_answering_is_a_denial() {
+    var impatient =
+        new Timing(QUICK.attempt(), Duration.ofSeconds(2), QUICK.retryPauses(), QUICK.pollEvery());
+    var harness = harness(impatient, askingAPerson());
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+
+    assertThat(resultsOfTheTurn()).containsExactly(ToolResult.failed(PAY, "Nobody approved it."));
+    assertThat(answer(request, ApprovalResult.approved())).isEqualTo(new ReplyOutcome.Ignored());
+    assertThat(paid).hasValue(0);
+  }
+
+  @Test
+  void an_approver_that_fails_is_asked_again() {
+    var asked = new AtomicInteger();
+    var harness =
+        harness(request -> {
+          if (asked.incrementAndGet() == 1) {
+            throw new IllegalStateException("the policy server is down");
+          }
+          return Awaited.ready(ApprovalResult.approved());
+        });
+
+    harness.tell(agent, "pay it");
+
+    assertThat(resultsOfTheTurn()).containsExactly(ToolResult.of(PAY, "paid"));
+    assertThat(asked).hasValue(2);
+  }
+
+  @Test
+  void an_unknown_tool_is_denied() {
+    factory = Harnesses.factory();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .whenTurnEnds(turns));
+
+    harness.tell(agent, "pay it");
+
+    assertThat(resultsOfTheTurn())
+        .containsExactly(ToolResult.failed(PAY, "there is no tool named 'pay'"));
+  }
+
+  @Test
+  void an_answer_in_a_transaction_that_rolls_back_was_never_given() {
+    var harness = harness(askingAPerson());
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+    Harnesses.transactions()
+        .executeWithoutResult(status -> {
+          assertThat(answer(request, ApprovalResult.approved()))
+              .isEqualTo(new ReplyOutcome.Applied());
+          status.setRollbackOnly();
+        });
+
+    assertThat(running(harness).state(agent)).isInstanceOf(AgentState.AwaitingActions.class);
+    assertThat(paid).hasValue(0);
+    assertThat(answer(request, ApprovalResult.denied("No."))).isEqualTo(new ReplyOutcome.Applied());
+    assertThat(turns.atLeast(1).getFirst().result())
+        .contains(new Turn.Result.Answered(Samples.answer("done").content()));
+    assertThat(paid).hasValue(0);
+  }
+
+  @Test
+  void an_unknown_agent_type_is_refused() {
+    harness(Approver.allow());
+    var replies = factory.replies();
+    var stranger = Harnesses.freshType();
+    var result = ApprovalResult.approved();
+    var key = IdempotencyKey.of(UUID.randomUUID());
+
+    assertThatThrownBy(() -> replies.approve(stranger, agent, key, result))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void an_answer_after_the_deadline_is_ignored_even_before_the_expiry_is_noticed() {
+    var seldom =
+        new Timing(
+            QUICK.attempt(), Duration.ofMillis(500), QUICK.retryPauses(), Duration.ofHours(1));
+    var harness = harness(seldom, askingAPerson());
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+    await().atMost(LIMIT).until(() -> Instant.now().isAfter(request.deadline()));
+
+    assertThat(answer(request, ApprovalResult.approved())).isEqualTo(new ReplyOutcome.Ignored());
+    assertThat(paid).hasValue(0);
+  }
+
+  @Test
+  void an_answered_approval_leaves_nothing_waiting() {
+    var harness = harness(askingAPerson());
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+    await().atMost(LIMIT).until(() -> approvalDeferrals(harness) == 1);
+    answer(request, ApprovalResult.approved());
+    turns.atLeast(1);
+
+    await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
+  }
+
+  @Test
+  void an_approval_answered_at_once_is_forgotten() {
+    var harness = harness(Approver.allow());
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
+  }
+
+  @Test
+  void an_approval_nobody_answers_is_forgotten() {
+    var impatient =
+        new Timing(QUICK.attempt(), Duration.ofSeconds(1), QUICK.retryPauses(), QUICK.pollEvery());
+    var harness = harness(impatient, askingAPerson());
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolFailed.class::isInstance)
+        .extracting(event -> ((AgentEvent.ToolFailed) event).kind())
+        .containsExactly(CallFailure.NOT_AUTHORISED);
+  }
+
+  @Test
+  void an_answer_given_by_the_approver_before_it_says_it_will_come_later_is_applied() {
+    var outcomes = new CopyOnWriteArrayList<ReplyOutcome>();
+    var harness =
+        harness(request -> {
+          outcomes.add(answer(request, ApprovalResult.approved()));
+          return Awaited.deferred();
+        });
+
+    harness.tell(agent, "pay it");
+
+    assertThat(resultsOfTheTurn()).containsExactly(ToolResult.of(PAY, "paid"));
+    await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
+    assertThat(outcomes).containsExactly(new ReplyOutcome.Applied());
+    assertThat(paid).hasValue(1);
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
+    assertThat(running(harness).events(agent))
+        .noneMatch(AgentEvent.ApprovalDeferred.class::isInstance);
+  }
+
+  @Test
+  void the_facts_an_approver_was_shown_are_on_the_events() {
+    var harness =
+        harness(request -> {
+          request.fact("limit", "500");
+          inbox.add(request);
+          return Awaited.deferred();
+        });
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+    await().atMost(LIMIT).until(() -> approvalDeferrals(harness) == 1);
+    answer(request, ApprovalResult.approved());
+    turns.atLeast(1);
+
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ApprovalDeferred.class::isInstance)
+        .extracting(event -> ((AgentEvent.ApprovalDeferred) event).facts().get("limit").asString())
+        .containsExactly("500");
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolApproved.class::isInstance)
+        .extracting(event -> ((AgentEvent.ToolApproved) event).facts().get("limit").asString())
+        .containsExactly("500");
+  }
+
+  @Test
+  void the_facts_of_an_approver_that_answers_at_once_are_on_the_event() {
+    var harness =
+        harness(request -> {
+          request.fact("limit", "500");
+          return Awaited.ready(ApprovalResult.approved());
+        });
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolApproved.class::isInstance)
+        .extracting(event -> ((AgentEvent.ToolApproved) event).facts().get("limit").asString())
+        .containsExactly("500");
+  }
+
+  @Test
+  void one_transaction_can_approve_and_then_tell_while_another_thread_tells_the_same_agent() {
+    var harness = harness(askingAPerson());
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+    var watcher = JdbcClient.create(Harnesses.anotherDataSource());
+
+    try (ExecutorService elsewhere = Executors.newSingleThreadExecutor()) {
+      var other =
+          Harnesses.transactions()
+              .execute(status -> {
+                assertThat(answer(request, ApprovalResult.approved()))
+                    .isEqualTo(new ReplyOutcome.Applied());
+                var theirs =
+                    CompletableFuture.supplyAsync(() -> harness.tell(agent, "two"), elsewhere);
+                await()
+                    .atMost(LIMIT)
+                    .until(() ->
+                        watcher
+                                .sql(
+                                    "SELECT count(*) FROM pg_locks"
+                                        + " WHERE locktype = 'advisory' AND NOT granted")
+                                .query(Integer.class)
+                                .single()
+                            > 0);
+                assertThat(harness.tell(agent, "three")).isEqualTo(new TellOutcome.Accepted());
+                return theirs;
+              });
+
+      assertThat(other).succeedsWithin(LIMIT).isEqualTo(new TellOutcome.Accepted());
+    }
+    assertThat(turns.atLeast(3)).hasSize(3);
+    assertThat(paid).hasValue(1);
+  }
+
+  private long approvalDeferrals(TellHarness<String> harness) {
+    return running(harness).events(agent).stream()
+        .filter(AgentEvent.ApprovalDeferred.class::isInstance)
+        .count();
+  }
+}

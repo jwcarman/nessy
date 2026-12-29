@@ -23,6 +23,7 @@ import static org.jwcarman.nessy.harness.Stories.APPROVE_READ;
 import static org.jwcarman.nessy.harness.Stories.NOW;
 import static org.jwcarman.nessy.harness.Stories.PAY;
 import static org.jwcarman.nessy.harness.Stories.PAY_KEY;
+import static org.jwcarman.nessy.harness.Stories.PAY_TOOL;
 import static org.jwcarman.nessy.harness.Stories.READ;
 import static org.jwcarman.nessy.harness.Stories.READ_KEY;
 import static org.jwcarman.nessy.harness.Stories.READ_TOOL;
@@ -38,12 +39,14 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TurnDecision;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.backend.effect.AgentEffect;
 import org.jwcarman.nessy.backend.effect.FailedAttempt;
+import org.jwcarman.nessy.backend.event.ActionRequest;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
@@ -423,6 +426,36 @@ class PawlCoreTest {
           .when()
           .command(Stories.answering())
           .expectIgnored();
+    }
+  }
+
+  @Nested
+  class A_request_that_repeats_itself {
+
+    private void isTurnedAway(ActionRequest first, ActionRequest second) {
+      var core = new PawlCore(TurnPolicy.unbounded(), PAUSES);
+      var state = inferring();
+      var command =
+          Stories.heard(
+              new AgentCommand.InferenceOutcome.RequestedActions(
+                  PayloadRef.of("request"), List.of(first, second), USAGE, Optional.empty()));
+
+      assertThatThrownBy(() -> core.decide(state, command, NOW))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void is_turned_away_when_two_calls_have_one_id() {
+      isTurnedAway(
+          new ActionRequest.ToolCall(READ, READ_TOOL, "Read the books", READ_KEY),
+          new ActionRequest.ToolCall(READ, PAY_TOOL, "Pay the bill", PAY_KEY));
+    }
+
+    @Test
+    void is_turned_away_when_two_calls_have_one_idempotency_key() {
+      isTurnedAway(
+          new ActionRequest.ToolCall(READ, READ_TOOL, "Read the books", READ_KEY),
+          new ActionRequest.ToolCall(PAY, PAY_TOOL, "Pay the bill", READ_KEY));
     }
   }
 

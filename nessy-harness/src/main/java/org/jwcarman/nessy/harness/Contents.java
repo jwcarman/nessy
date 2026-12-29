@@ -1,0 +1,105 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import org.jwcarman.codec.Codec;
+import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.PayloadRef;
+import org.jwcarman.varve.Block;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * What the agents of one kind were told, said and were given back. Each piece is filed under the
+ * hash of what it holds, so writing it again changes nothing.
+ */
+final class Contents {
+
+  private record Stored(List<Block> blocks) {}
+
+  private static final Codec<Stored> CODEC = StoredJson.CODECS.create(Stored.class);
+  private static final HexFormat HEX = HexFormat.of();
+
+  private final JdbcClient jdbc;
+  private final AgentType type;
+
+  Contents(JdbcTemplate operations, AgentType type) {
+    this.jdbc = JdbcClient.create(operations);
+    this.type = type;
+  }
+
+  PayloadRef put(AgentId agentId, List<? extends Block> content) {
+    byte[] body = CODEC.encode(new Stored(List.copyOf(content)));
+    byte[] hash = sha256(body);
+    jdbc.sql(
+            """
+            INSERT INTO nessy_content (agent_type, agent_id, hash, body) VALUES (?, ?, ?, ?)
+            ON CONFLICT DO NOTHING
+            """)
+        .params(type.value(), agentId.value(), hash, body)
+        .update();
+    return PayloadRef.of(HEX.formatHex(hash));
+  }
+
+  /**
+   * Everything referred to, in one query.
+   *
+   * @throws IllegalStateException if any of it is not there
+   */
+  Map<PayloadRef, List<Block>> get(AgentId agentId, Collection<PayloadRef> refs) {
+    var wanted = new LinkedHashSet<>(refs);
+    Map<PayloadRef, List<Block>> found = new HashMap<>();
+    if (wanted.isEmpty()) {
+      return found;
+    }
+    jdbc.sql(
+            """
+            SELECT hash, body FROM nessy_content
+            WHERE agent_type = :type AND agent_id = :agent AND hash IN (:hashes)
+            """)
+        .param("type", type.value())
+        .param("agent", agentId.value())
+        .param("hashes", wanted.stream().map(ref -> HEX.parseHex(ref.value())).toList())
+        .query(row -> {
+          found.put(
+              PayloadRef.of(HEX.formatHex(row.getBytes("hash"))),
+              CODEC.decode(row.getBytes("body")).blocks());
+        });
+    for (PayloadRef ref : wanted) {
+      if (!found.containsKey(ref)) {
+        throw new IllegalStateException("there is no content behind " + ref);
+      }
+    }
+    return found;
+  }
+
+  private static byte[] sha256(byte[] body) {
+    try {
+      return MessageDigest.getInstance("SHA-256").digest(body);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("every Java has SHA-256", e);
+    }
+  }
+}

@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`nessy-harness`** (not yet released as part of Nessy's API): `TellHarness`, an agent harness
+  that runs Nessy's core on [Pawl](https://github.com/jwcarman/pawl) and talks to models through
+  [Varve](https://github.com/jwcarman/varve), on Postgres. Inputs are queued in a backlog,
+  approvals may be answered later through `Replies.approve`, a tool call runs once unless its
+  tools are given a policy of their own, and `whenTurnEnds` hears each finished turn. Telling or
+  answering an agent joins the caller's transaction, which must be read committed.
 - **`Block.Media`** (`mediaType`, base64 `data`, optional `name`): an image or document, legal in
   input and in a tool result. The Anthropic and Bedrock adapters send it as the vendor's image or
   document block, or, for a type or size the model cannot take, a short text note in its place; the

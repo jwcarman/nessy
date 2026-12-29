@@ -1,0 +1,260 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import org.jwcarman.codec.Codec;
+import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.TellOutcome;
+import org.jwcarman.nessy.api.Truncator;
+import org.jwcarman.nessy.api.tool.ApprovalResult;
+import org.jwcarman.nessy.api.tool.IdempotencyKey;
+import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.engine.core.AgentCommand;
+import org.jwcarman.nessy.engine.core.AgentState;
+import org.jwcarman.pawl.Pawl;
+import org.jwcarman.pawl.Recorded;
+import org.jwcarman.pawl.ReplyOutcome;
+import org.jwcarman.pawl.StateMachine;
+import org.jwcarman.varve.Block;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
+
+/** One kind of agent, however many of them there are: its state machine and its backlog. */
+final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
+
+  private static final Logger LOG = LoggerFactory.getLogger(RunningTellHarness.class);
+
+  private static final int LABEL_CAP = 256;
+
+  private final AgentType type;
+  private final Codec<I> codec;
+  private final InputRenderer<I> renderer;
+  private final Backlog backlog;
+  private final Contents contents;
+  private final ApprovalTasks approvals;
+  private final TransactionTemplate transactions;
+  private final StateMachine<AgentState, AgentCommand, AgentEvent> machine;
+
+  RunningTellHarness(
+      AgentType type,
+      Class<I> inputType,
+      TellHarnessConfig<I> config,
+      Bindings bindings,
+      Timing timing,
+      Pawl pawl,
+      Backlog backlog,
+      Contents contents,
+      ApprovalTasks approvals,
+      TransactionTemplate transactions) {
+    this.type = type;
+    this.codec = StoredJson.CODECS.create(inputType);
+    this.renderer = config.renderer;
+    this.backlog = backlog;
+    this.contents = contents;
+    this.approvals = approvals;
+    this.transactions = transactions;
+    // It may find work at once, before the machine is assigned.
+    var started = new CompletableFuture<RunningTellHarness<I>>();
+    this.machine =
+        pawl.stateMachine(type.value(), new PawlCore(config.turnPolicy, timing.retryPauses()))
+            .taskHandler(
+                new AgentTasks(
+                    type,
+                    config,
+                    bindings,
+                    timing,
+                    id -> started.join().state(id),
+                    id -> started.join().events(id),
+                    contents,
+                    approvals,
+                    id -> started.join().takeNext(id)))
+            .start();
+    started.complete(this);
+  }
+
+  @Override
+  public TellOutcome tell(AgentId agentId, I input) {
+    Objects.requireNonNull(agentId, "agentId");
+    Objects.requireNonNull(input, "input");
+    byte[] written = codec.encode(input);
+    // Tried now, so that an input that cannot be used fails for whoever sent it.
+    content(codec.decode(written));
+    transactions.executeWithoutResult(status -> {
+      backlog.lock(agentId);
+      long place = backlog.add(agentId, written, Instant.now());
+      try {
+        feed(agentId);
+      } catch (Unusable e) {
+        if (e.place == place) {
+          // Nothing else would start it, so its teller hears of it and nothing is saved.
+          throw e.failure;
+        }
+        // The one at the front is not this sender's fault, and theirs is saved behind it.
+        report(agentId, e);
+      }
+    });
+    return new TellOutcome.Accepted();
+  }
+
+  /** Starts on the input at the front, if there is one and the agent is idle. */
+  void takeNext(AgentId agentId) {
+    transactions.executeWithoutResult(status -> {
+      backlog.lock(agentId);
+      try {
+        feed(agentId);
+      } catch (Unusable e) {
+        report(agentId, e);
+        throw e;
+      }
+    });
+  }
+
+  /** Gives an answer to the task that is asking, and says whether it was used. */
+  boolean approve(AgentId agentId, IdempotencyKey key, ApprovalResult result) {
+    return transactions.execute(status -> {
+      // Held so that a caller who goes on to tell this agent takes its locks in the usual order.
+      backlog.lock(agentId);
+      var taskId = approvals.find(agentId, key);
+      if (taskId.isEmpty() || !(state(agentId) instanceof AgentState.AwaitingActions awaiting)) {
+        return false;
+      }
+      var call =
+          awaiting.outstanding().values().stream()
+              .filter(action -> action.idempotencyKey().equals(key))
+              .findFirst();
+      if (call.isEmpty()) {
+        return false;
+      }
+      var command =
+          AgentTasks.decided(
+              awaiting.turn(),
+              awaiting.requestSeq(),
+              call.get().callId(),
+              result,
+              factsShown(agentId, key));
+      if (!(machine.reply(agentId.value().toString(), taskId.get(), command)
+          instanceof ReplyOutcome.Accepted)) {
+        return false;
+      }
+      approvals.remove(agentId, key);
+      return true;
+    });
+  }
+
+  AgentState state(AgentId agentId) {
+    return machine.state(agentId.value().toString());
+  }
+
+  List<AgentEvent> events(AgentId agentId) {
+    return machine.history(agentId.value().toString()).stream().map(Recorded::event).toList();
+  }
+
+  List<I> waiting(AgentId agentId) {
+    return backlog.all(agentId).stream().map(codec::decode).toList();
+  }
+
+  @Override
+  public void close() {
+    machine.close();
+  }
+
+  /** What the approver had been shown when it said the answer would come later. */
+  private ObjectNode factsShown(AgentId agentId, IdempotencyKey key) {
+    return events(agentId).stream()
+        .filter(AgentEvent.ApprovalDeferred.class::isInstance)
+        .map(AgentEvent.ApprovalDeferred.class::cast)
+        .filter(deferred -> deferred.idempotencyKey().equals(key))
+        .map(AgentEvent.ApprovalDeferred::facts)
+        .findFirst()
+        .orElseGet(JsonNodeFactory.instance::objectNode);
+  }
+
+  private void feed(AgentId agentId) {
+    // A busy agent is left alone, and the input is rendered when its turn can begin.
+    if (!(state(agentId) instanceof AgentState.Idle)) {
+      return;
+    }
+    backlog
+        .front(agentId)
+        .ifPresent(front -> {
+          var start = start(agentId, front);
+          if (!machine.tell(agentId.value().toString(), start).events().isEmpty()) {
+            backlog.remove(front);
+          }
+        });
+  }
+
+  private AgentCommand start(AgentId agentId, Backlog.Waiting front) {
+    I input;
+    List<Block.InputContent> content;
+    try {
+      input = codec.decode(front.input());
+      content = content(input);
+    } catch (RuntimeException e) {
+      throw new Unusable(front.seq(), e);
+    }
+    // Stored before the command that points to it.
+    return new AgentCommand.StartTurn(
+        contents.put(agentId, content), label(input), front.arrivedAt(), Instant.now());
+  }
+
+  private List<Block.InputContent> content(I input) {
+    var content = renderer.render(input);
+    if (content == null || content.isEmpty()) {
+      throw new IllegalArgumentException("the input renderer made nothing of the input");
+    }
+    // A null among them is found here, while it is still this input's fault.
+    return List.copyOf(content);
+  }
+
+  private static String label(Object input) {
+    var simple = input.getClass().getSimpleName();
+    var name = simple.isBlank() ? input.getClass().getName() : simple;
+    return Truncator.dropTail().truncate(name, LABEL_CAP);
+  }
+
+  private void report(AgentId agentId, Unusable e) {
+    // Only the kind of failure: its message may quote the input.
+    LOG.error(
+        "{}/{}: the input at the front of the backlog cannot be read or rendered ({}); it stays"
+            + " there until it can be",
+        type.value(),
+        agentId.value(),
+        e.failure.getClass().getName());
+  }
+
+  /** The input at the front of a backlog cannot be read or rendered. */
+  private static final class Unusable extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    private final long place;
+    private final transient RuntimeException failure;
+
+    Unusable(long place, RuntimeException failure) {
+      super("the input at the front of the backlog cannot be read or rendered", failure);
+      this.place = place;
+      this.failure = failure;
+    }
+  }
+}
