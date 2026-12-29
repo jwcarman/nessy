@@ -70,7 +70,6 @@ class JsonTest {
               List.of(
                   new Action(Samples.FIRST, Samples.READ, new Action.Progress.Asked()),
                   new Action(Samples.SECOND, Samples.PAY, new Action.Progress.Running()),
-                  new Action(Samples.key(3), Samples.PAY, new Action.Progress.Lost()),
                   new Action(
                       Samples.key(4),
                       Samples.PAY,

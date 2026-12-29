@@ -30,9 +30,6 @@ record Action(IdempotencyKey key, Block.ToolCall call, Progress progress) {
     /** Approved, and being made. */
     record Running() implements Progress {}
 
-    /** Nobody will ever say whether it was done. */
-    record Lost() implements Progress {}
-
     record Over(ToolResult result) implements Progress {}
   }
 
@@ -40,13 +37,19 @@ record Action(IdempotencyKey key, Block.ToolCall call, Progress progress) {
     return new Action(key, call, next);
   }
 
+  /** What the model is told of a call that may or may not have been made. */
+  static ToolResult unknown(Block.ToolCall call) {
+    return ToolResult.failed(
+        call,
+        "Nobody knows whether this was done. It may have been. Check before trying it again.");
+  }
+
   /** What the model is told, even if the turn ends before there is a result. */
   ToolResult result() {
     return switch (progress) {
       case Progress.Over(ToolResult result) -> result;
       case Progress.Asked() -> ToolResult.failed(call, "Not done: the turn ended first.");
-      case Progress.Running(), Progress.Lost() ->
-          ToolResult.failed(call, "Nobody knows whether this was done.");
+      case Progress.Running() -> unknown(call);
     };
   }
 }

@@ -35,8 +35,9 @@ import org.jwcarman.varve.Turn;
  * The rules of an agent: ask the model, get each of its tool calls approved, make them, and ask
  * again, until there is an answer or the turn cannot go on.
  *
- * <p>A tool call is made only after an approval is recorded. Once a call is lost the turn can only
- * end: the calls already being made are awaited, and no other call is approved.
+ * <p>A tool call is made only after an approval is recorded. The model is asked again once every
+ * call has a result: what the tool said, why it was denied, or that nobody knows whether it was
+ * done.
  */
 final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, AgentTask> {
 
@@ -144,7 +145,7 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
       AgentState.Acting state, AgentCommand command) {
     return switch (command) {
       // The only way to a CallTool, so nothing is done that was not approved.
-      case AgentCommand.Decide(var key, var result) when !holdsALostCall(state.actions()) ->
+      case AgentCommand.Decide(var key, var result) ->
           find(state, key, Action.Progress.Asked.class)
               .map(action -> {
                 var decision = carryOn(state, new AgentEvent.Decided(key, result));
@@ -170,14 +171,6 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
     };
   }
 
-  private static boolean holdsALostCall(List<Action> actions) {
-    return actions.stream().anyMatch(it -> it.progress() instanceof Action.Progress.Lost);
-  }
-
-  private static boolean isBeingMade(Action action) {
-    return action.progress() instanceof Action.Progress.Running;
-  }
-
   private static Optional<Action> find(
       AgentState.Acting state, IdempotencyKey key, Class<? extends Action.Progress> progress) {
     return state.actions().stream()
@@ -192,14 +185,6 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
     for (int i = 1; i < events.length; i++) {
       decision = decision.and(events[i]);
       after = apply(after, events[i]);
-    }
-    // A lost call ends the turn, once no call is still being made.
-    if (after instanceof AgentState.Acting acting
-        && holdsALostCall(acting.actions())
-        && acting.actions().stream().noneMatch(AgentRules::isBeingMade)) {
-      var stopped = new AgentEvent.TurnFailed("Nobody knows whether a tool call was made.");
-      decision = decision.and(stopped);
-      after = apply(after, stopped);
     }
     return switch (after) {
       case AgentState.Idle idle ->
@@ -244,7 +229,10 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
                   new Action.Progress.Over(
                       new ToolResult(call.id(), result.content(), result.failed())));
       case AgentEvent.CallLost(var key) ->
-          progressed((AgentState.Acting) state, key, _ -> new Action.Progress.Lost());
+          progressed(
+              (AgentState.Acting) state,
+              key,
+              call -> new Action.Progress.Over(Action.unknown(call)));
       case AgentEvent.TurnFailed _ -> failedTurn(state);
     };
   }

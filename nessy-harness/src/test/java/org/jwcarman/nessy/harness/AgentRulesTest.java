@@ -390,84 +390,65 @@ class AgentRulesTest {
   @Nested
   class A_lost_call {
 
-    @Test
-    void a_lost_call_ends_the_turn_once_the_others_are_settled() {
-      var agent = askedForTwo();
-      agent.tell(approve(FIRST));
-      agent.tell(approve(SECOND));
-
-      assertThat(agent.tell(new AgentCommand.Lose(SECOND))).isEmpty();
-      assertThat(agent.last.events()).containsExactly(new AgentEvent.CallLost(SECOND));
-
-      var tasks = agent.tell(finish(FIRST, READ, "10"));
-      assertThat(agent.last.events()).hasSize(2).last().isInstanceOf(AgentEvent.TurnFailed.class);
-      assertThat(tasks)
-          .containsExactly(new AgentTask.ReportTurn(agent.lastTurn()), new AgentTask.TakeNext());
-      assertThat(agent.lastTurn().result()).contains(new Turn.Result.Failed());
-      assertThat(resultsOf(agent.lastTurn()))
-          .containsExactly(
-              ToolResult.of(READ, "10"),
-              ToolResult.failed(PAY, "Nobody knows whether this was done."));
-    }
+    private static final String UNKNOWN =
+        "Nobody knows whether this was done. It may have been. Check before trying it again.";
 
     @Test
-    void a_call_still_waiting_for_approval_is_not_waited_for() {
-      var agent = askedForTwo();
-      agent.tell(approve(FIRST));
-
-      var tasks = agent.tell(new AgentCommand.Lose(FIRST));
-
-      assertThat(agent.last.events()).hasSize(2).first().isEqualTo(new AgentEvent.CallLost(FIRST));
-      assertThat(agent.last.events()).last().isInstanceOf(AgentEvent.TurnFailed.class);
-      assertThat(tasks)
-          .containsExactly(new AgentTask.ReportTurn(agent.lastTurn()), new AgentTask.TakeNext());
-      assertThat(resultsOf(agent.lastTurn()))
-          .containsExactly(
-              ToolResult.failed(READ, "Nobody knows whether this was done."),
-              ToolResult.failed(PAY, "Not done: the turn ended first."));
-      assertThat(agent.tell(approve(SECOND))).isEmpty();
-      assertThat(agent.last.ignored()).isTrue();
-    }
-
-    @Test
-    void no_call_is_approved_once_one_is_lost() {
-      var mail = new Block.ToolCall("call-3", "mail", "{}");
-      var third = Samples.key(3);
-      var agent = begun();
-      agent.tell(
-          new AgentCommand.HearModel(1, calls(READ, PAY, mail), List.of(FIRST, SECOND, third)));
-      agent.tell(approve(FIRST));
-      agent.tell(approve(SECOND));
-      agent.tell(new AgentCommand.Lose(FIRST));
-      assertThat(agent.last.events()).containsExactly(new AgentEvent.CallLost(FIRST));
-      var before = agent.state;
-
-      assertThat(agent.tell(approve(third))).isEmpty();
-      assertThat(agent.last.ignored()).isTrue();
-      assertThat(agent.tell(new AgentCommand.Decide(third, ApprovalResult.denied("no")))).isEmpty();
-      assertThat(agent.last.ignored()).isTrue();
-      assertThat(agent.state).isEqualTo(before);
-
-      agent.tell(finish(SECOND, PAY, "paid"));
-
-      assertThat(agent.last.events()).hasSize(2).last().isInstanceOf(AgentEvent.TurnFailed.class);
-      assertThat(resultsOf(agent.lastTurn()))
-          .containsExactly(
-              ToolResult.failed(READ, "Nobody knows whether this was done."),
-              ToolResult.of(PAY, "paid"),
-              ToolResult.failed(mail, "Not done: the turn ended first."));
-    }
-
-    @Test
-    void a_call_lost_last_ends_the_turn_at_once() {
+    void a_lost_call_has_a_failed_result_that_says_nobody_knows() {
       var agent = askedForTwo();
       agent.tell(approve(FIRST));
       agent.tell(approve(SECOND));
       agent.tell(finish(FIRST, READ, "10"));
-      agent.tell(new AgentCommand.Lose(SECOND));
 
-      assertThat(agent.last.events()).hasSize(2).first().isEqualTo(new AgentEvent.CallLost(SECOND));
-      assertThat(agent.state).isInstanceOf(AgentState.Idle.class);
+      var tasks = agent.tell(new AgentCommand.Lose(SECOND));
+
+      assertThat(agent.last.events()).containsExactly(new AgentEvent.CallLost(SECOND));
+      assertThat(tasks).containsExactly(new AgentTask.AskModel(2));
+      assertThat(resultsOf(agent.thinking().active()))
+          .containsExactly(ToolResult.of(READ, "10"), ToolResult.failed(PAY, UNKNOWN));
+    }
+
+    @Test
+    void the_other_calls_are_still_approved_and_made_before_the_model_is_asked_again() {
+      var agent = askedForTwo();
+      agent.tell(approve(FIRST));
+
+      assertThat(agent.tell(new AgentCommand.Lose(FIRST))).isEmpty();
+      assertThat(agent.last.events()).containsExactly(new AgentEvent.CallLost(FIRST));
+      assertThat(agent.tell(approve(SECOND))).containsExactly(new AgentTask.CallTool(SECOND, PAY));
+      assertThat(agent.tell(finish(SECOND, PAY, "paid")))
+          .containsExactly(new AgentTask.AskModel(2));
+
+      assertThat(resultsOf(agent.thinking().active()))
+          .containsExactly(ToolResult.failed(READ, UNKNOWN), ToolResult.of(PAY, "paid"));
+    }
+
+    @Test
+    void the_turn_can_still_be_answered() {
+      var agent = begun();
+      agent.tell(new AgentCommand.HearModel(1, calls(PAY), List.of(FIRST)));
+      agent.tell(approve(FIRST));
+      agent.tell(new AgentCommand.Lose(FIRST));
+
+      agent.hear(answer("I could not tell whether it was paid."));
+
+      assertThat(agent.lastTurn().result())
+          .contains(
+              new Turn.Result.Answered(answer("I could not tell whether it was paid.").content()));
+    }
+
+    @Test
+    void a_lost_call_is_not_lost_twice_nor_finished_afterwards() {
+      var agent = askedForTwo();
+      agent.tell(approve(FIRST));
+      agent.tell(new AgentCommand.Lose(FIRST));
+      var before = agent.state;
+
+      assertThat(agent.tell(new AgentCommand.Lose(FIRST))).isEmpty();
+      assertThat(agent.last.ignored()).isTrue();
+      assertThat(agent.tell(finish(FIRST, READ, "10"))).isEmpty();
+      assertThat(agent.last.ignored()).isTrue();
+      assertThat(agent.state).isEqualTo(before);
     }
   }
 
@@ -701,7 +682,10 @@ class AgentRulesTest {
       assertThat(resultsOf(agent.lastTurn()))
           .containsExactly(
               ToolResult.failed(READ, "Not done: the turn ended first."),
-              ToolResult.failed(PAY, "Nobody knows whether this was done."));
+              ToolResult.failed(
+                  PAY,
+                  "Nobody knows whether this was done. It may have been. Check before trying it"
+                      + " again."));
     }
 
     @Test
