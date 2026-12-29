@@ -72,10 +72,11 @@ only what is sent to the model, so compaction later shrinks the state without lo
 ## Rules
 
 - **Nothing runs without an approval.** The only way to a tool call is through a recorded approval.
-- **A lost call ends the turn.** If a tool throws or never comes back, and no tries are left, nobody knows
-  whether it was done. Nessy waits for the other calls that are
-  already running, then ends the turn as failed. Calls still waiting for an approval are not made. The history says
-  nobody knows. The model is not asked to go on in that turn.
+- **Every call is finished before the model is asked again:** with a result, a denial, or as lost.
+- **The model is told about a lost call, and the turn goes on.** If a tool throws or never comes back, and
+  no tries are left, nobody knows whether it was done. Its result is a failure that says so: "Nobody knows
+  whether this was done. It may have been. Check before trying it again." The saved events keep it apart
+  from a failure the tool reported.
 - **Tools run once unless told otherwise.** `TaskPolicy.retrying(n)` is for tools that are safe to repeat.
 - **Refused is not failed.** A refusal ends the turn as Varve's `Refused`.
 - **Each step counts once.** An answer from an attempt that had been given up on is ignored.
@@ -103,7 +104,7 @@ Any tool calls the model makes in these checks are not run.
 | Bug | Fix |
 |---|---|
 | A slow model call was made three times, then failed | One attempt may take 10 minutes. After a crash, the call is retried once that time is up |
-| A lost tool call left the agent stuck | It ends the turn, as above |
+| A lost tool call left the agent stuck | The model is told, and the turn goes on |
 | A slow tool was reported lost after two minutes | Each tool's timeout comes from its own policy, with 10 minutes as the default |
 | Retried model calls left no usage | Every call's result is saved as an event. Nessy's rules decide on a retry: `TRANSIENT` and `UNKNOWN` are tried three times, `PERMANENT` never |
 
@@ -133,7 +134,7 @@ These pass on Postgres, with a scripted model:
 3. An approval given after a restart lets the call run once.
 4. A process killed during a model call, and during a tool call, picks up again. A run-once tool isn't
    run twice.
-5. A lost call ends the turn, and the agent takes its next input.
+5. A lost call is told to the model, which can still answer, and the agent takes its next input.
 6. Six threads telling one agent at once: every input is handled once, and each thread's stay in order.
 7. An input told in a transaction that rolls back was never told.
 8. A failed model call that is retried leaves the usage of both calls.

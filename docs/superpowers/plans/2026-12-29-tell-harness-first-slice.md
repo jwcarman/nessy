@@ -74,7 +74,7 @@ sealed interface AgentState { List<Turn> history(); int step(); int refusals();
   record Idle(List<Turn> history, int step, int refusals)
   record Thinking(List<Turn> history, int step, int refusals, Turn active, int tries)        // tries already failed in this round
   record Acting(List<Turn> history, int step, int refusals, Turn active, List<Block.ToolCallContent> request, List<Action> actions) }
-record Action(IdempotencyKey key, Block.ToolCall call, Progress progress)                    // Progress: Asked, Running, Lost, Over(ToolResult result)
+record Action(IdempotencyKey key, Block.ToolCall call, Progress progress)                    // Progress: Asked, Running, Over(ToolResult result)
 sealed interface AgentCommand {
   record Begin(List<Block.InputContent> input)
   record HearModel(int step, InferenceResult result, List<IdempotencyKey> keys)              // one key per call, minted by the handler
@@ -104,7 +104,7 @@ final class Json { static final CodecFactory CODECS; }                          
   - `the_model_is_asked_again_only_once_every_call_has_a_result`: results go back in the order of the calls, whatever order they came in.
   - `nothing_but_an_approval_leads_to_a_tool_call`: `Finish` and `Lose` for a call still `Asked` are ignored.
   - `a_second_decision_is_ignored`; `a_result_heard_twice_counts_once`; `an_answer_to_an_earlier_step_is_ignored`.
-  - `a_lost_call_ends_the_turn_once_the_others_are_settled`: a call already `Running` is still awaited first, and one still `Asked` is not: it is never made, and a later decision on it is ignored; then `CallLost` and `TurnFailed`, the turn is `Failed`, its exchange has the other call's real result and `Nobody knows whether this was done.` for the lost one, and no `AskModel` follows.
+  - `a_lost_call_is_told_to_the_model_once_every_call_is_finished`: its result is failed and reads `Nobody knows whether this was done. It may have been. Check before trying it again.`; calls still `Asked` or `Running` are awaited as usual.
   - `a_failed_model_call_is_tried_three_times_in_all`: TRANSIENT and UNKNOWN, with `AskModel(step + 1)` due after the first and then the second pause; every `ModelHeard` keeps its usage; the third failure ends the turn as `Failed`.
   - `a_permanent_failure_ends_the_turn_at_once`.
   - `tries_start_again_after_a_success`: two failures, tool calls, then a failure is retried.
@@ -114,7 +114,7 @@ final class Json { static final CodecFactory CODECS; }                          
   - `a_refusal_ends_the_turn_as_refused_and_adds_one_to_the_count`; `an_answer_sets_the_count_to_zero`, also tool calls and a cut-off answer; `a_failed_call_leaves_the_count_alone`.
   - `giving_up_on_the_model_ends_the_turn`, only for the step it is about; `an_abort_ends_the_turn_and_is_ignored_when_idle`.
 - [ ] **Step 3: Write `JsonTest` and see it fail.** Every state, event and task kind, holding every `Block` kind, every `InferenceResult` kind and every `Turn.Result` kind, reads back equal. Assert that none of the sealed types' permitted kinds is missing from the samples, by reflection over `getPermittedSubclasses()`.
-- [ ] **Step 4: Implement until both pass.** `apply` never throws for an event `decide` can produce. An event list always ends in a state that waits for something or is `Idle`. An aborted `Acting` turn's exchange says `Not done: the turn ended first.` for calls still `Asked`, and `Nobody knows whether this was done.` for those `Running`.
+- [ ] **Step 4: Implement until both pass.** `apply` never throws for an event `decide` can produce. An event list always ends in a state that waits for something or is `Idle`. An aborted `Acting` turn's exchange says `Not done: the turn ended first.` for calls still `Asked`, and the lost-call sentence for those `Running`.
 - [ ] **Step 5:** Run the module's tests; format; commit `feat(harness): the rules of an agent, on Pawl and Varve`.
 
 ### Task 2: The harness
@@ -158,7 +158,7 @@ Decisions:
 **Files:** tests `CrashTest`, `RestartTest`, `CrowdTest`, `LocalModelTest`; main code only where a test finds a bug.
 
 - [ ] **Step 1:** `RestartTest`: spec test 3 (defer, close the factory, open a new one, approve twice, tool ran once) and spec test 10 (refusal, new factory, refusal → `refusals()` is 2; a failed call leaves it; an answer makes it 0).
-- [ ] **Step 2:** `CrashTest`: spec test 4. A child JVM on the same class path calls `Runtime.halt(42)` while in a model call, and in a second test while in a run-once tool that first adds a row to a table. The parent then opens the same agent type with a short `Timing.attempt`. The model call is made again and the turn is answered. The tool's row count stays 1, the turn ends `Failed`, and the agent takes its next input.
+- [ ] **Step 2:** `CrashTest`: spec test 4. A child JVM on the same class path calls `Runtime.halt(42)` while in a model call, and in a second test while in a run-once tool that first adds a row to a table. The parent then opens the same agent type with a short `Timing.attempt`. The model call is made again and the turn is answered. The tool's row count stays 1, the model is told that nobody knows, the turn is answered, and the agent takes its next input.
 - [ ] **Step 3:** `CrowdTest`: spec test 6. Six threads, 20 inputs each, one agent: 120 turns, each input once, each thread's in order. Again with two factories on the same database, as two servers.
 - [ ] **Step 4:** `LocalModelTest`, `@Tag("live")`: an OpenAI-compatible server at `nessy.live.base-url` (default `http://localhost:1234/v1`) and model `nessy.live.model`, skipped by assumption without that property. Told to pay an invoice, the agent reads it with one tool, pays with another that needs a deferred approval, and answers; a second input asks what it paid, which it can know only from its history.
 - [ ] **Step 5:** Run the module's tests; format; commit `test(harness): crashes, restarts and crowds`.
