@@ -73,7 +73,8 @@ only what is sent to the model, so compaction later shrinks the state without lo
 
 - **Nothing runs without an approval.** The only way to a tool call is through a recorded approval.
 - **A lost call ends the turn.** If a tool throws or never comes back, and no tries are left, nobody knows
-  whether it was done. Nessy waits for the other calls, then ends the turn as failed. The history says
+  whether it was done. Nessy waits for the other calls that are
+  already running, then ends the turn as failed. Calls still waiting for an approval are not made. The history says
   nobody knows. The model is not asked to go on in that turn.
 - **Tools run once unless told otherwise.** `TaskPolicy.retrying(n)` is for tools that are safe to repeat.
 - **Refused is not failed.** A refusal ends the turn as Varve's `Refused`.

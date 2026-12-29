@@ -104,7 +104,7 @@ final class Json { static final CodecFactory CODECS; }                          
   - `the_model_is_asked_again_only_once_every_call_has_a_result`: results go back in the order of the calls, whatever order they came in.
   - `nothing_but_an_approval_leads_to_a_tool_call`: `Finish` and `Lose` for a call still `Asked` are ignored.
   - `a_second_decision_is_ignored`; `a_result_heard_twice_counts_once`; `an_answer_to_an_earlier_step_is_ignored`.
-  - `a_lost_call_ends_the_turn_once_the_others_are_settled`: the other call is still awaited first; then `CallLost` and `TurnFailed`, the turn is `Failed`, its exchange has the other call's real result and `Nobody knows whether this was done.` for the lost one, and no `AskModel` follows.
+  - `a_lost_call_ends_the_turn_once_the_others_are_settled`: a call already `Running` is still awaited first, and one still `Asked` is not: it is never made, and a later decision on it is ignored; then `CallLost` and `TurnFailed`, the turn is `Failed`, its exchange has the other call's real result and `Nobody knows whether this was done.` for the lost one, and no `AskModel` follows.
   - `a_failed_model_call_is_tried_three_times_in_all`: TRANSIENT and UNKNOWN, with `AskModel(step + 1)` due after the first and then the second pause; every `ModelHeard` keeps its usage; the third failure ends the turn as `Failed`.
   - `a_permanent_failure_ends_the_turn_at_once`.
   - `tries_start_again_after_a_success`: two failures, tool calls, then a failure is retried.
