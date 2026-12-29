@@ -1,0 +1,143 @@
+# The new Nessy, first slice: `TellHarness` on Varve and Pawl
+
+Status: approved by James, 2026-12-29.
+
+## What it proves
+
+An agent is told something, calls tools that need approval, and finishes its turn. It survives a crash at
+any point. Varve talks to the model and calls the tools, Pawl makes it durable, and Nessy does the rest.
+
+## What using it looks like
+
+```java
+TellHarnessFactory harnesses =
+    TellHarnessFactory.of(dataSource, transactionManager);
+
+TellHarness<Invoice> clerk =
+    harnesses.create(
+        new AgentType("invoice-clerk"),
+        Invoice.class,
+        config -> config
+            .instructions("You settle invoices.")
+            .inference(provider, InferenceOptions.of(model))
+            .inputRenderer(invoice -> List.of(new Text("Settle invoice " + invoice.number())))
+            .tools(records, Approver.allow(), TaskPolicy.retrying(3))
+            .tools(payments, askTheManager)
+            .whenTurnEnds((agentId, turn) -> log.info("{} finished: {}", agentId, turn.result())));
+
+clerk.tell(new AgentId(supplierId), invoice);   // returns once it is saved
+```
+
+`provider`, `InferenceOptions`, `Text` and `turn` are Varve's. `TaskPolicy` is Pawl's. `records` and
+`payments` are Varve `ToolSource`s: one tool, an annotated object or an MCP server.
+
+An approver that needs a person says so and returns. The answer comes later, from anywhere in the
+application:
+
+```java
+Approver askTheManager = request -> {
+  inbox.add(request);
+  return Awaited.deferred();
+};
+
+harnesses.replies().approve(type, agentId, idempotencyKey, ApprovalResult.approvedBy("dana"));
+```
+
+## Public names
+
+| Name | Where it comes from |
+|---|---|
+| `TellHarness`, `TellHarnessFactory`, `TellHarnessConfig` | `TellHarness` is approved. The other two follow today's `QueuedHarness…` |
+| `AgentType`, `AgentId`, `IdempotencyKey`, `InputRenderer`, `Approver`, `ApprovalRequest`, `ApprovalResult`, `Awaited`, `Replies`, `ReplyOutcome` | today's Nessy, trimmed to what this slice uses |
+| `TellOutcome` | today's Nessy. Only `Accepted` for now |
+| **`whenTurnEnds(...)`** | **new.** Without it nobody could see an answer. It is saved work, so it may be called twice, and is called again if it throws |
+| **`tools(source, approver)`** | **new shape.** Tools and approver go in together, so a tool without an approver doesn't compile |
+
+Different rules for tools of one source use Varve's `only`: `.tools(mcp.only("search"), Approver.allow())`.
+
+## How a turn goes
+
+1. `tell` saves the input to the agent's backlog. If the agent is idle, it takes the front item and starts
+   a turn, all in one transaction. It joins the caller's transaction if there is one.
+2. Nessy builds the context and Varve asks the model. In this slice that is instructions, tools, the full
+   history and the active turn.
+3. For each tool call, Nessy asks the approver. A denial becomes a failed result the model can read.
+4. Once approved, `toolbox.call(call)` runs the tool. Calls in one round run side by side.
+5. When every call has a result, the model is asked again, up to 20 times. The last time it must answer.
+6. The turn ends, `whenTurnEnds` is called, and the next backlog item starts.
+
+Each arrow between these steps is saved by Pawl. The events keep every original turn. The state holds
+only what is sent to the model, so compaction later shrinks the state without losing anything.
+
+## Rules
+
+- **Nothing runs without an approval.** The only way to a tool call is through a recorded approval.
+- **A lost call ends the turn.** If a tool throws or never comes back, and no tries are left, nobody knows
+  whether it was done. Nessy waits for the other calls, then ends the turn as failed. The history says
+  nobody knows. The model is not asked to go on in that turn.
+- **Tools run once unless told otherwise.** `TaskPolicy.retrying(n)` is for tools that are safe to repeat.
+- **Refused is not failed.** A refusal ends the turn as Varve's `Refused`.
+- **Each step counts once.** An answer from an attempt that had been given up on is ignored.
+
+## Counting refusals
+
+The agent's saved state holds how many model calls in a row were refused. A refusal adds one. An answer,
+tool calls or a cut-off answer sets it back to zero. A failed call leaves it alone, because it says nothing
+either way. The model never sees the count.
+
+This slice only counts. What happens at three in a row is a proposal, not settled:
+
+1. Ask a harmless question with the same instructions and tools, and nothing else. If that is refused,
+   the instructions or tools are the likely cause: pause the agent and tell the developer.
+2. If it goes through, ask the refused question again without the history (and, once they exist, without
+   summaries, state and memory). If that goes through, something left out is the likely cause: tell the
+   developer which parts were left out.
+3. If it is still refused, the question itself is the likely cause. Somebody has asked three things the
+   model won't answer, and the agent carries on.
+
+Any tool calls the model makes in these checks are not run.
+
+## What the proof of concept got wrong, and the fix
+
+| Bug | Fix |
+|---|---|
+| A slow model call was made three times, then failed | One attempt may take 10 minutes. After a crash, the call is retried once that time is up |
+| A lost tool call left the agent stuck | It ends the turn, as above |
+| A slow tool was reported lost after two minutes | Each tool's timeout comes from its own policy, with 10 minutes as the default |
+| Retried model calls left no usage | Every call's result is saved as an event. Nessy's rules decide on a retry: `TRANSIENT` and `UNKNOWN` are tried three times, `PERMANENT` never |
+
+## Left out, and when it comes
+
+- **Next:** compaction, then state, memory and ambient.
+- **Before anything real runs on it:** acting on the refusal count, telling the model what a refused turn's tools
+  did, and giving tools the idempotency key.
+- **Later:** tools that answer late, `Busy` and other backlog policies, `terminate`, narration, tracing,
+  `AskHarness`, the Spring Boot starter.
+
+## Where it goes
+
+- One new module, `nessy-harness`, package `org.jwcarman.nessy.harness`, on the branch `next-generation`.
+  The old modules stay untouched until cutover.
+- It uses `varve-core` and `varve-tool` 0.1.0-SNAPSHOT, `pawl-core` and `pawl-postgres` 0.2.0, and codec
+  0.12.0. The rest of Nessy stays on codec 0.10.0, so the new module sets its own version.
+- It owns one table for the backlog, created by a Migratory changelog like Nessy's other tables.
+- The branch can't be released until Varve is, because it depends on a Varve snapshot.
+
+## Done when
+
+These pass on Postgres, with a scripted model:
+
+1. A turn with two tool calls side by side ends with an answer, and the next turn sees the first in full.
+2. A denied call never runs, and the model is told why.
+3. An approval given after a restart lets the call run once.
+4. A process killed during a model call, and during a tool call, picks up again. A run-once tool isn't
+   run twice.
+5. A lost call ends the turn, and the agent takes its next input.
+6. Six threads telling one agent at once: every input is handled once, and each thread's stay in order.
+7. An input told in a transaction that rolls back was never told.
+8. A failed model call that is retried leaves the usage of both calls.
+9. A refused turn isn't in the next turn's context. Varve leaves it out since its commit d0e73af.
+10. Two refusals in a row count as two, across a restart. A failed call leaves the count alone, and an
+    answer sets it to zero.
+
+Then one run against a local Qwen model.
