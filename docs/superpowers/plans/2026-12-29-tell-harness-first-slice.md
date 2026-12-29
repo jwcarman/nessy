@@ -58,7 +58,7 @@ public final class TellHarnessConfig<I> {   // every method returns this
 1. A model repeats a call id in one response. Varve's `Exchange` would throw. It is a failed model call, logged at ERROR, and tried again. (Task 1)
 2. `whenTurnEnds` keeps throwing. It is called again later, and the agent goes on to its next input. (Task 2)
 3. A person answers an approval twice, or after it expired. The second answer is `Ignored`, and the tool runs once. (Task 2)
-4. The renderer throws or renders nothing. `tell` throws to its caller, and nothing is saved. (Task 2)
+4. The renderer throws or renders nothing, or the input can't be read back. `tell` throws to its caller, and nothing is saved. (Task 2)
 5. A tool returns `null`, or a result with another call's id. `null` is a lost call; another id is replaced with the right one. (Task 2)
 
 ---
@@ -130,9 +130,10 @@ record Timing(Duration attempt, Duration approvalPatience, List<Duration> retryP
 
 Decisions:
 
-- **Table** `nessy_backlog(seq BIGINT identity primary key, agent_type VARCHAR(64), agent_id UUID, input BYTEA)`, with an index on `(agent_type, agent_id, seq)`. `input` is the rendered content, so rendering fails in the caller's hands and never in the agent's.
+- **Table** `nessy_backlog(seq BIGINT identity primary key, agent_type VARCHAR(64), agent_id UUID, input BYTEA)`, with an index on `(agent_type, agent_id, seq)`. `input` is the caller's own object, written with a codec for `inputType`, because combining inputs in a backlog is about objects and not messages. It becomes content only when its turn begins.
 - **One feeder at a time:** `SELECT pg_advisory_xact_lock(hashtextextended(?, 0))` on `nessy-backlog/<type>/<id>`, taken before the insert.
-- **`tell`:** render; refuse empty content with `IllegalArgumentException`; then in one transaction that joins the caller's: lock, insert, `Begin` with the front row, and delete that row if the machine accepted it. `TakeNext` does the same without the insert.
+- **`tell`:** write the input, read it back and render that, as a trial whose content is not kept, so an input that can't be used fails for whoever sent it; refuse empty content with `IllegalArgumentException`; then in one transaction that joins the caller's: lock, insert, `Begin` with the front row, read and rendered now, and delete that row if the machine accepted it. `TakeNext` does the same without the insert.
+- **An input that can't be read or rendered when its turn comes** (the application changed meanwhile) stays at the front. `TakeNext` throws, so it is tried again, and logs an ERROR naming the agent. A `tell` that meets one logs it, still saves its own input and returns `Accepted`: the one at the front is not its sender's fault.
 - **`AskModel`:** reads the state; does nothing unless it is `Thinking` at that step. Context: instructions, tools, history, active turn. Options get `ToolChoice.ANSWER` when `mustAnswer`. Policy `retrying(3)`, attempt `timing.attempt`: this covers only crashes and exceptions, since the rules retry failures. Abandoned → `GiveUpOnModel`.
 - **`SeekApproval`:** does nothing unless that call is still `Asked`. An unknown tool is denied with `There is no tool called <name>.` `Ready` → `Decide`; `Deferred` → `awaitReply()`. Policy `retrying(3)`, attempt `timing.attempt`, total `timing.approvalPatience`; the request's deadline is the task's. Abandoned → denied with `Nobody approved it.`
 - **`CallTool`:** `Toolbox.call`, once for each attempt. The binding's policy, or `TaskPolicy.once(timing.attempt)`. Whatever is thrown, or `null`, is thrown on to Pawl. Abandoned → `Lose`.
@@ -145,7 +146,8 @@ Decisions:
 - `close` closes every machine.
 
 - [ ] **Step 1: Write the tests, and see them fail.** `ScriptedModel` is an `InferenceProvider` that answers from a function of the context and records every context and option it was given.
-  - `TellHarnessTest`: spec tests 1, 5, 7, 8 and 9. Also `what_is_told_during_a_turn_waits_for_the_next`; `the_callback_hears_the_turn_and_its_answer`; `a_callback_that_fails_is_called_again_and_does_not_hold_up_the_agent`; `the_last_round_may_not_call_tools` (option seen by the provider); `a_renderer_that_fails_or_renders_nothing_saves_nothing`; `a_tool_that_returns_nothing_is_a_lost_call`; `a_result_is_filed_under_the_call_it_answers`; `a_tool_that_is_safe_to_repeat_is_tried_again`; `two_calls_run_side_by_side` (a barrier both must reach); `a_model_that_throws_is_asked_again`; `two_agents_do_not_share_anything`.
+  - Inputs in these tests are a record with more than one field, not only `String`.
+  - `TellHarnessTest`: spec tests 1, 5, 7, 8 and 9. Also `what_is_told_during_a_turn_waits_for_the_next`; `the_callback_hears_the_turn_and_its_answer`; `a_callback_that_fails_is_called_again_and_does_not_hold_up_the_agent`; `the_last_round_may_not_call_tools` (option seen by the provider); `a_renderer_that_fails_or_renders_nothing_saves_nothing`; `an_input_that_cannot_be_read_back_is_refused`; `what_waits_is_the_object_that_was_told` (`.waiting(id)` gives back equal `I`s, and the renderer in force when the turn begins is the one used); `an_input_that_stops_rendering_waits_until_it_can_be_and_does_not_fail_the_next_teller`; `a_tool_that_returns_nothing_is_a_lost_call`; `a_result_is_filed_under_the_call_it_answers`; `a_tool_that_is_safe_to_repeat_is_tried_again`; `two_calls_run_side_by_side` (a barrier both must reach); `a_model_that_throws_is_asked_again`; `two_agents_do_not_share_anything`.
   - `ApprovalTest`: spec test 2; `a_deferred_approval_waits_for_the_answer`; `a_second_answer_is_ignored`; `nobody_answering_is_a_denial` (short patience), after which an answer is `Ignored`; `an_approver_that_fails_is_asked_again`; `an_unknown_tool_is_denied`; `an_answer_in_a_transaction_that_rolls_back_was_never_given`; `an_unknown_agent_type_is_refused`.
   - `TellHarnessConfigTest`: each refusal in `create`, without a database where possible.
 - [ ] **Step 2: Implement until they pass.** Every wait is Awaitility with a limit; no fixed sleeps.
