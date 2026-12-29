@@ -79,11 +79,11 @@ class AgentTasksTest {
         config,
         Bindings.of(config.tools),
         Harnesses.QUICK,
-        id -> state,
-        id -> List.of(),
-        new Contents(nothing, TYPE, transactions(nothing)),
-        new ApprovalTasks(approvals, TYPE, transactions(approvals)),
-        id -> {});
+        new Tables(
+            new Backlog(nothing, TYPE),
+            new Contents(nothing, TYPE, transactions(nothing)),
+            new ApprovalTasks(approvals, TYPE, transactions(approvals))),
+        new Agents(id -> state, id -> List.of(), id -> {}));
   }
 
   private static TransactionTemplate transactions(JdbcTemplate jdbc) {

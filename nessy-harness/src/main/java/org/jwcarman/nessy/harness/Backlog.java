@@ -20,12 +20,16 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * The inputs waiting for the turns of one kind of agent, as they were written down. Feeding an
@@ -38,12 +42,21 @@ final class Backlog {
 
   private final JdbcOperations operations;
   private final JdbcClient jdbc;
+  private final DataSource dataSource;
   private final AgentType type;
 
   Backlog(JdbcTemplate operations, AgentType type) {
     this.operations = operations;
     this.jdbc = JdbcClient.create(operations);
+    this.dataSource = bound(operations.getDataSource());
     this.type = type;
+  }
+
+  /** What a transaction manager binds its connection to. */
+  private static DataSource bound(DataSource given) {
+    return given instanceof TransactionAwareDataSourceProxy proxy
+        ? Objects.requireNonNull(proxy.getTargetDataSource(), "targetDataSource")
+        : given;
   }
 
   /**
@@ -52,8 +65,10 @@ final class Backlog {
    * @throws IllegalStateException if there is no transaction, or it is not read committed
    */
   void lock(AgentId agentId) {
-    // Without a transaction on this database each statement would commit alone.
-    if (Boolean.TRUE.equals(operations.execute(Connection::getAutoCommit))) {
+    // Without a transaction on this database each statement would commit alone, or not at all.
+    // Asked before the first statement, which would itself bind a connection.
+    if (!TransactionSynchronizationManager.hasResource(dataSource)
+        || Boolean.TRUE.equals(operations.execute(Connection::getAutoCommit))) {
       throw new IllegalStateException(
           "the transaction manager given to TellHarnessFactory is not the one for its DataSource");
     }

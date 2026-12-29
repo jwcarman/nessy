@@ -95,7 +95,7 @@
       <groupId>org.springframework</groupId>
       <artifactId>spring-jdbc</artifactId>
     </dependency>
-    <!-- This module's table is a Liquibase changelog, declared in META-INF/migratory.properties
+    <!-- This module's tables are a Liquibase changelog, declared in META-INF/migratory.properties
          and run by migratory. -->
     <dependency>
       <groupId>org.jwcarman.migratory</groupId>

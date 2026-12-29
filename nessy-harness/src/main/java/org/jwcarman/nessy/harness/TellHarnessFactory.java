@@ -61,7 +61,8 @@ public final class TellHarnessFactory implements AutoCloseable {
 
   /**
    * @param transactions the application's own manager for {@code dataSource}, so that telling an
-   *     agent can join the caller's transaction
+   *     agent can join the caller's transaction. It must bind its connection to that {@code
+   *     DataSource}, as {@code DataSourceTransactionManager} and {@code JpaTransactionManager} do.
    */
   public static TellHarnessFactory of(
       DataSource dataSource, PlatformTransactionManager transactions) {
@@ -103,12 +104,12 @@ public final class TellHarnessFactory implements AutoCloseable {
             type,
             inputType,
             config,
-            Bindings.of(config.tools),
             timing,
             pawl,
-            new Backlog(jdbc, type),
-            new Contents(jdbc, type, transactions),
-            new ApprovalTasks(jdbc, type, transactions),
+            new Tables(
+                new Backlog(jdbc, type),
+                new Contents(jdbc, type, transactions),
+                new ApprovalTasks(jdbc, type, transactions)),
             transactions);
     harnesses.put(type, harness);
     return harness;
@@ -119,6 +120,11 @@ public final class TellHarnessFactory implements AutoCloseable {
     return replies;
   }
 
+  /**
+   * Waits for the attempts that are running to end or to be out of time, which may take 10 minutes,
+   * or as long as a tool's own attempt timeout. The harnesses are closed one after another, and
+   * those not yet reached go on taking work.
+   */
   @Override
   public synchronized void close() {
     closed = true;

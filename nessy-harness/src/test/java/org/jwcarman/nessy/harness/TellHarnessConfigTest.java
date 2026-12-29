@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceNarrator;
@@ -41,6 +42,7 @@ import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.tool.ToolSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class TellHarnessConfigTest {
@@ -161,6 +163,50 @@ class TellHarnessConfigTest {
               config.instructions("Hi.").inference(model, OPTIONS).tools(source, Approver.allow()));
 
       assertThat(asked).hasValue(1);
+    }
+
+    @Test
+    void saves_an_input_through_a_data_source_that_knows_of_transactions() {
+      var agent = AgentId.random();
+      try (var pool = Harnesses.pool()) {
+        var source = new TransactionAwareDataSourceProxy(pool);
+        try (var wrapped =
+            TellHarnessFactory.of(
+                source, new DataSourceTransactionManager(source), Harnesses.QUICK)) {
+          var harness =
+              wrapped.create(
+                  Harnesses.freshType(),
+                  String.class,
+                  config -> config.instructions("Hi.").inference(model, OPTIONS));
+
+          assertThat(harness.tell(agent, "one")).isEqualTo(new TellOutcome.Accepted());
+        }
+      }
+    }
+
+    @Test
+    void turns_away_an_input_that_nothing_would_commit() {
+      var agent = AgentId.random();
+      try (var pool = Harnesses.pool()) {
+        pool.setAutoCommit(false);
+        try (var mismatched =
+            TellHarnessFactory.of(
+                pool,
+                new DataSourceTransactionManager(Harnesses.anotherDataSource()),
+                Harnesses.QUICK)) {
+          var harness =
+              mismatched.create(
+                  Harnesses.freshType(),
+                  String.class,
+                  config -> config.instructions("Hi.").inference(model, OPTIONS));
+
+          assertThatThrownBy(() -> harness.tell(agent, "one"))
+              .isInstanceOf(IllegalStateException.class)
+              .hasMessageContaining("transaction manager");
+        }
+      }
+
+      assertThat(Harnesses.rowsWaiting(agent)).isZero();
     }
 
     @Test

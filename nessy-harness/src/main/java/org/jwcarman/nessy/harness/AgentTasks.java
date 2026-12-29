@@ -65,7 +65,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
- * calls, and reports turns. Nothing it logs holds arguments, content, results or a vendor's words.
+ * calls, and reports turns. Nothing it logs at INFO or above holds arguments, content, results or a
+ * vendor's words.
  */
 final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
@@ -98,21 +99,18 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       TellHarnessConfig<?> config,
       Bindings bindings,
       Timing timing,
-      Function<AgentId, AgentState> states,
-      Function<AgentId, List<AgentEvent>> events,
-      Contents contents,
-      ApprovalTasks approvals,
-      Consumer<AgentId> takeNext) {
+      Tables tables,
+      Agents agents) {
     this.type = type;
     this.config = config;
     this.bindings = bindings;
     this.timing = timing;
-    this.states = states;
-    this.events = events;
-    this.contents = contents;
+    this.states = agents.states();
+    this.events = agents.events();
+    this.contents = tables.contents();
     this.transcript = new Transcript(contents);
-    this.approvals = approvals;
-    this.takeNext = takeNext;
+    this.approvals = tables.approvals();
+    this.takeNext = agents.takeNext();
   }
 
   @Override

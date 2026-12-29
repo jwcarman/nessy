@@ -80,6 +80,11 @@ public final class TellHarnessConfig<I> {
   /**
    * Tools with a policy of their own. {@code TaskPolicy.retrying(n)} is for tools that are safe to
    * repeat.
+   *
+   * <p>The policy replaces the harness's own, attempt timeout included: an attempt has 10 minutes
+   * without a policy, and 1 minute with {@code TaskPolicy.retrying(n)} unless {@code
+   * attemptTimeout} says otherwise. An attempt that outlives it is presumed lost and nothing stops
+   * it, so a tool that takes longer may be running several times at once.
    */
   public TellHarnessConfig<I> tools(ToolSource source, Approver approver, TaskPolicy policy) {
     return offer(source, approver, Optional.of(policy));

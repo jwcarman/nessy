@@ -60,20 +60,18 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
       AgentType type,
       Class<I> inputType,
       TellHarnessConfig<I> config,
-      Bindings bindings,
       Timing timing,
       Pawl pawl,
-      Backlog backlog,
-      Contents contents,
-      ApprovalTasks approvals,
+      Tables tables,
       TransactionTemplate transactions) {
     this.type = type;
     this.codec = StoredJson.CODECS.create(inputType);
     this.renderer = config.renderer;
-    this.backlog = backlog;
-    this.contents = contents;
-    this.approvals = approvals;
+    this.backlog = tables.backlog();
+    this.contents = tables.contents();
+    this.approvals = tables.approvals();
     this.transactions = transactions;
+    var bindings = Bindings.of(config.tools);
     // It may find work at once, before the machine is assigned.
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.machine =
@@ -84,11 +82,11 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                     config,
                     bindings,
                     timing,
-                    id -> started.join().state(id),
-                    id -> started.join().events(id),
-                    contents,
-                    approvals,
-                    id -> started.join().takeNext(id)))
+                    tables,
+                    new Agents(
+                        id -> started.join().state(id),
+                        id -> started.join().events(id),
+                        id -> started.join().takeNext(id))))
             .start();
     started.complete(this);
   }

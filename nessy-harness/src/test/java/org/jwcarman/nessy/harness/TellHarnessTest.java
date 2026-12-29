@@ -299,6 +299,21 @@ class TellHarnessTest {
     }
 
     @Test
+    void whose_answer_was_cut_off_is_saved_as_cut_off_and_heard_as_far_as_it_got() {
+      var cut = new InferenceResult.Truncated(List.of(new Block.Text("so f")), Samples.USAGE);
+      var harness = harness(new ScriptedModel(context -> cut));
+
+      harness.tell(agent, note("one"));
+
+      assertThat(resultOf(turns.atLeast(1).getFirst()))
+          .isEqualTo(new Turn.Result.Answered(cut.content()));
+      assertThat(running(harness).events(agent))
+          .filteredOn(AgentEvent.InferenceAnswered.class::isInstance)
+          .extracting(event -> ((AgentEvent.InferenceAnswered) event).truncated())
+          .containsExactly(true);
+    }
+
+    @Test
     void that_is_refused_is_not_in_the_next_turns_context() {
       var model =
           new ScriptedModel(context ->

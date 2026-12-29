@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`nessy-core`**, a new artifact: the agent's state machine, commands in and events and effects
+  out, with nothing that runs them. It moved out of `nessy-engine`, which depends on it; package
+  names are unchanged.
 - **`nessy-harness`** (not yet released as part of Nessy's API): `TellHarness`, an agent harness
   that runs Nessy's core on [Pawl](https://github.com/jwcarman/pawl) and talks to models through
   [Varve](https://github.com/jwcarman/varve), on Postgres. Inputs are queued in a backlog,

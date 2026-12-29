@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -131,7 +132,9 @@ final class DoomedAgent {
     harness.tell(agent, "two");
     toldBoth.countDown();
     // Alive until a thread of the harness halts the process. Coming out of this is a failure.
-    Thread.sleep(Duration.ofMinutes(1));
-    System.exit(1);
+    var never = new CountDownLatch(1);
+    if (!never.await(1, TimeUnit.MINUTES)) {
+      System.exit(1);
+    }
   }
 }

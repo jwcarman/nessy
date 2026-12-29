@@ -29,6 +29,7 @@ import static org.jwcarman.nessy.harness.Stories.REQUEST;
 import static org.jwcarman.nessy.harness.Stories.TURN;
 import static org.jwcarman.nessy.harness.Stories.USAGE;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -201,6 +202,17 @@ class StoredJsonTest {
     void reads_back_every_event_as_it_was() {
       assertNoArmLeftOut(AgentEvent.class, events());
       assertReadsBack(AgentEvent.class, events());
+    }
+
+    @Test
+    void reads_back_a_fact_that_is_a_very_long_number() {
+      var facts = Stories.facts().put("limit", BigInteger.TEN.pow(1_000));
+
+      assertReadsBack(
+          AgentEvent.class,
+          List.of(
+              new AgentEvent.ToolApproved(
+                  Seq.of(4), TURN, READ, Optional.of("dana"), facts, READ_KEY)));
     }
 
     @Test
