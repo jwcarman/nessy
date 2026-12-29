@@ -426,6 +426,11 @@ class ApprovalTest {
     go.countDown();
 
     assertThat(resultsOfTheTurn()).hasSize(2);
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolFailed.class::isInstance)
+        .extracting(event -> ((AgentEvent.ToolFailed) event).kind())
+        .containsExactly(CallFailure.NOT_AUTHORISED);
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
   }
 
   @Test

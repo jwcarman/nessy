@@ -1,0 +1,201 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.jwcarman.nessy.harness.DoomedAgent.PAY;
+import static org.jwcarman.nessy.harness.DoomedAgent.SHORT;
+import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.running;
+
+import com.zaxxer.hikari.HikariDataSource;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.engine.core.AgentState;
+import org.jwcarman.nessy.harness.DoomedAgent.During;
+import org.jwcarman.nessy.harness.Harnesses.Turns;
+import org.jwcarman.varve.Block;
+import org.jwcarman.varve.ToolResult;
+import org.jwcarman.varve.Turn;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** A process that is killed in the middle of a turn, and another that takes its work up. */
+@Tag("container")
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class CrashTest {
+
+  private static final String UNKNOWN =
+      "Nobody knows whether this was done. It may have been. Check before trying it again.";
+
+  private final AgentType type = Harnesses.freshType();
+  private final AgentId agent = AgentId.random();
+  private final Turns turns = new Turns();
+  private final ScriptedModel model = new ScriptedModel(DoomedAgent::payingOnTheFirst);
+
+  @TempDir Path directory;
+
+  private TellHarnessFactory factory;
+
+  @BeforeEach
+  void makeThePaymentsTable() {
+    JdbcClient.create(Harnesses.dataSource())
+        .sql("CREATE TABLE IF NOT EXISTS crash_payment (agent_id UUID NOT NULL)")
+        .update();
+  }
+
+  @AfterEach
+  void close() {
+    if (factory != null) {
+      factory.close();
+    }
+  }
+
+  @Nested
+  class A_process_killed {
+
+    @Test
+    void during_a_model_call_leaves_the_call_to_be_made_again() {
+      kill(During.A_MODEL_CALL);
+      assertThat(payments()).isZero();
+
+      var harness = takeUp();
+      turns.atLeast(2);
+
+      var inputs = model.shown.stream().map(context -> context.activeTurn().input()).toList();
+      assertThat(inputs).containsExactly(text("one"), text("one"), text("two"));
+      assertThat(running(harness).events(agent))
+          .filteredOn(AgentEvent.InferenceAnswered.class::isInstance)
+          .hasSize(2);
+      assertThat(payments()).isEqualTo(1);
+      assertThat(running(harness).state(agent)).isInstanceOf(AgentState.Idle.class);
+    }
+
+    @Test
+    void during_a_tool_call_does_not_run_it_again_and_tells_the_model_nobody_knows() {
+      kill(During.A_TOOL_CALL);
+      assertThat(payments()).isEqualTo(1);
+
+      var harness = takeUp();
+      turns.atLeast(2);
+
+      var lost = ToolResult.failed(PAY, UNKNOWN);
+      assertThat(model.shown.getFirst().activeTurn().exchanges().getLast().results())
+          .containsExactly(lost);
+      var first = model.shown.getLast().history().getFirst();
+      assertThat(first.exchanges().getLast().results()).containsExactly(lost);
+      assertThat(first.result())
+          .contains(new Turn.Result.Answered(Samples.answer("done").content()));
+      assertThat(model.shown.getLast().activeTurn().input()).isEqualTo(text("two"));
+      assertThat(running(harness).events(agent))
+          .filteredOn(AgentEvent.ToolFailed.class::isInstance)
+          .extracting(event -> ((AgentEvent.ToolFailed) event).kind())
+          .containsExactly(CallFailure.PAST_DEADLINE);
+      assertThat(running(harness).events(agent))
+          .filteredOn(AgentEvent.InferenceAnswered.class::isInstance)
+          .hasSize(2);
+      assertThat(payments()).isEqualTo(1);
+    }
+  }
+
+  private static List<Block.InputContent> text(String text) {
+    return List.of(new Block.Text(text));
+  }
+
+  private int payments() {
+    return JdbcClient.create(Harnesses.dataSource())
+        .sql("SELECT count(*) FROM crash_payment WHERE agent_id = ?")
+        .param(agent.value())
+        .query(Integer.class)
+        .single();
+  }
+
+  /** The same kind of agent, in this process. */
+  private TellHarness<String> takeUp() {
+    factory = Harnesses.factory(SHORT);
+    var payments = DoomedAgent.payments(Harnesses.dataSource(), agent, () -> {});
+    return factory.create(
+        type,
+        String.class,
+        config ->
+            config
+                .instructions("You pay bills.")
+                .inference(model, OPTIONS)
+                .tools(payments, Approver.allow())
+                .whenTurnEnds(turns));
+  }
+
+  /** Runs the doomed process until it has halted itself. */
+  private void kill(During during) {
+    var database = (HikariDataSource) Harnesses.dataSource();
+    var output = directory.resolve("child.log");
+    var command =
+        new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp",
+                System.getProperty("java.class.path"),
+                DoomedAgent.class.getName(),
+                type.value(),
+                agent.value().toString(),
+                during.name())
+            .redirectErrorStream(true)
+            .redirectOutput(output.toFile());
+    command.environment().put(DoomedAgent.URL, database.getJdbcUrl());
+    command.environment().put(DoomedAgent.USERNAME, database.getUsername());
+    command.environment().put(DoomedAgent.PASSWORD, database.getPassword());
+    Process child = null;
+    try {
+      child = command.start();
+      assertThat(child.waitFor(90, TimeUnit.SECONDS))
+          .as(() -> "the child did not end: " + read(output))
+          .isTrue();
+      assertThat(child.exitValue()).as(() -> read(output)).isEqualTo(DoomedAgent.HALTED);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    } finally {
+      if (child != null) {
+        child.destroyForcibly();
+      }
+    }
+  }
+
+  private static String read(Path output) {
+    try {
+      return Files.readString(output);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+}
