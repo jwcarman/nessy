@@ -40,11 +40,6 @@ record Action(IdempotencyKey key, Block.ToolCall call, Progress progress) {
     return new Action(key, call, next);
   }
 
-  /** Nothing more will be heard of it. */
-  boolean isSettled() {
-    return progress instanceof Progress.Over || progress instanceof Progress.Lost;
-  }
-
   /** What the model is told, even if the turn ends before there is a result. */
   ToolResult result() {
     return switch (progress) {

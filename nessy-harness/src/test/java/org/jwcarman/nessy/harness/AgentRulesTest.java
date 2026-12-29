@@ -28,19 +28,21 @@ import static org.jwcarman.nessy.harness.Samples.refusal;
 import static org.jwcarman.nessy.harness.Samples.truncated;
 import static org.jwcarman.nessy.harness.Samples.turnAfter;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.pawl.AbandonedTask;
 import org.jwcarman.pawl.Decision;
+import org.jwcarman.pawl.TaskContext;
+import org.jwcarman.pawl.TaskHandler;
+import org.jwcarman.pawl.TaskOutcome;
+import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.pawl.test.PawlFixture;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Exchange;
@@ -48,7 +50,6 @@ import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.InferenceResult.Failure.Kind;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
-import org.slf4j.LoggerFactory;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AgentRulesTest {
@@ -113,6 +114,27 @@ class AgentRulesTest {
     var agent = begun();
     agent.tell(new AgentCommand.HearModel(1, calls(READ, PAY), List.of(FIRST, SECOND)));
     return agent;
+  }
+
+  /** Answers with two calls and one key. */
+  private static final class Forgetful implements TaskHandler<AgentTask, AgentCommand> {
+    @Override
+    public TaskPolicy policyFor(AgentTask task) {
+      return TaskPolicy.retrying(3);
+    }
+
+    @Override
+    public TaskOutcome<AgentCommand> perform(AgentTask task, TaskContext context) {
+      return task instanceof AgentTask.AskModel(int step)
+          ? TaskOutcome.tell(new AgentCommand.HearModel(step, calls(READ, PAY), List.of(FIRST)))
+          : TaskOutcome.done();
+    }
+
+    @Override
+    public Optional<AgentCommand> onAbandoned(
+        AbandonedTask<AgentTask> abandoned, TaskContext context) {
+      return Optional.of(new AgentCommand.GiveUpOnModel(1, "given up"));
+    }
   }
 
   private static AgentCommand approve(IdempotencyKey key) {
@@ -307,14 +329,61 @@ class AgentRulesTest {
     }
 
     @Test
-    void calls_without_a_key_each_are_ignored() {
-      fixture
+    void a_failed_tool_result_is_still_a_failure_when_the_model_sees_it() {
+      var agent = begun();
+      agent.tell(new AgentCommand.HearModel(1, calls(READ), List.of(FIRST)));
+      agent.tell(approve(FIRST));
+      agent.tell(new AgentCommand.Finish(FIRST, ToolResult.failed(READ, "no such invoice")));
+
+      assertThat(resultsOf(agent.thinking().active()))
+          .containsExactly(ToolResult.failed(READ, "no such invoice"));
+    }
+
+    @Test
+    void everything_the_model_said_while_asking_goes_back_to_it() {
+      List<Block.ToolCallContent> said =
+          List.of(
+              new Block.VendorData("some-vendor", "reasoning"),
+              new Block.Commentary("Let me look."),
+              READ);
+      var agent = begun();
+      agent.tell(
+          new AgentCommand.HearModel(
+              1, new InferenceResult.ToolCalls(said, Samples.USAGE), List.of(FIRST)));
+      agent.tell(new AgentCommand.Decide(FIRST, ApprovalResult.denied("no")));
+
+      assertThat(agent.thinking().active().exchanges().getLast().request()).isEqualTo(said);
+    }
+
+    @Test
+    void calls_without_a_key_each_are_a_failed_call() {
+      var decision =
+          rules.decide(
+              new AgentState.Thinking(List.of(), 1, 0, Turn.of(INPUT), 0),
+              new AgentCommand.HearModel(1, calls(READ, PAY), List.of(FIRST, FIRST)),
+              Instant.EPOCH);
+
+      assertThat(decision.tasks())
+          .extracting(Decision.Planned::task)
+          .containsExactly(new AgentTask.AskModel(2));
+    }
+
+    @Test
+    void calls_without_a_key_each_do_not_leave_the_agent_waiting_for_ever() {
+      var turn = Turn.of(INPUT).ended(new Turn.Result.Failed());
+
+      PawlFixture.with(Json.CODECS)
+          .<AgentState, AgentCommand, AgentEvent>running(pawl ->
+              pawl.stateMachine("rules", new AgentRules(List.of()))
+                  .taskHandler(new Forgetful())
+                  .start())
           .given()
-          .event(new AgentEvent.Began(INPUT))
+          .command(new AgentCommand.Begin(INPUT))
           .when()
-          .command(new AgentCommand.HearModel(1, calls(READ, PAY), List.of(FIRST)))
+          .timePasses(Duration.ofDays(30))
           .then()
-          .expectIgnored();
+          .expectTasks()
+          .expectState(new AgentState.Idle(List.of(turn), 2, 0));
     }
   }
 
@@ -339,6 +408,54 @@ class AgentRulesTest {
           .containsExactly(
               ToolResult.of(READ, "10"),
               ToolResult.failed(PAY, "Nobody knows whether this was done."));
+    }
+
+    @Test
+    void a_call_still_waiting_for_approval_is_not_waited_for() {
+      var agent = askedForTwo();
+      agent.tell(approve(FIRST));
+
+      var tasks = agent.tell(new AgentCommand.Lose(FIRST));
+
+      assertThat(agent.last.events()).hasSize(2).first().isEqualTo(new AgentEvent.CallLost(FIRST));
+      assertThat(agent.last.events()).last().isInstanceOf(AgentEvent.TurnFailed.class);
+      assertThat(tasks)
+          .containsExactly(new AgentTask.ReportTurn(agent.lastTurn()), new AgentTask.TakeNext());
+      assertThat(resultsOf(agent.lastTurn()))
+          .containsExactly(
+              ToolResult.failed(READ, "Nobody knows whether this was done."),
+              ToolResult.failed(PAY, "Not done: the turn ended first."));
+      assertThat(agent.tell(approve(SECOND))).isEmpty();
+      assertThat(agent.last.ignored()).isTrue();
+    }
+
+    @Test
+    void no_call_is_approved_once_one_is_lost() {
+      var mail = new Block.ToolCall("call-3", "mail", "{}");
+      var third = Samples.key(3);
+      var agent = begun();
+      agent.tell(
+          new AgentCommand.HearModel(1, calls(READ, PAY, mail), List.of(FIRST, SECOND, third)));
+      agent.tell(approve(FIRST));
+      agent.tell(approve(SECOND));
+      agent.tell(new AgentCommand.Lose(FIRST));
+      assertThat(agent.last.events()).containsExactly(new AgentEvent.CallLost(FIRST));
+      var before = agent.state;
+
+      assertThat(agent.tell(approve(third))).isEmpty();
+      assertThat(agent.last.ignored()).isTrue();
+      assertThat(agent.tell(new AgentCommand.Decide(third, ApprovalResult.denied("no")))).isEmpty();
+      assertThat(agent.last.ignored()).isTrue();
+      assertThat(agent.state).isEqualTo(before);
+
+      agent.tell(finish(SECOND, PAY, "paid"));
+
+      assertThat(agent.last.events()).hasSize(2).last().isInstanceOf(AgentEvent.TurnFailed.class);
+      assertThat(resultsOf(agent.lastTurn()))
+          .containsExactly(
+              ToolResult.failed(READ, "Nobody knows whether this was done."),
+              ToolResult.of(PAY, "paid"),
+              ToolResult.failed(mail, "Not done: the turn ended first."));
     }
 
     @Test
@@ -419,29 +536,17 @@ class AgentRulesTest {
     @Test
     void a_response_that_repeats_a_call_id_is_a_failed_call_and_is_tried_again() {
       var twice = calls(READ, new Block.ToolCall(READ.id(), "pay", "{\"secret\":1}"));
-      var log = new ListAppender<ILoggingEvent>();
-      var logger = (Logger) LoggerFactory.getLogger(AgentRules.class);
-      log.start();
-      logger.addAppender(log);
-      try {
-        fixture
-            .given()
-            .event(new AgentEvent.Began(INPUT))
-            .when()
-            .command(new AgentCommand.HearModel(1, twice, List.of(FIRST, SECOND)))
-            .then()
-            .expectEvents(new AgentEvent.ModelHeard(1, twice, List.of(FIRST, SECOND)))
-            .expectTasks(new AgentTask.AskModel(2))
-            .expectState(new AgentState.Thinking(List.of(), 2, 0, Turn.of(INPUT), 1));
-      } finally {
-        logger.detachAppender(log);
-      }
-      assertThat(log.list)
-          .isNotEmpty()
-          .allSatisfy(it -> {
-            assertThat(it.getLevel()).isEqualTo(Level.ERROR);
-            assertThat(it.getFormattedMessage()).doesNotContain("secret");
-          });
+      fixture
+          .given()
+          .event(new AgentEvent.Began(INPUT))
+          .when()
+          .command(new AgentCommand.HearModel(1, twice, List.of(FIRST, SECOND)))
+          .then()
+          .expectEvents(new AgentEvent.ModelHeard(1, twice, List.of(FIRST, SECOND)))
+          .expectTasks(new AgentTask.AskModel(2))
+          .expectState(new AgentState.Thinking(List.of(), 2, 0, Turn.of(INPUT), 1));
+      assertThat(AgentRules.repeatsACallId(twice)).isTrue();
+      assertThat(AgentRules.repeatsACallId(calls(READ, PAY))).isFalse();
     }
 
     @Test

@@ -30,21 +30,18 @@ import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.InferenceResult.Failure.Kind;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * The rules of an agent: ask the model, get each of its tool calls approved, make them, and ask
  * again, until there is an answer or the turn cannot go on.
  *
- * <p>A tool call is made only after an approval is recorded.
+ * <p>A tool call is made only after an approval is recorded. Once a call is lost the turn can only
+ * end: the calls already being made are awaited, and no other call is approved.
  */
 final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, AgentTask> {
 
   /** How many rounds of one turn may ask the model. In the last one it has to answer. */
   static final int MOST_ROUNDS = 20;
-
-  private static final Logger LOG = LoggerFactory.getLogger(AgentRules.class);
 
   private final List<Duration> retryPauses;
 
@@ -70,12 +67,24 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
   public Decision<AgentEvent, AgentTask> decide(
       AgentState state, AgentCommand command, Instant now) {
     return switch (state) {
-      case AgentState.Idle idle ->
-          command instanceof AgentCommand.Begin(var input) && !input.isEmpty()
-              ? carryOn(idle, new AgentEvent.Began(input))
-              : ignore();
+      case AgentState.Idle idle -> whileIdle(idle, command);
       case AgentState.Thinking thinking -> whileThinking(thinking, command);
       case AgentState.Acting acting -> whileActing(acting, command);
+    };
+  }
+
+  private Decision<AgentEvent, AgentTask> whileIdle(AgentState.Idle state, AgentCommand command) {
+    return switch (command) {
+      case AgentCommand.Begin(var input) when !input.isEmpty() ->
+          carryOn(state, new AgentEvent.Began(input));
+      case AgentCommand.Begin _,
+          AgentCommand.HearModel _,
+          AgentCommand.GiveUpOnModel _,
+          AgentCommand.Decide _,
+          AgentCommand.Finish _,
+          AgentCommand.Lose _,
+          AgentCommand.Abort _ ->
+          ignore();
     };
   }
 
@@ -87,7 +96,13 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
       case AgentCommand.GiveUpOnModel(var step, var reason) when step == state.step() ->
           carryOn(state, new AgentEvent.TurnFailed(reason));
       case AgentCommand.Abort(var reason) -> carryOn(state, new AgentEvent.TurnFailed(reason));
-      default -> ignore();
+      case AgentCommand.Begin _,
+          AgentCommand.HearModel _,
+          AgentCommand.GiveUpOnModel _,
+          AgentCommand.Decide _,
+          AgentCommand.Finish _,
+          AgentCommand.Lose _ ->
+          ignore();
     };
   }
 
@@ -100,14 +115,11 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
       case InferenceResult.Failure(var kind, var reason, _) ->
           failed(state, heard, kind != Kind.PERMANENT, reason);
       case InferenceResult.ToolCalls wanted -> {
-        if (wanted.calls().size() != heard.keys().size()
-            || heard.keys().stream().distinct().count() != heard.keys().size()) {
-          // Without a key for each call there is nothing to file its result under.
-          yield ignore();
-        }
         if (repeatsACallId(wanted)) {
-          LOG.error("The model used one call id twice in a response, so the response is unusable.");
           yield failed(state, heard, true, "The model used one call id twice.");
+        }
+        if (!keyedOneToOne(wanted, heard.keys())) {
+          yield failed(state, heard, true, "The tool calls could not be told apart.");
         }
         yield mustAnswer(state)
             ? carryOn(
@@ -132,7 +144,7 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
       AgentState.Acting state, AgentCommand command) {
     return switch (command) {
       // The only way to a CallTool, so nothing is done that was not approved.
-      case AgentCommand.Decide(var key, var result) ->
+      case AgentCommand.Decide(var key, var result) when !holdsALostCall(state.actions()) ->
           find(state, key, Action.Progress.Asked.class)
               .map(action -> {
                 var decision = carryOn(state, new AgentEvent.Decided(key, result));
@@ -148,8 +160,22 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
           when find(state, key, Action.Progress.Running.class).isPresent() ->
           carryOn(state, new AgentEvent.CallLost(key));
       case AgentCommand.Abort(var reason) -> carryOn(state, new AgentEvent.TurnFailed(reason));
-      default -> ignore();
+      case AgentCommand.Begin _,
+          AgentCommand.HearModel _,
+          AgentCommand.GiveUpOnModel _,
+          AgentCommand.Decide _,
+          AgentCommand.Finish _,
+          AgentCommand.Lose _ ->
+          ignore();
     };
+  }
+
+  private static boolean holdsALostCall(List<Action> actions) {
+    return actions.stream().anyMatch(it -> it.progress() instanceof Action.Progress.Lost);
+  }
+
+  private static boolean isBeingMade(Action action) {
+    return action.progress() instanceof Action.Progress.Running;
   }
 
   private static Optional<Action> find(
@@ -167,9 +193,10 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
       decision = decision.and(events[i]);
       after = apply(after, events[i]);
     }
-    // A lost call ends the turn, once nothing more will be heard of any call.
+    // A lost call ends the turn, once no call is still being made.
     if (after instanceof AgentState.Acting acting
-        && acting.actions().stream().allMatch(Action::isSettled)) {
+        && holdsALostCall(acting.actions())
+        && acting.actions().stream().noneMatch(AgentRules::isBeingMade)) {
       var stopped = new AgentEvent.TurnFailed("Nobody knows whether a tool call was made.");
       decision = decision.and(stopped);
       after = apply(after, stopped);
@@ -233,7 +260,9 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
           new AgentState.Thinking(state.history(), state.step(), 0, state.active(), state.tries());
       case InferenceResult.Failure _ -> anotherTry(state);
       case InferenceResult.ToolCalls wanted ->
-          repeatsACallId(wanted) ? anotherTry(state) : acting(state, wanted, heard.keys());
+          repeatsACallId(wanted) || !keyedOneToOne(wanted, heard.keys())
+              ? anotherTry(state)
+              : acting(state, wanted, heard.keys());
     };
   }
 
@@ -254,9 +283,15 @@ final class AgentRules implements Decider<AgentState, AgentCommand, AgentEvent, 
   }
 
   /** Every vendor needs each call of one response to have its own id. */
-  private static boolean repeatsACallId(InferenceResult.ToolCalls wanted) {
+  static boolean repeatsACallId(InferenceResult.ToolCalls wanted) {
     return wanted.calls().stream().map(Block.ToolCall::id).distinct().count()
         < wanted.calls().size();
+  }
+
+  /** A result is filed under its call's key, so each call needs one of its own. */
+  private static boolean keyedOneToOne(
+      InferenceResult.ToolCalls wanted, List<IdempotencyKey> keys) {
+    return keys.size() == wanted.calls().size() && keys.stream().distinct().count() == keys.size();
   }
 
   /** Once every call has a result, the model is asked again. */

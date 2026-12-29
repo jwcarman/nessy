@@ -27,7 +27,11 @@ sealed interface AgentState {
   /** The turns that are over, oldest first. */
   List<Turn> history();
 
-  /** The number of the newest model call. */
+  /**
+   * Numbers the model calls, so that an answer to an earlier one can be told apart. It only goes
+   * up. While waiting for the model it is the number of the call that is due. After a failed call
+   * it is ahead of every call made, until the next one.
+   */
   int step();
 
   /** How many model calls in a row were refused. */
