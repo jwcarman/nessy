@@ -54,6 +54,16 @@
 
   <dependencies>
     <dependency>
+      <groupId>org.jwcarman.nessy</groupId>
+      <artifactId>nessy-api</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.nessy</groupId>
+      <artifactId>nessy-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-core</artifactId>
       <version>${varve.version}</version>

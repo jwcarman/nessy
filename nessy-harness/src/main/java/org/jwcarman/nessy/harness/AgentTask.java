@@ -15,23 +15,26 @@
  */
 package org.jwcarman.nessy.harness;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import org.jwcarman.varve.Block;
-import org.jwcarman.varve.Turn;
+import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.backend.effect.AgentEffect;
 
-/** What an agent needs from the outside world. */
-@JsonTypeInfo(use = JsonTypeInfo.Id.SIMPLE_NAME)
+/** Work to do in the outside world, saved until it is done. */
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+@JsonSubTypes({
+  @JsonSubTypes.Type(value = AgentTask.Perform.class, name = "perform"),
+  @JsonSubTypes.Type(value = AgentTask.ReportTurn.class, name = "report-turn"),
+  @JsonSubTypes.Type(value = AgentTask.TakeNext.class, name = "take-next")
+})
 sealed interface AgentTask {
 
-  record AskModel(int step) implements AgentTask {}
+  /** Do what the core asked: ask the model, ask an approver, or call a tool. */
+  record Perform(AgentEffect effect) implements AgentTask {}
 
-  record SeekApproval(IdempotencyKey key, Block.ToolCall call) implements AgentTask {}
+  /** Tell the application that a turn is over. */
+  record ReportTurn(TurnId turn) implements AgentTask {}
 
-  record CallTool(IdempotencyKey key, Block.ToolCall call) implements AgentTask {}
-
-  /** Tell whoever listens that this turn is over. */
-  record ReportTurn(Turn turn) implements AgentTask {}
-
-  /** Start on the next input, if there is one. */
+  /** Start a turn on the input that has waited longest, if there is one. */
   record TakeNext() implements AgentTask {}
 }

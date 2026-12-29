@@ -1,0 +1,117 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import org.jwcarman.nessy.api.Seq;
+import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.TurnPolicy;
+import org.jwcarman.nessy.backend.effect.AgentEffect;
+import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.engine.core.AgentCommand;
+import org.jwcarman.nessy.engine.core.AgentState;
+import org.jwcarman.nessy.engine.core.TurnTrajectory;
+import org.jwcarman.pawl.Decider;
+import org.jwcarman.pawl.Decision;
+
+/**
+ * Nessy's core as the rules of a Pawl state machine. A command means what {@link
+ * AgentState#execute} says, an event leads where {@link AgentState#apply} says, and each effect of
+ * the core is a task. A turn that ends is also reported, and the next input taken.
+ */
+final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, AgentTask> {
+
+  private final TurnPolicy policy;
+  private final List<Duration> retryPauses;
+
+  /**
+   * @param retryPauses how long to wait before a failed model call is made again: the first pause
+   *     before the first retry of a turn, and so on. The last one serves for every retry after it.
+   */
+  PawlCore(TurnPolicy policy, List<Duration> retryPauses) {
+    this.policy = Objects.requireNonNull(policy, "policy");
+    this.retryPauses = List.copyOf(retryPauses);
+    if (this.retryPauses.isEmpty()) {
+      throw new IllegalArgumentException("a pause to retry after is needed");
+    }
+  }
+
+  @Override
+  public AgentState initial() {
+    return AgentState.idle(Seq.NONE);
+  }
+
+  @Override
+  public AgentState apply(AgentState state, AgentEvent event) {
+    return state.apply(event);
+  }
+
+  @Override
+  public Decision<AgentEvent, AgentTask> decide(
+      AgentState state, AgentCommand command, Instant now) {
+    if (isRefusedLoudly(state, command)) {
+      return ignore();
+    }
+    var decided = state.execute(command, policy, now);
+    List<Decision.Planned<AgentTask>> tasks = new ArrayList<>();
+    for (AgentEffect effect : decided.effects()) {
+      tasks.add(
+          new Decision.Planned<>(new AgentTask.Perform(effect), whenToPerform(state, command)));
+    }
+    for (AgentEvent event : decided.events()) {
+      if (TurnTrajectory.endingOf(event).isPresent()) {
+        tasks.add(immediately(new AgentTask.ReportTurn(openTurn(state))));
+        tasks.add(immediately(new AgentTask.TakeNext()));
+      }
+    }
+    return new Decision<>(decided.events(), tasks);
+  }
+
+  /**
+   * A terminated agent throws on these. Pawl hands the rules whatever arrives, so here they are
+   * ignored like anything else that comes too late.
+   */
+  private static boolean isRefusedLoudly(AgentState state, AgentCommand command) {
+    return state instanceof AgentState.Terminal
+        && (command instanceof AgentCommand.StartTurn || command instanceof AgentCommand.Terminate);
+  }
+
+  private Decision.When whenToPerform(AgentState state, AgentCommand command) {
+    if (command instanceof AgentCommand.RetryInference
+        && state instanceof AgentState.Inferring inferring) {
+      int retry = Math.min(inferring.trajectory().retries(), retryPauses.size() - 1);
+      return new Decision.When.After(retryPauses.get(retry));
+    }
+    return new Decision.When.Immediate();
+  }
+
+  private static TurnId openTurn(AgentState state) {
+    return switch (state) {
+      case AgentState.Inferring inferring -> inferring.turn();
+      case AgentState.AwaitingActions awaiting -> awaiting.turn();
+      case AgentState.Idle _, AgentState.Terminal _ ->
+          throw new IllegalStateException("no turn is open to end");
+    };
+  }
+
+  private static Decision.Planned<AgentTask> immediately(AgentTask task) {
+    return new Decision.Planned<>(task, new Decision.When.Immediate());
+  }
+}

@@ -18,16 +18,21 @@ package org.jwcarman.nessy.harness;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.jwcarman.codec.CodecFactory;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.nessy.api.Tokens;
+import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.varve.Block;
-import org.jwcarman.varve.InferenceResult;
-import org.jwcarman.varve.Turn;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 /**
  * How everything an agent keeps is written down. Each kind of a sealed type is saved with its name.
- * Varve knows nothing of JSON, so its types are told here.
+ * The core's states and Varve's content know nothing of how they are saved, so their types are told
+ * here.
  */
-final class Json {
+final class StoredJson {
 
   @JsonTypeInfo(use = JsonTypeInfo.Id.SIMPLE_NAME)
   private interface Named {}
@@ -35,10 +40,27 @@ final class Json {
   static final CodecFactory CODECS =
       new JacksonCodecFactory(
           JsonMapper.builder()
+              .addMixIn(AgentState.class, Named.class)
               .addMixIn(Block.class, Named.class)
-              .addMixIn(InferenceResult.class, Named.class)
-              .addMixIn(Turn.Result.class, Named.class)
+              .addModule(new SimpleModule().addDeserializer(Tokens.class, new TokensReader()))
               .build());
 
-  private Json() {}
+  private StoredJson() {}
+
+  /**
+   * A count nobody made is written as {@code null}, which Jackson hands to nothing of {@link
+   * Tokens} itself.
+   */
+  private static final class TokensReader extends ValueDeserializer<Tokens> {
+
+    @Override
+    public Tokens deserialize(JsonParser parser, DeserializationContext context) {
+      return Tokens.of(parser.getIntValue());
+    }
+
+    @Override
+    public Tokens getNullValue(DeserializationContext context) {
+      return Tokens.none();
+    }
+  }
 }
