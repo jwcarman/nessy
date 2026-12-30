@@ -29,6 +29,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +39,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -66,6 +68,10 @@ import org.jwcarman.nessy.harness.ReturnFact.OrderConfirmed;
 import org.jwcarman.nessy.harness.ReturnFact.ReasonGiven;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.Block;
+import org.jwcarman.varve.Exchange;
+import org.jwcarman.varve.InferenceContext;
+import org.jwcarman.varve.Section;
+import org.jwcarman.varve.ToolDescriptor;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.tool.ToolSource;
 import org.jwcarman.varve.tool.annotation.AnnotatedTools;
@@ -698,6 +704,238 @@ class KnowledgeTest {
     assertThat(tool.refused.get()).hasMessageContaining("Scanned");
     assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(1);
     assertThat(rows()).isZero();
+  }
+
+  public static final class Finding {
+    @ToolMethod("Finds the order")
+    public String find(ToolContext<ReturnFact> context) {
+      context.establish(ORDER);
+      return "found";
+    }
+  }
+
+  public static final class Returning {
+    @ToolMethod("Sends it back")
+    public String sendBack() {
+      return "sent";
+    }
+  }
+
+  @Nested
+  class What_the_model_is_shown {
+
+    private final Block.ToolCall find = call("f", "find");
+    private final Block.ToolCall verify = call("v", "verify");
+
+    private TellHarness<String> harness(
+        TellHarnessFactory on,
+        ScriptedModel scripted,
+        Customizer<KnowledgeConfig<String, ReturnFact>> knowledge,
+        Object... tools) {
+      return on.create(
+          type,
+          String.class,
+          config -> {
+            config
+                .instructions("You take returns.")
+                .inference(scripted, OPTIONS)
+                .whenTurnEnds(turns)
+                .knowledge(ReturnFact.class, knowledge);
+            for (Object tool : tools) {
+              config.tools(annotated(tool), Approver.allow());
+            }
+          });
+    }
+
+    private Customizer<KnowledgeConfig<String, ReturnFact>> byName() {
+      return facts ->
+          facts
+              .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString))
+              .offerToolWhen((tool, context) ->
+                  !tool.name().equals("sendBack") || context.knowledge().has(OrderConfirmed.class));
+    }
+
+    /** Calls what it has been given, one round at a time, and then answers. */
+    private ScriptedModel inRounds(Block.ToolCall... calls) {
+      return new ScriptedModel(context -> {
+        int done = context.activeTurn().exchanges().size();
+        return done < calls.length ? Samples.calls(calls[done]) : Samples.answer("done");
+      });
+    }
+
+    private static List<String> offered(InferenceContext context) {
+      return context.tools().stream().map(ToolDescriptor::name).toList();
+    }
+
+    private static Section knows(ReturnFact... facts) {
+      return new Section(
+          "knowledge", String.join("\n", Arrays.stream(facts).map(ReturnFact::toString).toList()));
+    }
+
+    private void say(TellHarness<String> harness) {
+      int before = turns.heard.size();
+      harness.tell(agent, "one");
+      turns.atLeast(before + 1);
+    }
+
+    @Test
+    void includes_what_a_tool_established_and_offers_the_tool_that_needs_it() {
+      var scripted = inRounds(find);
+      var harness = harness(factory, scripted, byName(), new Finding(), new Returning());
+
+      say(harness);
+
+      assertThat(scripted.shown).hasSize(2);
+      var first = scripted.shown.getFirst();
+      var second = scripted.shown.getLast();
+      assertThat(offered(first)).containsExactly("find");
+      assertThat(first.state()).isEmpty();
+      assertThat(offered(second)).containsExactly("find", "sendBack");
+      assertThat(second.state()).isEmpty();
+      assertThat(second.activeTurn().exchanges().getFirst().ambient())
+          .containsExactly(knows(ORDER));
+    }
+
+    @Test
+    void begins_each_request_of_a_turn_as_the_one_before_it_did() {
+      var calls = List.of(find, verify, call("f2", "find"));
+      var scripted =
+          new ScriptedModel(context -> {
+            int done = context.activeTurn().exchanges().size();
+            return context.history().isEmpty() || done == calls.size()
+                ? Samples.answer("done")
+                : Samples.calls(calls.get(done));
+          });
+      Customizer<KnowledgeConfig<String, ReturnFact>> shown =
+          facts -> facts.knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
+      var harness = harness(factory, scripted, shown, new Finding(), new Verifying());
+      say(harness);
+      scripted.shown.clear();
+
+      say(harness);
+
+      assertThat(scripted.shown).hasSize(4);
+      assertThat(scripted.shown.getFirst().history()).hasSize(1);
+      for (int i = 1; i < 4; i++) {
+        var earlier = scripted.shown.get(i - 1);
+        var later = scripted.shown.get(i);
+        assertThat(later.withActiveTurn(earlier.activeTurn())).isEqualTo(earlier);
+        assertThat(later.activeTurn().input()).isEqualTo(earlier.activeTurn().input());
+        assertThat(later.activeTurn().exchanges()).hasSize(i);
+        assertThat(later.activeTurn().exchanges().subList(0, i - 1))
+            .isEqualTo(earlier.activeTurn().exchanges());
+      }
+      assertThat(scripted.shown.getLast().activeTurn().exchanges())
+          .extracting(Exchange::ambient)
+          .containsExactly(List.of(knows(ORDER)), List.of(knows(ORDER, VERIFIED)), List.of());
+    }
+
+    @Test
+    void still_offers_a_tool_that_was_called_though_it_is_no_longer_said_yes_to() {
+      var scripted =
+          new ScriptedModel(context ->
+              context.history().isEmpty() && context.activeTurn().exchanges().isEmpty()
+                  ? Samples.calls(find)
+                  : Samples.answer("done"));
+      var no = new AtomicBoolean();
+      var harness =
+          harness(
+              factory,
+              scripted,
+              facts ->
+                  facts
+                      .factsFromInput((input, context) -> {
+                        if (no.get()) {
+                          context.clearKnowledge();
+                        }
+                      })
+                      .offerToolWhen((tool, context) -> !no.get()),
+              new Finding(),
+              new Returning());
+      say(harness);
+      no.set(true);
+      scripted.shown.clear();
+
+      say(harness);
+
+      assertThat(known()).isEmpty();
+      assertThat(scripted.shown).isNotEmpty();
+      assertThat(offered(scripted.shown.getFirst())).containsExactly("find");
+    }
+
+    @Test
+    void offers_a_stand_in_for_a_tool_that_is_gone_and_a_call_to_it_fails() {
+      var scripted = inRounds(find);
+      say(harness(factory, scripted, byName(), new Finding()));
+      factory.close();
+
+      try (var again = Harnesses.factory()) {
+        var scriptedAgain = inRounds(find);
+        var harness = harness(again, scriptedAgain, byName(), new Returning());
+        say(harness);
+
+        var first = scriptedAgain.shown.getFirst();
+        assertThat(offered(first)).containsExactly("sendBack", "find");
+        assertThat(first.tools().getLast().description()).isEqualTo("No longer available");
+        assertThat(events(harness, AgentEvent.ToolFailed.class))
+            .extracting(AgentEvent.ToolFailed::message)
+            .containsExactly("there is no tool named 'find'");
+      }
+    }
+
+    @Test
+    void is_asked_for_again_when_choosing_the_tools_throws_once() {
+      var asked = new AtomicInteger();
+      var scripted = new ScriptedModel(context -> Samples.answer("done"));
+      var harness =
+          harness(
+              factory,
+              scripted,
+              facts ->
+                  facts.offerToolWhen((tool, context) -> {
+                    if (asked.incrementAndGet() == 1) {
+                      throw new IllegalStateException("not yet");
+                    }
+                    return true;
+                  }),
+              new Finding());
+
+      say(harness);
+
+      assertThat(asked).hasValue(2);
+      assertThat(events(harness, AgentEvent.InferenceAnswered.class)).hasSize(1);
+      assertThat(scripted.shown).hasSize(1);
+    }
+
+    @Test
+    void is_not_asked_for_at_all_after_choosing_the_tools_throws_three_times() {
+      var asked = new AtomicInteger();
+      var scripted = new ScriptedModel(context -> Samples.answer("done"));
+      var harness =
+          harness(
+              factory,
+              scripted,
+              facts ->
+                  facts.offerToolWhen((tool, context) -> {
+                    asked.incrementAndGet();
+                    throw new IllegalStateException("never");
+                  }),
+              new Finding());
+
+      say(harness);
+
+      assertThat(asked).hasValue(3);
+      assertThat(events(harness, AgentEvent.InferenceFailed.class)).hasSize(1);
+      assertThat(scripted.shown).isEmpty();
+    }
+  }
+
+  public static final class Verifying {
+    @ToolMethod("Verifies the customer")
+    public String verify(ToolContext<ReturnFact> context) {
+      context.establish(VERIFIED);
+      return "verified";
+    }
   }
 
   @Nested

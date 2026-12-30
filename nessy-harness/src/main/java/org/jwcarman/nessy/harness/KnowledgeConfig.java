@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
+import org.jwcarman.varve.ToolDescriptor;
 
 /**
  * The knowledge of one kind of agent.
@@ -31,6 +33,8 @@ public final class KnowledgeConfig<I, F> {
   final FactFamily<F> family;
   final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
   BiConsumer<I, InputContext<F>> factsFromInput;
+  KnowledgeRenderer<F> renderer;
+  BiPredicate<ToolDescriptor, AgentContext<F>> offered;
 
   KnowledgeConfig(Class<F> type) {
     this.family = FactFamily.of(type);
@@ -43,6 +47,26 @@ public final class KnowledgeConfig<I, F> {
    */
   public KnowledgeConfig<I, F> factsFromInput(BiConsumer<I, InputContext<F>> facts) {
     this.factsFromInput = Objects.requireNonNull(facts, "facts");
+    return this;
+  }
+
+  /**
+   * Says what is known in the words the model is shown. Without one the model is shown nothing. It
+   * must give the same text for the same facts. The last one given is used.
+   */
+  public KnowledgeConfig<I, F> knowledgeRenderer(KnowledgeRenderer<F> renderer) {
+    this.renderer = Objects.requireNonNull(renderer, "renderer");
+    return this;
+  }
+
+  /**
+   * Hides a tool from the model when it answers no, and is asked before each model call. It is no
+   * guard: a call to a hidden tool is approved and made like any other, so what must not happen has
+   * to be denied by the tool's approver. A tool the model has called in a turn it is still shown is
+   * offered whatever this says. The last one given is used.
+   */
+  public KnowledgeConfig<I, F> offerToolWhen(BiPredicate<ToolDescriptor, AgentContext<F>> offered) {
+    this.offered = Objects.requireNonNull(offered, "offered");
     return this;
   }
 

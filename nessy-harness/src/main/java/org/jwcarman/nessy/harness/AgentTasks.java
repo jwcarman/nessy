@@ -55,7 +55,6 @@ import org.jwcarman.pawl.TaskHandler;
 import org.jwcarman.pawl.TaskOutcome;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.Block;
-import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.ToolChoice;
 import org.jwcarman.varve.ToolResult;
@@ -98,6 +97,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final Consumer<AgentId> takeNext;
   private final Agents.Completion completion;
   private final AgentKnowledge<?, ?> knowledge;
+  private final ShownContext shownContext;
 
   AgentTasks(
       AgentType type,
@@ -120,6 +120,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.takeNext = agents.takeNext();
     this.completion = agents.complete();
     this.knowledge = knowledge;
+    this.shownContext = new ShownContext(config.instructions, bindings.descriptors(), knowledge);
   }
 
   @Override
@@ -313,16 +314,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       return TaskOutcome.done();
     }
     var history = events.apply(agentId);
-    var story = transcript.read(agentId, history);
     var shown =
-        new InferenceContext(
-            config.instructions,
-            bindings.descriptors(),
-            List.of(),
-            story.history(),
-            List.of(),
-            List.of(),
-            story.active().orElseThrow());
+        shownContext.of(agentId, inferring.turn(), history, transcript.read(agentId, history));
     var options =
         effect.answerOnly() ? config.options.withToolChoice(ToolChoice.ANSWER) : config.options;
     var result = config.provider.infer(shown, options);

@@ -16,7 +16,10 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -25,6 +28,8 @@ import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.varve.Block;
+import org.jwcarman.varve.Section;
+import org.jwcarman.varve.ToolDescriptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -33,7 +38,40 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 final class AgentKnowledge<I, F> {
 
-  /** What an enricher is given. */
+  private static final String KIND = "knowledge";
+
+  /** What is known, read once, for making the context of one model call. */
+  interface Reading {
+
+    /** The section that says what was known at an event, if there is anything to say. */
+    Optional<Section> asOf(Seq event);
+
+    /** Whether anything was established, refuted or cleared after one event and by another. */
+    boolean changed(Seq after, Seq upTo);
+
+    boolean offers(ToolDescriptor tool);
+  }
+
+  /** A harness with nothing to show, which offers every tool. */
+  private static final Reading NOTHING =
+      new Reading() {
+        @Override
+        public Optional<Section> asOf(Seq event) {
+          return Optional.empty();
+        }
+
+        @Override
+        public boolean changed(Seq after, Seq upTo) {
+          return false;
+        }
+
+        @Override
+        public boolean offers(ToolDescriptor tool) {
+          return true;
+        }
+      };
+
+  /** What an enricher, and whoever chooses the tools, is given. */
   private record ReadOnly<F>(AgentId agentId, TurnId turn, Knowledge<F> knowledge)
       implements AgentContext<F> {}
 
@@ -42,18 +80,24 @@ final class AgentKnowledge<I, F> {
   private final Facts<F> facts;
   private final BiConsumer<I, InputContext<F>> factsFromInput;
   private final List<KnowledgeEnricher<F>> enrichers;
+  private final KnowledgeRenderer<F> renderer;
+  private final BiPredicate<ToolDescriptor, AgentContext<F>> offered;
 
   private AgentKnowledge(
       AgentType type,
       FactFamily<F> family,
       Facts<F> facts,
       BiConsumer<I, InputContext<F>> factsFromInput,
-      List<KnowledgeEnricher<F>> enrichers) {
+      List<KnowledgeEnricher<F>> enrichers,
+      KnowledgeRenderer<F> renderer,
+      BiPredicate<ToolDescriptor, AgentContext<F>> offered) {
     this.type = type;
     this.family = family;
     this.facts = facts;
     this.factsFromInput = factsFromInput;
     this.enrichers = List.copyOf(enrichers);
+    this.renderer = renderer;
+    this.offered = offered;
   }
 
   /**
@@ -62,7 +106,7 @@ final class AgentKnowledge<I, F> {
   static <I> AgentKnowledge<I, ?> of(
       KnowledgeConfig<I, ?> settings, JdbcTemplate jdbc, AgentType type) {
     return settings == null
-        ? new AgentKnowledge<I, Object>(type, null, null, null, List.of())
+        ? new AgentKnowledge<I, Object>(type, null, null, null, List.of(), null, null)
         : having(settings, jdbc, type);
   }
 
@@ -73,7 +117,9 @@ final class AgentKnowledge<I, F> {
         settings.family,
         new Facts<>(jdbc, type, settings.family),
         settings.factsFromInput,
-        settings.enrichers);
+        settings.enrichers,
+        settings.renderer,
+        settings.offered);
   }
 
   /**
@@ -89,6 +135,46 @@ final class AgentKnowledge<I, F> {
     var run = new InputRun<>(agentId, turn, family, facts);
     run.find(input, factsFromInput);
     return run::saveAt;
+  }
+
+  /**
+   * Reads what a model call is shown and offered. Nothing is read unless there is something to show
+   * or to choose with it.
+   *
+   * @param turnBegan the event that started the turn
+   * @param inContext the turns the model is shown, the one under way included
+   * @throws FactFamily.UnreadableFact from here or from what is returned, if a fact that is needed
+   *     cannot be read
+   */
+  Reading reading(AgentId agentId, TurnId turn, Seq turnBegan, Set<TurnId> inContext) {
+    if (renderer == null && offered == null) {
+      return NOTHING;
+    }
+    FactLog<F> log = facts.read(agentId);
+    AgentContext<F> now =
+        offered == null ? null : new ReadOnly<>(agentId, turn, new Known<>(log.knownNow()));
+    return new Reading() {
+      @Override
+      public Optional<Section> asOf(Seq event) {
+        if (renderer == null) {
+          return Optional.empty();
+        }
+        var text =
+            renderer.render(
+                new Known<>(log.known(event)), log.refuted(event, turnBegan, inContext));
+        return text.isBlank() ? Optional.empty() : Optional.of(new Section(KIND, text));
+      }
+
+      @Override
+      public boolean changed(Seq after, Seq upTo) {
+        return log.changed(after, upTo);
+      }
+
+      @Override
+      public boolean offers(ToolDescriptor tool) {
+        return offered == null || offered.test(tool, now);
+      }
+    };
   }
 
   /**
