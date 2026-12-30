@@ -33,7 +33,7 @@ final class FactFamily<F> {
   private record Member<R>(Class<R> type, Codec<R> codec) {
 
     static <R> Member<R> of(Class<R> type) {
-      return new Member<>(type, StoredJson.CODECS.create(type));
+      return new Member<>(type, StoredJson.FACTS.create(type));
     }
 
     /** The body, or an exception if it does not read back equal. */
@@ -110,12 +110,17 @@ final class FactFamily<F> {
     if (member == null) {
       throw new UnreadableFact(type.getSimpleName() + " has no fact named " + name);
     }
+    F fact;
     try {
-      return member.codec().decode(body);
+      fact = member.codec().decode(body);
     } catch (RuntimeException e) {
       // The cause is left off: its message may quote what was stored.
       throw new UnreadableFact(
           "a stored " + name + " could not be read: " + e.getClass().getSimpleName());
     }
+    if (fact == null) {
+      throw new UnreadableFact("a stored " + name + " holds null");
+    }
+    return fact;
   }
 }

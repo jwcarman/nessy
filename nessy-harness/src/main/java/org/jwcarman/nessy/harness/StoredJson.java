@@ -25,6 +25,7 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
@@ -51,13 +52,25 @@ final class StoredJson {
                   .build())
           .build();
 
-  static final CodecFactory CODECS =
+  static final CodecFactory CODECS = new JacksonCodecFactory(mapper().build());
+
+  /**
+   * For facts, which are read strictly: a body with a property too many or a component too few is
+   * not the record.
+   */
+  static final CodecFactory FACTS =
       new JacksonCodecFactory(
-          JsonMapper.builder(FACTORY)
-              .addMixIn(AgentState.class, Named.class)
-              .addMixIn(Block.class, Named.class)
-              .addModule(new SimpleModule().addDeserializer(Tokens.class, new TokensReader()))
+          mapper()
+              .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+              .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
               .build());
+
+  private static JsonMapper.Builder mapper() {
+    return JsonMapper.builder(FACTORY)
+        .addMixIn(AgentState.class, Named.class)
+        .addMixIn(Block.class, Named.class)
+        .addModule(new SimpleModule().addDeserializer(Tokens.class, new TokensReader()));
+  }
 
   private StoredJson() {}
 

@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -59,6 +60,10 @@ class FactFamilyTest {
 
   sealed interface Drawn {
     record Drawing(Shape shape) implements Drawn {}
+  }
+
+  sealed interface Noted {
+    record Note(String text, Optional<String> by) implements Noted {}
   }
 
   @Nested
@@ -150,6 +155,52 @@ class FactFamilyTest {
           .hasMessageContaining("ReasonGiven")
           .hasMessageNotContaining("hush")
           .hasNoCause();
+    }
+
+    @Test
+    void a_body_of_another_shape_is_unreadable() {
+      byte[] body = "{\"why\":\"damaged\"}".getBytes(UTF_8);
+
+      assertThatThrownBy(() -> family.read("ReasonGiven", body))
+          .isInstanceOf(FactFamily.UnreadableFact.class);
+    }
+
+    @Test
+    void a_null_body_is_unreadable() {
+      byte[] body = "null".getBytes(UTF_8);
+
+      assertThatThrownBy(() -> family.read("ReasonGiven", body))
+          .isInstanceOf(FactFamily.UnreadableFact.class);
+    }
+
+    @Test
+    void a_body_with_an_unknown_property_is_unreadable() {
+      byte[] body = "{\"reason\":\"damaged\",\"why\":\"hush\"}".getBytes(UTF_8);
+
+      assertThatThrownBy(() -> family.read("ReasonGiven", body))
+          .isInstanceOf(FactFamily.UnreadableFact.class)
+          .hasMessageNotContaining("hush");
+    }
+
+    @Test
+    void a_body_that_lacks_a_component_is_unreadable() {
+      var noted = FactFamily.of(Noted.class);
+      byte[] body = "{\"text\":\"late\"}".getBytes(UTF_8);
+
+      assertThatThrownBy(() -> noted.read("Note", body))
+          .isInstanceOf(FactFamily.UnreadableFact.class);
+    }
+
+    @Test
+    void reads_back_a_null_component_and_an_empty_one() {
+      var noted = FactFamily.of(Noted.class);
+      List<Noted> notes =
+          List.of(
+              new Noted.Note(null, Optional.of("dana")), new Noted.Note("late", Optional.empty()));
+
+      for (Noted note : notes) {
+        assertThat(noted.read("Note", noted.write(note))).isEqualTo(note);
+      }
     }
   }
 }
