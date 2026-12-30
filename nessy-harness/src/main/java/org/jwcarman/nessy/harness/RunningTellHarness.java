@@ -26,6 +26,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.Truncator;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.backend.event.AgentEvent;
@@ -216,31 +217,40 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
 
   private void feed(AgentId agentId) {
     // A busy agent is left alone, and the input is rendered when its turn can begin.
-    if (!(state(agentId) instanceof AgentState.Idle)) {
+    if (!(state(agentId) instanceof AgentState.Idle idle)) {
       return;
     }
     backlog
         .front(agentId)
         .ifPresent(front -> {
-          var start = start(agentId, front);
-          if (!machine.tell(agentId.value().toString(), start).events().isEmpty()) {
+          var start = start(agentId, idle.seq().next().opensTurn(), front);
+          var recorded = machine.tell(agentId.value().toString(), start.command()).events();
+          if (!recorded.isEmpty()) {
+            start.facts().accept(recorded.getFirst().event().seq());
             backlog.remove(front);
           }
         });
   }
 
-  private AgentCommand start(AgentId agentId, Backlog.Waiting front) {
+  /** The command that starts a turn, and what saves the facts of its input. */
+  private record Start(AgentCommand command, Consumer<Seq> facts) {}
+
+  private Start start(AgentId agentId, TurnId turn, Backlog.Waiting front) {
     I input;
     List<Block.InputContent> content;
+    Consumer<Seq> facts;
     try {
       input = codec.decode(front.input());
       content = content(input);
+      facts = knowledge.fromInput(agentId, turn, input);
     } catch (RuntimeException e) {
       throw new Unusable(front.seq(), e);
     }
     // Stored before the command that points to it.
-    return new AgentCommand.StartTurn(
-        contents.put(agentId, content), label(input), front.arrivedAt(), Instant.now());
+    return new Start(
+        new AgentCommand.StartTurn(
+            contents.put(agentId, content), label(input), front.arrivedAt(), Instant.now()),
+        facts);
   }
 
   private List<Block.InputContent> content(I input) {
@@ -261,14 +271,14 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   private void report(AgentId agentId, Unusable e) {
     // Only the kind of failure: its message may quote the input.
     LOG.error(
-        "{}/{}: the input at the front of the backlog cannot be read or rendered ({}); it stays"
-            + " there until it can be",
+        "{}/{}: the input at the front of the backlog cannot be read, rendered or made into facts"
+            + " ({}); it stays there until it can be",
         type.value(),
         agentId.value(),
         e.failure.getClass().getName());
   }
 
-  /** The input at the front of a backlog cannot be read or rendered. */
+  /** The input at the front of a backlog cannot be read, rendered or made into facts. */
   private static final class Unusable extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
@@ -276,7 +286,9 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     private final transient RuntimeException failure;
 
     Unusable(long place, RuntimeException failure) {
-      super("the input at the front of the backlog cannot be read or rendered", failure);
+      super(
+          "the input at the front of the backlog cannot be read, rendered or made into facts",
+          failure);
       this.place = place;
       this.failure = failure;
     }

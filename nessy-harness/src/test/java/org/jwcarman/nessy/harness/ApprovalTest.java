@@ -26,6 +26,7 @@ import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 import static org.jwcarman.nessy.harness.Harnesses.running;
 import static org.jwcarman.nessy.harness.Harnesses.tool;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -49,15 +50,19 @@ import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.api.tool.ReplyOutcome;
 import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
+import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
+import org.jwcarman.varve.tool.annotation.AnnotatedTools;
+import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
@@ -492,6 +497,210 @@ class ApprovalTest {
     }
     assertThat(turns.atLeast(3)).hasSize(3);
     assertThat(paid).hasValue(1);
+  }
+
+  @Test
+  void plain_enrichers_run_before_typed_ones() {
+    var ran = new CopyOnWriteArrayList<String>();
+    var enriched = new CopyOnWriteArrayList<ApprovalRequest>();
+    var seen = new CopyOnWriteArrayList<AgentContext<ReturnFact>>();
+    factory = Harnesses.factory();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .tools(Harnesses.echo("pay"), askingAPerson())
+                    .whenTurnEnds(turns)
+                    .enricher(request -> ran.add("first plain"))
+                    .knowledge(
+                        ReturnFact.class,
+                        facts ->
+                            facts
+                                .factsFromInput(
+                                    (input, context) -> context.establish(new CustomerVerified()))
+                                .enricher((request, context) -> {
+                                  ran.add("first typed");
+                                  enriched.add(request);
+                                  seen.add(context);
+                                })
+                                .enricher((request, context) -> ran.add("second typed")))
+                    .enricher(request -> ran.add("second plain")));
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+
+    assertThat(ran).containsExactly("first plain", "second plain", "first typed", "second typed");
+    assertThat(enriched).hasSize(1);
+    assertThat(enriched.getFirst()).isSameAs(request);
+    var context = seen.getFirst();
+    assertThat(context.agentId()).isEqualTo(agent);
+    assertThat(context.turn()).isEqualTo(request.turn());
+    assertThat(context.knowledge().all()).containsExactly(new CustomerVerified());
+  }
+
+  @Test
+  void an_enricher_that_keeps_failing_leaves_the_call_unapproved_and_the_approver_unasked() {
+    var tried = new AtomicInteger();
+    factory = Harnesses.factory();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .tools(Harnesses.echo("pay"), askingAPerson())
+                    .whenTurnEnds(turns)
+                    .enricher(request -> {
+                      tried.incrementAndGet();
+                      throw new IllegalStateException("the risk service is down");
+                    }));
+
+    harness.tell(agent, "pay it");
+
+    assertThat(resultsOfTheTurn()).containsExactly(ToolResult.failed(PAY, "Nobody approved it."));
+    assertThat(tried).hasValue(3);
+    assertThat(inbox).isEmpty();
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolFailed.class::isInstance)
+        .extracting(event -> ((AgentEvent.ToolFailed) event).kind())
+        .containsExactly(CallFailure.NOT_AUTHORISED);
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
+  }
+
+  @Test
+  void a_typed_enricher_is_not_run_on_facts_that_cannot_be_read() {
+    var enriched = new AtomicInteger();
+    factory = Harnesses.factory();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .tools(Harnesses.echo("pay"), askingAPerson())
+                    .whenTurnEnds(turns)
+                    .knowledge(
+                        ReturnFact.class,
+                        facts -> facts.enricher((request, context) -> enriched.incrementAndGet())));
+    JdbcClient.create(Harnesses.dataSource())
+        .sql(
+            "INSERT INTO nessy_fact (agent_type, agent_id, fact_type, body, turn,"
+                + " established_at) VALUES (?, ?, 'Gone', ?, 1, 1)")
+        .params(type.value(), agent.value(), "{}".getBytes(StandardCharsets.UTF_8))
+        .update();
+
+    harness.tell(agent, "pay it");
+
+    assertThat(resultsOfTheTurn()).containsExactly(ToolResult.failed(PAY, "Nobody approved it."));
+    assertThat(enriched).hasValue(0);
+    assertThat(inbox).isEmpty();
+  }
+
+  /** What a customer said, and what was looked up. */
+  sealed interface OrderFact {
+    record OrderClaimed(String order) implements OrderFact {}
+
+    record OrderConfirmed(String order) implements OrderFact {}
+  }
+
+  public static final class Orders {
+    @ToolMethod("Finds an order by its number")
+    public String find_order(ToolContext<OrderFact> context) {
+      context.establish(new OrderFact.OrderConfirmed("A-1"));
+      return "found A-1";
+    }
+  }
+
+  @Test
+  void a_return_is_denied_until_the_order_the_customer_claims_is_confirmed() {
+    var refused = call("r1", "create_return");
+    var lookUp = call("f", "find_order");
+    var accepted = call("r2", "create_return");
+    var returns =
+        new ScriptedModel(context -> {
+          var input = context.activeTurn().input();
+          var wanted =
+              input.equals(List.of(new Block.Text("return A-1")))
+                  ? refused
+                  : input.equals(List.of(new Block.Text("look it up"))) ? lookUp : accepted;
+          return callingThenAnswering(wanted).apply(context);
+        });
+    Approver confirmedOnly =
+        request ->
+            Awaited.ready(
+                request.evidence("order.confirmed").isPresent()
+                    ? ApprovalResult.approved()
+                    : ApprovalResult.denied("The order is not confirmed."));
+    factory = Harnesses.factory();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You take returns.")
+                    .inference(returns, OPTIONS)
+                    .whenTurnEnds(turns)
+                    .tools(Harnesses.echo("create_return"), confirmedOnly)
+                    .tools(
+                        AnnotatedTools.of(
+                            new Orders(), tools -> tools.resolver(ToolContexts.resolver())),
+                        Approver.allow())
+                    .knowledge(
+                        OrderFact.class,
+                        facts ->
+                            facts
+                                .factsFromInput((input, context) -> {
+                                  if (input.startsWith("return ")) {
+                                    context.establish(
+                                        new OrderFact.OrderClaimed(input.substring(7)));
+                                  }
+                                })
+                                .enricher((request, context) -> {
+                                  context
+                                      .knowledge()
+                                      .latest(OrderFact.OrderClaimed.class)
+                                      .ifPresent(
+                                          fact -> request.evidence("order.claimed", fact.order()));
+                                  context
+                                      .knowledge()
+                                      .latest(OrderFact.OrderConfirmed.class)
+                                      .ifPresent(fact ->
+                                          request.evidence("order.confirmed", fact.order()));
+                                })));
+
+    harness.tell(agent, "return A-1");
+    turns.atLeast(1);
+    harness.tell(agent, "look it up");
+    turns.atLeast(2);
+    harness.tell(agent, "return it now");
+    turns.atLeast(3);
+
+    var denied =
+        running(harness).events(agent).stream()
+            .filter(AgentEvent.ToolDenied.class::isInstance)
+            .map(AgentEvent.ToolDenied.class::cast)
+            .toList();
+    assertThat(denied).hasSize(1);
+    assertThat(denied.getFirst().callId()).isEqualTo(CallId.of("r1"));
+    assertThat(denied.getFirst().evidence().get("order.claimed").asString()).isEqualTo("A-1");
+    assertThat(denied.getFirst().evidence().has("order.confirmed")).isFalse();
+    var approved =
+        running(harness).events(agent).stream()
+            .filter(AgentEvent.ToolApproved.class::isInstance)
+            .map(AgentEvent.ToolApproved.class::cast)
+            .filter(event -> event.callId().equals(CallId.of("r2")))
+            .toList();
+    assertThat(approved).hasSize(1);
+    assertThat(approved.getFirst().evidence().get("order.confirmed").asString()).isEqualTo("A-1");
   }
 
   private long approvalDeferrals(TellHarness<String> harness) {

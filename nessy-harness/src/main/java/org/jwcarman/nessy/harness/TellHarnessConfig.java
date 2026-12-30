@@ -23,6 +23,7 @@ import java.util.function.BiConsumer;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnPolicy;
+import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.InferenceOptions;
@@ -44,6 +45,7 @@ public final class TellHarnessConfig<I> {
   TurnPolicy turnPolicy = TurnPolicy.calls(20, 25);
   BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
   final List<Bindings.Offer> tools = new ArrayList<>();
+  final List<ApprovalEnricher> enrichers = new ArrayList<>();
   KnowledgeConfig<I, ?> knowledge;
 
   TellHarnessConfig() {}
@@ -90,6 +92,16 @@ public final class TellHarnessConfig<I> {
    */
   public TellHarnessConfig<I> tools(ToolSource source, Approver approver, TaskPolicy policy) {
     return offer(source, approver, Optional.of(policy));
+  }
+
+  /**
+   * Adds evidence to each approval request before the approver is asked. Each one given runs, in
+   * order, and before those given in {@link #knowledge}. If it throws, the request is tried three
+   * times and then the call is not approved.
+   */
+  public TellHarnessConfig<I> enricher(ApprovalEnricher enricher) {
+    enrichers.add(Objects.requireNonNull(enricher, "enricher"));
+    return this;
   }
 
   /**

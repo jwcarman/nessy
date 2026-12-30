@@ -33,12 +33,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -51,6 +53,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.Seq;
+import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
@@ -694,6 +697,222 @@ class KnowledgeTest {
     assertThat(tool.refused.get()).hasMessageContaining("Scanned");
     assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(1);
     assertThat(rows()).isZero();
+  }
+
+  @Nested
+  class Facts_from_input {
+
+    private final List<InputContext<ReturnFact>> made = new CopyOnWriteArrayList<>();
+    private final List<TurnId> turnsThen = new CopyOnWriteArrayList<>();
+    private final List<List<ReturnFact>> knownThen = new CopyOnWriteArrayList<>();
+
+    /** Holds the model, so that the agent stays busy. */
+    private final CountDownLatch go = new CountDownLatch(1);
+
+    private final ScriptedModel held =
+        new ScriptedModel(context -> {
+          hold(go);
+          return Samples.answer("done");
+        });
+
+    @AfterEach
+    void letGo() {
+      go.countDown();
+    }
+
+    private TellHarness<String> harness(
+        ScriptedModel scripted, BiConsumer<String, InputContext<ReturnFact>> fromInput) {
+      return factory.create(
+          type,
+          String.class,
+          config ->
+              config
+                  .instructions("You take returns.")
+                  .inference(scripted, OPTIONS)
+                  .whenTurnEnds(turns)
+                  .knowledge(ReturnFact.class, facts -> facts.factsFromInput(fromInput)));
+    }
+
+    private TellHarness<String> harness(BiConsumer<String, InputContext<ReturnFact>> fromInput) {
+      return harness(new ScriptedModel(context -> Samples.answer("done")), fromInput);
+    }
+
+    private void recording(String input, InputContext<ReturnFact> context) {
+      made.add(context);
+      turnsThen.add(context.turn());
+      knownThen.add(context.knowledge().all());
+      if (input.startsWith("bad")) {
+        throw new IllegalStateException("no facts in this");
+      }
+      context.establish(new ReasonGiven(input));
+    }
+
+    private void say(TellHarness<String> harness, String input) {
+      int before = turns.heard.size();
+      harness.tell(agent, input);
+      turns.atLeast(before + 1);
+    }
+
+    /** A fact that is known, stored under a name that the family no longer has. */
+    private void storeOneThatCannotBeRead() {
+      var changes = new Changes<ReturnFact>();
+      changes.establish(ORDER);
+      var facts =
+          new Facts<>(
+              new JdbcTemplate(Harnesses.dataSource()), type, FactFamily.of(ReturnFact.class));
+      Harnesses.transactions()
+          .executeWithoutResult(status ->
+              facts.save(agent, Seq.of(1), TurnId.of(1), Optional.of(CallId.of("z")), changes));
+      database()
+          .sql("UPDATE nessy_fact SET fact_type = 'Gone' WHERE agent_id = ?")
+          .param(agent.value())
+          .update();
+    }
+
+    @Test
+    void are_saved_with_the_event_that_starts_the_turn() {
+      var harness = harness(this::recording);
+
+      say(harness, "one");
+      say(harness, "two");
+
+      var started = events(harness, AgentEvent.TurnStarted.class);
+      assertThat(started).hasSize(2);
+      assertThat(turnsThen)
+          .containsExactlyElementsOf(started.stream().map(AgentEvent.TurnStarted::turn).toList());
+      assertThat(savedAt())
+          .containsExactlyElementsOf(started.stream().map(event -> event.seq().value()).toList());
+      assertThat(knownThen).containsExactly(List.of(), List.of(new ReasonGiven("one")));
+      assertThat(known()).containsExactly(new ReasonGiven("one"), new ReasonGiven("two"));
+      assertThat(
+              database()
+                  .sql(
+                      "SELECT count(*) FROM nessy_fact WHERE agent_id = ? AND call_id IS NULL"
+                          + " AND turn = established_at")
+                  .param(agent.value())
+                  .query(Integer.class)
+                  .single())
+          .isEqualTo(2);
+    }
+
+    @Test
+    void are_not_made_while_the_agent_is_busy() {
+      var harness = harness(held, this::recording);
+
+      harness.tell(agent, "one");
+      harness.tell(agent, "two");
+
+      assertThat(made).hasSize(1);
+      assertThat(known()).containsExactly(new ReasonGiven("one"));
+      go.countDown();
+      turns.atLeast(2);
+      assertThat(made).hasSize(2);
+      assertThat(known()).containsExactly(new ReasonGiven("one"), new ReasonGiven("two"));
+    }
+
+    @Test
+    void can_clear_the_knowledge() {
+      var afterClearing = new AtomicReference<List<ReturnFact>>();
+      var harness =
+          harness((input, context) -> {
+            if (input.equals("one")) {
+              context.establish(ORDER);
+              context.establish(VERIFIED);
+              context.refute(VERIFIED);
+            } else {
+              context.clearKnowledge();
+              afterClearing.set(context.knowledge().all());
+            }
+          });
+
+      say(harness, "one");
+      assertThat(known()).containsExactly(ORDER);
+      say(harness, "two");
+
+      assertThat(afterClearing.get()).isEmpty();
+      assertThat(known()).isEmpty();
+    }
+
+    @Test
+    void can_clear_what_can_no_longer_be_read() {
+      storeOneThatCannotBeRead();
+      var harness =
+          harness((input, context) -> {
+            context.clearKnowledge();
+            context.establish(VERIFIED);
+          });
+
+      say(harness, "one");
+
+      assertThat(known()).containsExactly(VERIFIED);
+    }
+
+    @Test
+    void are_refused_to_the_teller_when_what_is_known_cannot_be_read() {
+      storeOneThatCannotBeRead();
+      var harness = harness((input, context) -> context.establish(VERIFIED));
+
+      assertThatThrownBy(() -> harness.tell(agent, "one"))
+          .isInstanceOf(FactFamily.UnreadableFact.class);
+      assertThat(events(harness)).isEmpty();
+      assertThat(Harnesses.rowsWaiting(agent)).isZero();
+      assertThat(rows()).isEqualTo(1);
+    }
+
+    @Test
+    void are_neither_read_nor_saved_without_a_way_to_make_them() {
+      storeOneThatCannotBeRead();
+      var harness =
+          factory.create(
+              type,
+              String.class,
+              config ->
+                  config
+                      .instructions("You take returns.")
+                      .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
+                      .whenTurnEnds(turns)
+                      .knowledge(ReturnFact.class, Customizer.withDefaults()));
+
+      say(harness, "one");
+
+      assertThat(rows()).isEqualTo(1);
+    }
+
+    @Test
+    void take_no_more_changes_once_made() {
+      var harness = harness(this::recording);
+      say(harness, "one");
+      var context = made.getFirst();
+
+      assertThatThrownBy(() -> context.establish(VERIFIED))
+          .isInstanceOf(IllegalStateException.class);
+      assertThatThrownBy(() -> context.refute(VERIFIED)).isInstanceOf(IllegalStateException.class);
+      assertThatThrownBy(context::clearKnowledge).isInstanceOf(IllegalStateException.class);
+      assertThatThrownBy(() -> context.establish(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void an_input_whose_facts_cannot_be_made_does_not_lose_the_one_told_behind_it() {
+      var harness = harness(held, this::recording);
+
+      assertThatThrownBy(() -> harness.tell(agent, "bad at once"))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("no facts in this");
+      assertThat(events(harness)).isEmpty();
+      assertThat(Harnesses.rowsWaiting(agent)).isZero();
+
+      harness.tell(agent, "one");
+      harness.tell(agent, "bad later");
+      harness.tell(agent, "two");
+      go.countDown();
+      turns.atLeast(1);
+      await().atMost(LIMIT).until(() -> made.size() >= 3);
+
+      assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(2);
+      assertThat(harness.tell(agent, "three")).isEqualTo(new TellOutcome.Accepted());
+      assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(3);
+      assertThat(known()).containsExactly(new ReasonGiven("one"));
+    }
   }
 
   @Test

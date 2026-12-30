@@ -440,6 +440,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             asked.action(),
             Instant.now(),
             context.deadline());
+    config.enrichers.forEach(enricher -> enricher.enrich(request));
+    knowledge.enrich(request);
     var answer =
         Objects.requireNonNull(
             binding.get().approver().approve(request), "an approver must return an answer");

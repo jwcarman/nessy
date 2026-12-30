@@ -15,6 +15,11 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.BiConsumer;
+
 /**
  * The knowledge of one kind of agent.
  *
@@ -24,8 +29,29 @@ package org.jwcarman.nessy.harness;
 public final class KnowledgeConfig<I, F> {
 
   final FactFamily<F> family;
+  final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
+  BiConsumer<I, InputContext<F>> factsFromInput;
 
   KnowledgeConfig(Class<F> type) {
     this.family = FactFamily.of(type);
+  }
+
+  /**
+   * Finds facts in a new input. It is called when the input's turn starts, and not when the input
+   * is told. It may be called again for one input, so it must only compute. If it throws, the input
+   * is treated like one that cannot be rendered. The last one given is used.
+   */
+  public KnowledgeConfig<I, F> factsFromInput(BiConsumer<I, InputContext<F>> facts) {
+    this.factsFromInput = Objects.requireNonNull(facts, "facts");
+    return this;
+  }
+
+  /**
+   * Adds evidence to each approval request from what is known. Each one given runs, in order, after
+   * those that {@link TellHarnessConfig#enricher} was given.
+   */
+  public KnowledgeConfig<I, F> enricher(KnowledgeEnricher<F> enricher) {
+    enrichers.add(Objects.requireNonNull(enricher, "enricher"));
+    return this;
   }
 }
