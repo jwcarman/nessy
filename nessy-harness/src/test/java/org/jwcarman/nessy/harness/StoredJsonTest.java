@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.jwcarman.nessy.harness.Stories.ANSWER;
 import static org.jwcarman.nessy.harness.Stories.APPROVE_PAY;
@@ -61,6 +62,19 @@ import tools.jackson.databind.node.ObjectNode;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class StoredJsonTest {
+
+  /** A class of its own that is no record, with a getter that says more than its field. */
+  static final class Tag {
+    private final String raw;
+
+    Tag(String raw) {
+      this.raw = raw;
+    }
+
+    public String getTag() {
+      return raw.trim();
+    }
+  }
 
   private static final InferenceRequestManifest MANIFEST =
       new InferenceRequestManifest(
@@ -288,6 +302,17 @@ class StoredJsonTest {
 
       assertNoArmLeftOut(Block.class, blocks);
       assertReadsBack(Block.class, blocks);
+    }
+  }
+
+  @Nested
+  class What_a_fact_holds {
+
+    @Test
+    void keep_jacksons_defaults_for_a_class_that_is_no_record() {
+      byte[] body = StoredJson.FACTS.create(Tag.class).encode(new Tag("  x "));
+
+      assertThat(new String(body, UTF_8)).isEqualTo("{\"tag\":\"x\"}");
     }
   }
 }
