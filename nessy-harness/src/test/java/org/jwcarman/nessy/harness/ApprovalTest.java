@@ -37,6 +37,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -772,6 +774,48 @@ class ApprovalTest {
         .extracting(
             event -> ((AgentEvent.ToolApproved) event).evidence().path("attempt").asString())
         .containsExactly("no. 2");
+  }
+
+  @Test
+  void a_call_answered_while_a_second_attempt_enriches_leaves_no_row_behind() {
+    factory = Harnesses.factory();
+    var attempts = new AtomicInteger();
+    var asks = new AtomicInteger();
+    var keys = new AtomicReference<IdempotencyKey>();
+    Approver sendsThenFails =
+        request -> {
+          if (asks.incrementAndGet() == 1) {
+            keys.set(request.idempotencyKey());
+            throw new IllegalStateException("sent, then lost");
+          }
+          return Awaited.deferred();
+        };
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .tools(Harnesses.echo("pay"), sendsThenFails)
+                    .whenTurnEnds(turns)
+                    .enricher(request -> {
+                      if (attempts.incrementAndGet() == 2) {
+                        factory
+                            .replies()
+                            .approve(type, agent, keys.get(), ApprovalResult.approved());
+                      }
+                    }));
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+    Awaitility.await()
+        .during(Duration.ofSeconds(2))
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> Harnesses.openTasks(agent) == 0);
+
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
   }
 
   private long approvalDeferrals(TellHarness<String> harness) {

@@ -443,6 +443,15 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             context.deadline());
     enrichers.forEach(enricher -> enricher.enrich(request));
     knowledge.enrich(request);
+    // An answer to an earlier attempt may have come while this one was gathering evidence.
+    if (!isDue(
+        agentId,
+        effect.turn(),
+        effect.requestSeq(),
+        effect.callId(),
+        OutstandingAction.Phase.AWAITING_APPROVAL)) {
+      return TaskOutcome.done();
+    }
     // Before the approver is asked, because the answer may come before it returns.
     approvals.save(agentId, key, context.taskId(), request.evidence());
     var answer =
