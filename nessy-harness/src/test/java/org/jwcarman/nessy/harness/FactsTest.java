@@ -321,6 +321,26 @@ class FactsTest {
     }
 
     @Test
+    void leaves_the_same_agent_id_of_another_type_alone() {
+      var other = factsOf(Harnesses.freshType());
+      Harnesses.transactions()
+          .executeWithoutResult(status ->
+              other.save(
+                  agent,
+                  Seq.of(3),
+                  TURN,
+                  Optional.empty(),
+                  changes(changes -> changes.establish(ORDER))));
+      save(5, changes -> changes.refute(ORDER));
+      save(9, Changes::clear);
+
+      var log = other.read(agent);
+
+      assertThat(log.knownNow()).containsExactly(ORDER);
+      assertThat(rows()).isEqualTo(1);
+    }
+
+    @Test
     void leaves_other_agents_alone() {
       var other = AgentId.random();
       Harnesses.transactions()
