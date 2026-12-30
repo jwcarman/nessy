@@ -703,6 +703,77 @@ class ApprovalTest {
     assertThat(approved.getFirst().evidence().get("order.confirmed").asString()).isEqualTo("A-1");
   }
 
+  @Test
+  void an_answer_given_before_the_approver_returns_keeps_the_evidence() {
+    factory = Harnesses.factory();
+    Approver answersItself =
+        request -> {
+          factory
+              .replies()
+              .approve(type, agent, request.idempotencyKey(), ApprovalResult.approved());
+          return Awaited.deferred();
+        };
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .tools(Harnesses.echo("pay"), answersItself)
+                    .whenTurnEnds(turns)
+                    .enricher(request -> request.evidence("risk", "high")));
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    var approved =
+        running(harness).events(agent).stream()
+            .filter(AgentEvent.ToolApproved.class::isInstance)
+            .map(AgentEvent.ToolApproved.class::cast)
+            .toList();
+    assertThat(approved).hasSize(1);
+    assertThat(approved.getFirst().evidence().path("risk").asString()).isEqualTo("high");
+  }
+
+  @Test
+  void an_early_answer_to_a_second_attempt_has_the_evidence_of_that_attempt() {
+    factory = Harnesses.factory();
+    var attempts = new AtomicInteger();
+    Approver failsOnceThenAnswersItself =
+        request -> {
+          if (attempts.get() == 1) {
+            throw new IllegalStateException("not yet");
+          }
+          factory
+              .replies()
+              .approve(type, agent, request.idempotencyKey(), ApprovalResult.approved());
+          return Awaited.deferred();
+        };
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .tools(Harnesses.echo("pay"), failsOnceThenAnswersItself)
+                    .whenTurnEnds(turns)
+                    .enricher(request ->
+                        request.evidence("attempt", "no. " + attempts.incrementAndGet())));
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolApproved.class::isInstance)
+        .extracting(
+            event -> ((AgentEvent.ToolApproved) event).evidence().path("attempt").asString())
+        .containsExactly("no. 2");
+  }
+
   private long approvalDeferrals(TellHarness<String> harness) {
     return running(harness).events(agent).stream()
         .filter(AgentEvent.ApprovalDeferred.class::isInstance)

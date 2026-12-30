@@ -429,8 +429,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               "there is no tool named '" + effect.toolName().value() + "'"));
     }
     var asked = find(agentId, effect.requestSeq(), effect.callId());
-    // Before the approver is asked, because it may answer before it returns.
-    approvals.save(agentId, key, context.taskId());
     var request =
         new ApprovalRequest(
             type,
@@ -445,6 +443,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             context.deadline());
     enrichers.forEach(enricher -> enricher.enrich(request));
     knowledge.enrich(request);
+    // Before the approver is asked, because the answer may come before it returns.
+    approvals.save(agentId, key, context.taskId(), request.evidence());
     var answer =
         Objects.requireNonNull(
             binding.get().approver().approve(request), "an approver must return an answer");

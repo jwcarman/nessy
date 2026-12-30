@@ -151,8 +151,8 @@ The approver is given only the request, as today, which has two advantages:
 
 - One approver can serve agents of several kinds.
 - The evidence is saved with the decision, so what was known then is on record even if a fact is refuted later.
-  An answer given before the approver has returned is saved without evidence today, which is still to be
-  decided.
+  It is also kept from before the approver is asked, so an answer given before the approver has returned is
+  saved with it too. Only what the approver itself adds is missing then.
 
 An enricher that throws is treated like an approver that throws: asking for the approval is tried three times,
 and then the call isn't approved.

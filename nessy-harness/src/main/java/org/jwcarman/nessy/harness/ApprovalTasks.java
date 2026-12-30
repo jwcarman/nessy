@@ -17,18 +17,25 @@ package org.jwcarman.nessy.harness;
 
 import java.util.Optional;
 import java.util.UUID;
+import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Which Pawl task is asking about each call that is still to be decided, so that an answer that
- * comes later can be given to that task.
+ * Which Pawl task is asking about each call that is still to be decided, and the evidence it asks
+ * with, so that an answer that comes later can be given to that task and saved with that evidence.
  */
 final class ApprovalTasks {
+
+  private static final Codec<ObjectNode> EVIDENCE = StoredJson.CODECS.create(ObjectNode.class);
+
+  /** What was saved of a call that is still to be decided. */
+  record Asking(String taskId, ObjectNode evidence) {}
 
   private final JdbcClient jdbc;
   private final AgentType type;
@@ -40,27 +47,35 @@ final class ApprovalTasks {
     this.transactions = transactions;
   }
 
-  /** Every attempt at a task has the same id, so writing it again changes nothing. */
-  void save(AgentId agentId, IdempotencyKey key, String taskId) {
+  /** Every attempt at a task has the same id. Each asks anew, so the last one's evidence counts. */
+  void save(AgentId agentId, IdempotencyKey key, String taskId, ObjectNode evidence) {
     transactions.executeWithoutResult(status ->
         jdbc.sql(
                 """
-                INSERT INTO nessy_approval_task (agent_type, agent_id, idempotency_key, task_id)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT DO NOTHING
+                INSERT INTO nessy_approval_task
+                  (agent_type, agent_id, idempotency_key, task_id, evidence)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (agent_type, agent_id, idempotency_key)
+                DO UPDATE SET evidence = EXCLUDED.evidence
                 """)
-            .params(type.value(), agentId.value(), key.value(), UUID.fromString(taskId))
+            .params(
+                type.value(),
+                agentId.value(),
+                key.value(),
+                UUID.fromString(taskId),
+                EVIDENCE.encode(evidence))
             .update());
   }
 
-  Optional<String> find(AgentId agentId, IdempotencyKey key) {
+  Optional<Asking> find(AgentId agentId, IdempotencyKey key) {
     return jdbc.sql(
             """
-            SELECT task_id FROM nessy_approval_task
+            SELECT task_id, evidence FROM nessy_approval_task
             WHERE agent_type = ? AND agent_id = ? AND idempotency_key = ?
             """)
         .params(type.value(), agentId.value(), key.value())
-        .query((row, n) -> row.getString("task_id"))
+        .query((row, n) ->
+            new Asking(row.getString("task_id"), EVIDENCE.decode(row.getBytes("evidence"))))
         .optional();
   }
 
