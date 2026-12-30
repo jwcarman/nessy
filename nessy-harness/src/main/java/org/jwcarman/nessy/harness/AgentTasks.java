@@ -433,6 +433,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     }
     var binding = bindings.find(effect.toolName().value());
     if (binding.isEmpty()) {
+      // There is a row if an earlier attempt asked while there was such a tool.
+      approvals.remove(agentId, key);
       return TaskOutcome.tell(
           failedCall(
               effect.turn(),

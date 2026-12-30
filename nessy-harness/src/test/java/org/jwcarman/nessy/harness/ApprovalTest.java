@@ -877,6 +877,21 @@ class ApprovalTest {
   }
 
   @Test
+  void the_evidence_is_on_the_failure_of_an_approval_nobody_answers() {
+    var impatient =
+        new Timing(QUICK.attempt(), Duration.ofSeconds(2), QUICK.retryPauses(), QUICK.pollEvery());
+    var harness = harness(impatient, askingAPerson(), request -> request.evidence("limit", "500"));
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolFailed.class::isInstance)
+        .extracting(event -> ((AgentEvent.ToolFailed) event).evidence().path("limit").asString())
+        .containsExactly("500");
+  }
+
+  @Test
   void an_approver_cannot_add_evidence() {
     var refusals = new CopyOnWriteArrayList<RuntimeException>();
     var harness =

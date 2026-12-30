@@ -19,14 +19,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.QUICK;
 import static org.jwcarman.nessy.harness.Harnesses.call;
 import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 import static org.jwcarman.nessy.harness.Harnesses.running;
 import static org.jwcarman.nessy.harness.Harnesses.tool;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -65,7 +68,11 @@ class RestartTest {
 
   /** Another run of the application. */
   private TellHarnessFactory start() {
-    var factory = Harnesses.factory();
+    return start(QUICK);
+  }
+
+  private TellHarnessFactory start(Timing timing) {
+    var factory = Harnesses.factory(timing);
     started.add(factory);
     return factory;
   }
@@ -111,6 +118,41 @@ class RestartTest {
     assertThat(turn.result()).contains(new Turn.Result.Answered(Samples.answer("done").content()));
     assertThat(paid).hasValue(1);
     assertThat(inbox).hasSize(1);
+  }
+
+  @Test
+  void an_approval_of_a_tool_that_is_gone_after_a_restart_leaves_no_row_behind() {
+    var unhurried =
+        new Timing(
+            QUICK.attempt(),
+            QUICK.approvalPatience(),
+            List.of(Duration.ofSeconds(2), Duration.ofSeconds(2)),
+            QUICK.pollEvery());
+    var pay = call("a", "pay");
+    var model = new ScriptedModel(callingThenAnswering(pay));
+    var asked = new CountDownLatch(1);
+    var first = start(unhurried);
+    harness(
+            first,
+            model,
+            config ->
+                config.tools(
+                    Harnesses.echo("pay"),
+                    _ -> {
+                      asked.countDown();
+                      throw new IllegalStateException("the desk is closed");
+                    }))
+        .tell(agent, "pay it");
+    await().atMost(LIMIT).until(() -> asked.getCount() == 0);
+    first.close();
+    assertThat(Harnesses.approvalTasks(agent)).isEqualTo(1);
+
+    harness(start(unhurried), model, config -> {});
+    var turn = turns.atLeast(1).getFirst();
+
+    assertThat(turn.exchanges().getLast().results())
+        .containsExactly(ToolResult.failed(pay, "there is no tool named 'pay'"));
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
   }
 
   @Test
