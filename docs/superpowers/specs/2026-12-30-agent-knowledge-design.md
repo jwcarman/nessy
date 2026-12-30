@@ -138,7 +138,7 @@ only ever part of an agent's knowledge. Not *notes*, because the notebook has th
 | | Evidence | Facts |
 |---|---|---|
 | About | one call | the agent |
-| Added by | enrichers and the approver | tools and new input |
+| Added by | enrichers | tools and new input |
 | Shape | by name, as text or JSON, as today | the application's own types |
 | Read by | whoever approves, and later whoever audits | the tool hook, enrichers, the model, pages |
 | Lasts | with the record of that decision | as long as the agent |
@@ -151,8 +151,14 @@ The approver is given only the request, as today, which has two advantages:
 
 - One approver can serve agents of several kinds.
 - The evidence is saved with the decision, so what was known then is on record even if a fact is refuted later.
-  It is also kept from before the approver is asked, so an answer given before the approver has returned is
-  saved with it too. Only what the approver itself adds is missing then.
+
+**The evidence is closed before the approver is asked** (James, 2026-12-30). It is gathered once, saved, and
+given to the approver, which can't add to it. If the approver fails, it is asked again with the same evidence,
+because a person may still answer the first request. So what is saved with a decision is what the approver was
+given, however early the answer comes. An approver explains itself in its answer: who decided, and why not.
+
+`PolicyApprover` and the approver that `Risk` makes both add evidence before they hand a request on, so the new
+harness refuses them until they are changed. How is to be decided when those modules move over.
 
 An enricher that throws is treated like an approver that throws: asking for the approval is tried three times,
 and then the call isn't approved.

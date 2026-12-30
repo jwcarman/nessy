@@ -47,16 +47,20 @@ final class ApprovalTasks {
     this.transactions = transactions;
   }
 
-  /** Every attempt at a task has the same id. Each asks anew, so the last one's evidence counts. */
-  void save(AgentId agentId, IdempotencyKey key, String taskId, ObjectNode evidence) {
-    transactions.executeWithoutResult(status ->
+  /**
+   * Saves the evidence that a task is about to ask with, unless an earlier attempt has already
+   * saved some, and returns what is saved. Every attempt at a task has the same id.
+   */
+  ObjectNode save(AgentId agentId, IdempotencyKey key, String taskId, ObjectNode evidence) {
+    return transactions.execute(status ->
         jdbc.sql(
                 """
                 INSERT INTO nessy_approval_task
                   (agent_type, agent_id, idempotency_key, task_id, evidence)
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (agent_type, agent_id, idempotency_key)
-                DO UPDATE SET evidence = EXCLUDED.evidence
+                DO UPDATE SET task_id = EXCLUDED.task_id
+                RETURNING evidence
                 """)
             .params(
                 type.value(),
@@ -64,7 +68,8 @@ final class ApprovalTasks {
                 key.value(),
                 UUID.fromString(taskId),
                 EVIDENCE.encode(evidence))
-            .update());
+            .query((row, n) -> EVIDENCE.decode(row.getBytes("evidence")))
+            .single());
   }
 
   Optional<Asking> find(AgentId agentId, IdempotencyKey key) {

@@ -429,20 +429,26 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               "there is no tool named '" + effect.toolName().value() + "'"));
     }
     var asked = find(agentId, effect.requestSeq(), effect.callId());
-    var request =
-        new ApprovalRequest(
-            type,
-            agentId,
-            effect.turn(),
-            effect.callId(),
-            key,
-            effect.toolName(),
-            asked.call().arguments(),
-            asked.action(),
-            Instant.now(),
-            context.deadline());
-    enrichers.forEach(enricher -> enricher.enrich(request));
-    knowledge.enrich(request);
+    Function<ObjectNode, ApprovalRequest> requestWith =
+        evidence ->
+            new ApprovalRequest(
+                type,
+                agentId,
+                effect.turn(),
+                effect.callId(),
+                key,
+                effect.toolName(),
+                asked.call().arguments(),
+                asked.action(),
+                Instant.now(),
+                context.deadline(),
+                evidence);
+    // A person may still answer an earlier attempt, so every attempt asks with the same evidence.
+    var gathered =
+        approvals
+            .find(agentId, key)
+            .map(ApprovalTasks.Asking::evidence)
+            .orElseGet(() -> gather(requestWith.apply(JsonNodeFactory.instance.objectNode())));
     // An answer to an earlier attempt may have come while this one was gathering evidence.
     if (!isDue(
         agentId,
@@ -453,12 +459,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       return TaskOutcome.done();
     }
     // Before the approver is asked, because the answer may come before it returns.
-    approvals.save(agentId, key, context.taskId(), request.evidence());
+    var evidence = approvals.save(agentId, key, context.taskId(), gathered);
     var answer =
         Objects.requireNonNull(
-            binding.get().approver().approve(request), "an approver must return an answer");
-    // Taken after the approver has answered, so what it added while deciding is in it.
-    ObjectNode evidence = request.evidence().deepCopy();
+            binding.get().approver().approve(requestWith.apply(ClosedEvidence.of(evidence))),
+            "an approver must return an answer");
     return switch (answer) {
       case Awaited.Ready<ApprovalResult>(var result) -> {
         approvals.remove(agentId, key);
@@ -475,6 +480,12 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                   context.deadline(),
                   evidence));
     };
+  }
+
+  private ObjectNode gather(ApprovalRequest request) {
+    enrichers.forEach(enricher -> enricher.enrich(request));
+    knowledge.enrich(request);
+    return request.evidence();
   }
 
   private TaskOutcome<AgentCommand> call(

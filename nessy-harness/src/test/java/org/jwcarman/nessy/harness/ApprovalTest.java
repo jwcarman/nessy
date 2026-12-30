@@ -37,8 +37,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -49,6 +47,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.TellOutcome;
+import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -67,6 +66,8 @@ import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -95,6 +96,10 @@ class ApprovalTest {
   }
 
   private TellHarness<String> harness(Timing timing, Approver approver) {
+    return harness(timing, approver, _ -> {});
+  }
+
+  private TellHarness<String> harness(Timing timing, Approver approver, ApprovalEnricher enricher) {
     factory = Harnesses.factory(timing);
     var pay =
         tool(
@@ -111,6 +116,7 @@ class ApprovalTest {
                 .instructions("You pay bills.")
                 .inference(model, OPTIONS)
                 .tools(pay, approver)
+                .enricher(enricher)
                 .whenTurnEnds(turns));
   }
 
@@ -348,12 +354,7 @@ class ApprovalTest {
 
   @Test
   void the_evidence_an_approver_was_shown_is_on_the_events() {
-    var harness =
-        harness(request -> {
-          request.evidence("limit", "500");
-          inbox.add(request);
-          return Awaited.deferred();
-        });
+    var harness = harness(QUICK, askingAPerson(), request -> request.evidence("limit", "500"));
 
     harness.tell(agent, "pay it");
     var request = theRequest();
@@ -374,11 +375,7 @@ class ApprovalTest {
 
   @Test
   void the_evidence_of_an_approver_that_answers_at_once_is_on_the_event() {
-    var harness =
-        harness(request -> {
-          request.evidence("limit", "500");
-          return Awaited.ready(ApprovalResult.approved());
-        });
+    var harness = harness(QUICK, Approver.allow(), request -> request.evidence("limit", "500"));
 
     harness.tell(agent, "pay it");
     turns.atLeast(1);
@@ -537,7 +534,7 @@ class ApprovalTest {
 
     assertThat(ran).containsExactly("first plain", "second plain", "first typed", "second typed");
     assertThat(enriched).hasSize(1);
-    assertThat(enriched.getFirst()).isSameAs(request);
+    assertThat(enriched.getFirst().idempotencyKey()).isEqualTo(request.idempotencyKey());
     var context = seen.getFirst();
     assertThat(context.agentId()).isEqualTo(agent);
     assertThat(context.turn()).isEqualTo(request.turn());
@@ -740,82 +737,157 @@ class ApprovalTest {
   }
 
   @Test
-  void an_early_answer_to_a_second_attempt_has_the_evidence_of_that_attempt() {
-    factory = Harnesses.factory();
-    var attempts = new AtomicInteger();
-    Approver failsOnceThenAnswersItself =
-        request -> {
-          if (attempts.get() == 1) {
-            throw new IllegalStateException("not yet");
-          }
-          factory
-              .replies()
-              .approve(type, agent, request.idempotencyKey(), ApprovalResult.approved());
-          return Awaited.deferred();
-        };
+  void a_retry_asks_with_the_evidence_that_was_gathered_first() {
+    var gathered = new AtomicInteger();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .tools(Harnesses.echo("pay"), failsOnceThenAnswersItself)
-                    .whenTurnEnds(turns)
-                    .enricher(request ->
-                        request.evidence("attempt", "no. " + attempts.incrementAndGet())));
+        harness(
+            QUICK,
+            request -> {
+              inbox.add(request);
+              if (inbox.size() == 1) {
+                throw new IllegalStateException("sent, then lost");
+              }
+              return Awaited.deferred();
+            },
+            request -> request.evidence("gathered", "no. " + gathered.incrementAndGet()));
 
     harness.tell(agent, "pay it");
+    await().atMost(LIMIT).until(() -> approvalDeferrals(harness) == 1);
+    answer(theRequest(), ApprovalResult.approved());
     turns.atLeast(1);
 
-    assertThat(running(harness).events(agent))
-        .filteredOn(AgentEvent.ToolApproved.class::isInstance)
-        .extracting(
-            event -> ((AgentEvent.ToolApproved) event).evidence().path("attempt").asString())
-        .containsExactly("no. 2");
+    assertThat(inbox)
+        .extracting(request -> request.evidence("gathered").orElseThrow().asString())
+        .containsExactly("no. 1", "no. 1");
+    assertThat(evidenceOfTheApproval(harness).path("gathered").asString()).isEqualTo("no. 1");
+    assertThat(gathered).hasValue(1);
   }
 
   @Test
-  void a_call_answered_while_a_second_attempt_enriches_leaves_no_row_behind() {
-    factory = Harnesses.factory();
-    var attempts = new AtomicInteger();
-    var asks = new AtomicInteger();
-    var keys = new AtomicReference<IdempotencyKey>();
-    Approver sendsThenFails =
-        request -> {
-          if (asks.incrementAndGet() == 1) {
-            keys.set(request.idempotencyKey());
-            throw new IllegalStateException("sent, then lost");
-          }
-          return Awaited.deferred();
-        };
+  void an_approver_cannot_add_evidence() {
+    var refusals = new CopyOnWriteArrayList<RuntimeException>();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .tools(Harnesses.echo("pay"), sendsThenFails)
-                    .whenTurnEnds(turns)
-                    .enricher(request -> {
-                      if (attempts.incrementAndGet() == 2) {
-                        factory
-                            .replies()
-                            .approve(type, agent, keys.get(), ApprovalResult.approved());
-                      }
-                    }));
+        harness(
+            QUICK,
+            request -> {
+              try {
+                request.evidence("mine", "yes");
+              } catch (UnsupportedOperationException e) {
+                refusals.add(e);
+              }
+              return Awaited.ready(ApprovalResult.approved());
+            },
+            request -> request.evidence("limit", "500"));
 
     harness.tell(agent, "pay it");
     turns.atLeast(1);
-    Awaitility.await()
-        .during(Duration.ofSeconds(2))
-        .atMost(Duration.ofSeconds(10))
-        .until(() -> Harnesses.openTasks(agent) == 0);
 
-    assertThat(Harnesses.approvalTasks(agent)).isZero();
+    assertThat(refusals).hasSize(1);
+    assertThat(refusals.getFirst()).hasMessageContaining("ApprovalEnricher");
+    assertThat(evidenceOfTheApproval(harness).propertyNames()).containsExactly("limit");
+  }
+
+  @Test
+  void what_an_approver_does_to_a_part_of_the_evidence_is_not_saved() {
+    var harness =
+        harness(
+            QUICK,
+            request -> {
+              ((ObjectNode) request.evidence("order").orElseThrow()).put("total", 1);
+              return Awaited.ready(ApprovalResult.approved());
+            },
+            request ->
+                request.evidence("order", JsonNodeFactory.instance.objectNode().put("total", 500)));
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    assertThat(evidenceOfTheApproval(harness).path("order").path("total").asInt()).isEqualTo(500);
+  }
+
+  @Test
+  void an_attempt_that_took_too_long_to_gather_asks_with_the_evidence_already_saved() {
+    var first = new SlowFirst();
+    var harness = harness(IMPATIENT, askingAPerson(), first);
+
+    harness.tell(agent, "pay it");
+    await().atMost(LIMIT).until(() -> approvalDeferrals(harness) == 1);
+    first.finish();
+    answer(theRequest(), ApprovalResult.approved());
+    turns.atLeast(1);
+
+    assertThat(inbox)
+        .isNotEmpty()
+        .allSatisfy(request ->
+            assertThat(request.evidence("gathered").orElseThrow().asString()).isEqualTo("no. 2"));
+    assertThat(evidenceOfTheApproval(harness).path("gathered").asString()).isEqualTo("no. 2");
+  }
+
+  @Test
+  void an_attempt_that_took_too_long_to_gather_does_not_ask_about_a_decided_call() {
+    var first = new SlowFirst();
+    var harness = harness(IMPATIENT, askingAPerson(), first);
+
+    harness.tell(agent, "pay it");
+    await().atMost(LIMIT).until(() -> approvalDeferrals(harness) == 1);
+    answer(theRequest(), ApprovalResult.approved());
+    turns.atLeast(1);
+    first.finish();
+
+    await()
+        .during(Duration.ofSeconds(1))
+        .atMost(LIMIT)
+        .until(() -> inbox.size() == 1 && Harnesses.approvalTasks(agent) == 0);
+  }
+
+  private static final Timing IMPATIENT =
+      new Timing(
+          Duration.ofMillis(500), QUICK.approvalPatience(), QUICK.retryPauses(), QUICK.pollEvery());
+
+  /** Gathers evidence, and the first time does not stop until it is told to. */
+  private static final class SlowFirst implements ApprovalEnricher {
+
+    private final AtomicInteger gathered = new AtomicInteger();
+    private final CountDownLatch go = new CountDownLatch(1);
+    private final CountDownLatch gone = new CountDownLatch(1);
+
+    @Override
+    public void enrich(ApprovalRequest request) {
+      int time = gathered.incrementAndGet();
+      if (time == 1) {
+        waitWhateverHappens();
+      }
+      request.evidence("gathered", "no. " + time);
+      if (time == 1) {
+        gone.countDown();
+      }
+    }
+
+    /** Pawl interrupts an attempt that has taken too long, and not everything stops for that. */
+    private void waitWhateverHappens() {
+      while (go.getCount() > 0) {
+        try {
+          go.await();
+        } catch (InterruptedException _) {
+          // Still waiting.
+        }
+      }
+    }
+
+    void finish() {
+      go.countDown();
+      await().atMost(LIMIT).until(() -> gone.getCount() == 0);
+    }
+  }
+
+  private ObjectNode evidenceOfTheApproval(TellHarness<String> harness) {
+    var approved =
+        running(harness).events(agent).stream()
+            .filter(AgentEvent.ToolApproved.class::isInstance)
+            .map(AgentEvent.ToolApproved.class::cast)
+            .toList();
+    assertThat(approved).hasSize(1);
+    return approved.getFirst().evidence();
   }
 
   private long approvalDeferrals(TellHarness<String> harness) {

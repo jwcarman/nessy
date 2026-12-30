@@ -18,7 +18,6 @@ package org.jwcarman.nessy.harness;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import org.jwcarman.codec.Codec;
@@ -41,7 +40,6 @@ import org.jwcarman.varve.Block;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.node.ObjectNode;
 
 /** One kind of agent, however many of them there are: its state machine and its backlog. */
 final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
@@ -182,7 +180,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
               awaiting.requestSeq(),
               call.get().callId(),
               result,
-              evidenceShown(agentId, key).orElse(asking.get().evidence()));
+              asking.get().evidence());
       if (!(machine.reply(agentId.value().toString(), asking.get().taskId(), command)
           instanceof ReplyOutcome.Accepted)) {
         return false;
@@ -207,19 +205,6 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   @Override
   public void close() {
     machine.close();
-  }
-
-  /**
-   * The evidence when the approver said that the answer would come later, with what it had added
-   * itself. There is none until it has said so.
-   */
-  private Optional<ObjectNode> evidenceShown(AgentId agentId, IdempotencyKey key) {
-    return events(agentId).stream()
-        .filter(AgentEvent.ApprovalDeferred.class::isInstance)
-        .map(AgentEvent.ApprovalDeferred.class::cast)
-        .filter(deferred -> deferred.idempotencyKey().equals(key))
-        .map(AgentEvent.ApprovalDeferred::evidence)
-        .findFirst();
   }
 
   private void feed(AgentId agentId) {

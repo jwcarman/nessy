@@ -98,6 +98,9 @@ public final class TellHarnessConfig<I> {
    * Adds evidence to each approval request before the approver is asked. Each one given runs, in
    * order, and before those given in {@link #knowledge}. If it throws, the request is tried three
    * times and then the call is not approved.
+   *
+   * <p>The evidence is then saved and closed. The approver cannot add to it, and if the approver
+   * fails it is asked again with the same evidence.
    */
   public TellHarnessConfig<I> enricher(ApprovalEnricher enricher) {
     enrichers.add(Objects.requireNonNull(enricher, "enricher"));

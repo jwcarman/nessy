@@ -20,7 +20,8 @@
         https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
   <!--
-    The evidence that an approver was asked with, as JSON, for the decision to be saved with.
+    The evidence that an approver is asked with at every attempt, as JSON, and that its decision is
+    saved with.
   -->
   <changeSet id="nessy-harness-add-nessy_approval_task-evidence" author="nessy">
     <addColumn tableName="nessy_approval_task">
