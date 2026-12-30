@@ -1,0 +1,326 @@
+# Knowledge: what an agent has learned, as facts the application can use
+
+Status: approved by James, 2026-12-30. Nothing here is built. It adds to
+`2026-12-29-tell-harness-first-slice-design.md`. The names are approved.
+
+## Why
+
+An application's rules depend on where an agent has got to: which order it is about, whether the customer
+is verified. Today that is only in the conversation, where the model can overlook it and code can't read it.
+
+So the application defines the **facts** that matter. All of an agent's facts are its **knowledge**.
+
+1. Tools establish facts, and refute those that turn out not to be so.
+2. The model is reminded of them, and they decide which tools it is offered.
+3. Enrichers turn the ones that matter to a call into evidence on its approval request.
+4. Approvers decide on the evidence.
+
+What an application already keeps in its own database stays there. An agent that settles one invoice may
+need no knowledge at all.
+
+## What using it looks like
+
+```java
+sealed interface ReturnFact {
+  record ReasonGiven(String reason) implements ReturnFact {}      // the customer said so
+  record OrderConfirmed(OrderId order) implements ReturnFact {}   // the system said so
+  record CustomerVerified() implements ReturnFact {}
+}
+```
+
+A tool takes a context as a parameter, which the model never hears of:
+
+```java
+@ToolMethod("Finds an order by its number")
+Order findOrder(
+    @Schema(description = "The order number") String number,
+    ToolContext<ReturnFact> context) {
+  var order = orders.find(number);
+  context.establish(new OrderConfirmed(order.id()));
+  return order;
+}
+```
+
+The harness is told what the facts are, and everything that depends on them:
+
+```java
+config -> config
+    .knowledge(ReturnFact.class, facts -> facts
+        .knowledgeRenderer(KnowledgeRenderer.eachFact(fact -> switch (fact) {
+          case ReasonGiven(var reason) -> "The customer says the reason is: " + reason;
+          case OrderConfirmed(var order) -> "Order " + order + " is confirmed.";
+          case CustomerVerified() -> "The customer's identity is verified.";
+        }))
+        .factsFromInput((input, context) -> context.establish(new ReasonGiven(input.reason())))
+        .offerToolWhen((tool, context) -> switch (tool.name()) {
+          case "create_return" ->
+              context.knowledge().has(OrderConfirmed.class)
+                  && context.knowledge().has(CustomerVerified.class);
+          default -> true;
+        })
+        .enricher((request, context) ->
+            context.knowledge().latest(OrderConfirmed.class)
+                .ifPresent(fact -> request.evidence("order.confirmed", fact.order().toString()))))
+```
+
+A web page reads knowledge through the factory:
+
+```java
+Knowledge<ReturnFact> known = harnesses.knowledge(type, agentId, ReturnFact.class);
+```
+
+## Names
+
+```java
+interface AgentContext<F> {                          // read only, for everybody but tools and new input
+  AgentId agentId();
+  TurnId turn();
+  Knowledge<F> knowledge();
+}
+
+interface ToolContext<F> extends AgentContext<F> {   // for tools
+  IdempotencyKey idempotencyKey();
+  void establish(F fact);
+  void refute(F fact);
+}
+```
+
+| Name | What it is |
+|---|---|
+| `Knowledge<F>` | What is established now, oldest first: `all()`, `all(Class)`, `latest(Class)`, `has(Class)`. Read only, always |
+| `InputContext<F>` | For `factsFromInput`: an `AgentContext` with `establish`, `refute` and `clearKnowledge` |
+| `KnowledgeRenderer<F>` | `String render(Knowledge<F> known, List<F> refuted)`. `eachFact(...)` makes one from a line for each fact |
+| `knowledge(...)` | On `TellHarnessConfig`, once at most |
+| `knowledgeRenderer`, `factsFromInput`, `offerToolWhen`, `enricher` | Inside `knowledge(...)`, where the type of the facts is known |
+| `harnesses.knowledge(type, agentId, factType)` | For everybody outside a harness |
+
+`TellHarnessConfig` also gets today's `enricher(ApprovalEnricher)`, unchanged, for those that use no facts, like
+the risk module's. They run first.
+
+James approved these names on 2026-12-30. "Knowledge" often means a library of documents that an agent searches;
+here it never does.
+
+Three more came out of Fable's review, and James approved them the same day:
+
+- `KnowledgeConfig<I, F>`: what `knowledge(...)` configures.
+- `KnowledgeEnricher<F>`: an enricher that is also given an `AgentContext<F>`.
+- `ToolContexts.resolver()`: the Varve resolver that hands a method its `ToolContext`.
+
+`offerToolWhen` takes a `BiPredicate<ToolDescriptor, AgentContext<F>>` and needs no type of its own.
+
+## Who sees knowledge
+
+| Who | How | When |
+|---|---|---|
+| Tools | `ToolContext`: read, establish, refute | with this |
+| New input (`factsFromInput`) | `InputContext`: the same, and `clearKnowledge` | with this |
+| The tool hook, enrichers | `AgentContext`, read only | with this |
+| The model | what the `knowledgeRenderer` makes of the facts | with this |
+| The application, such as a web page | `harnesses.knowledge(...)`, read only, as it is now | with this |
+| Memory, state and ambient sources | `AgentContext`, so that what they look up can depend on what is known | when the new harness has them |
+| Lifecycle events | read only, as it was at that event | when there are lifecycle events |
+
+**Not approvers,** which decide on the evidence. **Not yet the input renderer or the turn policy:** the renderer
+is also tried when an input is told, before its turn has begun, and nothing needs either so far.
+
+## Facts become evidence
+
+What `ApprovalRequest` calls `facts()` today becomes its **evidence** (James, 2026-12-30), so that a fact is
+only ever part of an agent's knowledge. Not *notes*, because the notebook has those.
+
+| | Evidence | Facts |
+|---|---|---|
+| About | one call | the agent |
+| Added by | enrichers and the approver | tools and new input |
+| Shape | by name, as text or JSON, as today | the application's own types |
+| Read by | whoever approves, and later whoever audits | the tool hook, enrichers, the model, pages |
+| Lasts | with the record of that decision | as long as the agent |
+
+**Facts are typed because one application owns them. Evidence isn't, because many contribute to it:** the
+application, the risk module, a policy engine that wants JSON.
+
+**The enricher is where one becomes the other.** It belongs to a harness, so it can know that harness's facts.
+The approver is given only the request, as today, which has two advantages:
+
+- One approver can serve agents of several kinds.
+- The evidence is saved with the decision, so what was known then is on record even if a fact is refuted later.
+
+An enricher that throws is treated like an approver that throws: asking for the approval is tried three times,
+and then the call isn't approved. The new harness has no enrichers yet, so they come with this.
+
+**The rename comes first, as a change of its own.** It touches the public API, the core's commands, the saved
+events, the approval modules and the watchman. In the core only names change, and no behaviour. The database is
+recreated, as for any new shape. `nessy-ap` has to follow.
+
+## Rules for facts
+
+- **A fact is a small record in one flat, sealed family.** The compiler then notices a fact that nobody
+  described. A family that isn't sealed, or has anything but records in it, or two with one name, is refused
+  when the harness is made.
+- **What was said and what was confirmed are different types.** Evidence should come from what was confirmed.
+  Nessy can't check this, so the guide has to say it.
+- **Facts are never edited.** Tools that run side by side can't overwrite each other. When somebody changes
+  their mind, a newer fact is established and `latest` returns it.
+- **Refuting is not forgetting.** A refuted fact is no longer in the knowledge, but the model is told that it
+  is no longer so, for as long as it can still see the turn where it was established.
+- **Establishing what is already established does nothing,** and neither does refuting what isn't. Records are
+  compared with `equals`. If two tools side by side disagree, the one whose result is saved last wins.
+- **A tool sees its own changes at once, and nobody else's.** Its knowledge is what was known when it started,
+  with what it has since established or refuted.
+- **Only tools and new input change knowledge.** Everybody else only reads it, and the types say so.
+- **Knowledge lives as long as its agent.** An agent whose turns are separate jobs calls `clearKnowledge()` in
+  `factsFromInput`. Those facts weren't wrong, only about something else, so the model isn't told they were
+  refuted.
+- **Prefer facts that were looked up.** After a refund, look the order up again instead of assuming how it is
+  now. This is advice, because Nessy can't tell which tools only read.
+
+## How a fact is saved
+
+A tool runs outside any transaction, as today. What it establishes or refutes is kept aside until it returns.
+Then, in one transaction:
+
+1. lock the agent's backlog, as everything else that tells an agent does;
+2. tell the machine that the call is complete;
+3. if the machine recorded that, save the changes. If it ignored it, drop them.
+
+The task then tells Pawl that it is done. So a call's result and its facts are saved together or not at all.
+The changes are also dropped if the tool throws or returns a failure.
+
+This differs from the first slice, where the task hands Pawl a command and Pawl saves it. Joining the two
+means telling the machine directly, as taking the next input does. Pawl then no longer turns away an attempt
+it had given up on. The core still does: it takes one result for each call, and ignores any that come after.
+
+A crash just after that transaction leaves a task that Pawl gives up on later. The core ignores what it then
+says, and the log must not claim that nobody knows whether the call was made.
+
+**Facts from new input:** `factsFromInput` is called when the turn starts, not when the input is told, and
+before the machine is told. The backlog is locked and the agent is idle, so the turn's number is already
+certain. The changes are saved in that same transaction, once the turn has started. It may run again if that
+rolls back, so it must only compute. If it throws, the input is treated like one that can't be rendered.
+
+**Where:** a new table, `nessy_fact`, one row for each fact: the agent, the simple name of its record, its
+JSON, the turn and call it came from, and the number of the event it was saved with. When a fact is refuted,
+or the knowledge is cleared, the row stays and gets the number of the event that ended it, and which of the
+two it was. So what was known at any event can be read later. The context of a turn that is under way needs
+that too.
+
+**The core's behaviour is not touched.** `AgentState` holds no facts and decides nothing by them, as with the
+backlog.
+
+A fact that can't be read, because its type was renamed or deleted, is an error and not skipped. The one that
+was skipped might have been the reason to say no. Nessy reads the facts before it runs a tool. If it can't, or
+if the method asks for another family than the harness has, the tool isn't run. The model is told that the
+call failed and that nothing was done, and the log names the cause.
+
+## How the model sees it
+
+The `knowledgeRenderer` turns knowledge into text. It is given all that is known, because one fact can change
+how another should read: a newer reason replaces an older one. It is also given what was refuted, for as long
+as the turn that established it is in the context, and unless it was established again or the knowledge was
+cleared. `KnowledgeRenderer.eachFact` is the simple one: a line for each fact, in order, and the refuted ones
+under "No longer true". Without a renderer, or when it returns an empty text, the model is shown nothing. The
+section's kind is `knowledge`.
+
+Nessy decides where the text goes, in the step that calls the model:
+
+- **As the turn began:** in the context's `state`, the same for the whole turn.
+- **After a round of calls that changed something:** the renderer's text as it is then, as ambient information
+  on that exchange. Nothing is added when nothing changed. These are not repeated once the turn is history,
+  because the next turn's `state` has the current facts.
+
+Both can be worked out again from the event numbers, so nothing more is saved. `state` can't simply be
+updated during a turn: it comes before the active turn, and Varve says that whatever is there must stay as it
+was, or the vendor's cache and the model's reasoning may be lost.
+
+The renderer must give the same text for the same facts. No clocks and no lookups.
+
+## Which tools are offered
+
+`offerToolWhen` is asked before every model call, and answers yes or no for each tool. The tools offered are:
+
+- those it says yes to, **and**
+- those called in any turn of the context, whatever it says. Models and vendors do badly when a past call
+  names a tool that isn't there.
+
+**So a tool that was called once stays offered** for as long as that turn is in the context. Until there is
+compaction, that is for good, even after `clearKnowledge`. This is another reason why it can't be a safeguard.
+
+Nessy works this out itself and hands Varve the list, so Varve needs no change. If it proves out, a builder
+that does it can go into Varve.
+
+Without `offerToolWhen`, all tools are offered, which is right for an agent with few.
+
+- **It says what is useful, not what is allowed.** A call to a tool that wasn't offered goes to its approver
+  like any other. Anything that must not happen has to be denied there, on the evidence.
+- **It should go by facts and not by guesses.** In one benchmark, picking tools by keyword did worse than
+  showing all of them (arXiv 2606.15508).
+- **A tool that is gone but was called before** is offered as a stand-in: its name, and "No longer available".
+  A call to it fails, as a call to an unknown tool does today.
+- **If it throws,** that attempt at the model call fails and is made again, three times at most.
+- **Tools go at the front of the request,** so a different set may cost the vendor's cache and some reasoning.
+  Adding a tool partway through, which keeps both, comes later (see below).
+
+## What tools are told
+
+Its `ToolContext`: which agent and turn it is running for, the idempotency key, and the knowledge. The model
+never hears of it, and sees only what the `knowledgeRenderer` makes of the facts. This also does what the first
+slice left open, giving tools the idempotency key.
+
+- **Annotated methods** take it as a parameter. Varve allows that through a parameter resolver, which Nessy
+  supplies and the application adds when it makes its tools.
+- **Other tools can't have it yet:** those written by hand against `Tool`, and those from an MCP server. They
+  run as they do today, and establish nothing. An annotated method can wrap one.
+- **A harness without knowledge** still gives the agent, the turn and the idempotency key, to a method that
+  asks for a `ToolContext<?>`.
+
+## Risks
+
+- **A fact can get a model to refuse.** A refused turn leaves the history, but its facts stay and are shown on
+  every call. If one of them is the cause, every later turn is refused too. The warning at three refusals in a
+  row should therefore name the kinds of fact the agent has, and never what they hold.
+- **Facts can hold what a stranger typed.** The model reads them, so a description should present them as what
+  was said, not as instructions.
+- **Nothing limits how many there are.** The application clears them or describes fewer.
+- **Evidence is a snapshot.** Calls of one round are approved side by side, so an enricher may or may not see
+  what another call of that round establishes. An approval can also wait for days, and a fact refuted
+  meanwhile doesn't stop the call. A tool that does something critical should check again when it runs.
+
+## Left out
+
+- Adding tools partway through a turn without losing the cache. Anthropic documents it. OpenAI's docs don't
+  say whether it works after a tool result, and Gemini allows it only through its own tool search. It needs a
+  trial with real vendors.
+- Built-in tool search, groups of tools, and taking a tool away.
+- Facts that expire, and facts shared between agents.
+- Deleting an agent's facts when it is terminated, until `terminate` can be reached.
+
+## Done when
+
+On Postgres, with a scripted model:
+
+1. A tool establishes a fact, and the next model call shows it and offers a tool that needs it.
+2. Two tools side by side each establish a fact, and both are there.
+3. A tool that throws, or returns a failure, changes nothing.
+4. A process killed before the result is saved leaves neither result nor fact. Killed after, it leaves both,
+   and the tool isn't run again.
+5. A slow attempt that ends after its call was given up on changes nothing.
+6. Two attempts at a repeatable tool save the facts of one of them.
+7. A tool called earlier is offered though `offerToolWhen` says no, also after `clearKnowledge`, and one that
+   no longer exists is offered as a stand-in.
+8. An approver denies a call because the evidence lacks a confirmed fact, though the customer claimed it. The
+   evidence is in the saved decision.
+9. The context of a second call in a turn begins exactly as the first did, up to the active turn, when the
+   offered tools are the same.
+10. A refuted fact is gone from the knowledge, the model is told, in the next turn too, and knowledge read as
+    of an earlier event still has it. After `clearKnowledge` it is gone too, and the model is told nothing.
+11. An enricher that throws leaves its call unapproved.
+12. A method that asks for the wrong family of facts isn't run, and the model is told that nothing was done.
+13. An input whose facts can't be made doesn't lose the input told behind it.
+14. Every test of the core passes, with nothing changed but the renamed evidence.
+
+## Where the idea comes from
+
+LedgerAgent (arXiv 2606.20529) keeps typed records of what an agent looked up, shows them on every call, and
+checks them in code before anything is changed. Agents passed the same task four times out of four more often
+on average, though one model did worse in one of the four areas. Rule engines, Rasa's slots and Embabel's
+blackboard are older relatives.

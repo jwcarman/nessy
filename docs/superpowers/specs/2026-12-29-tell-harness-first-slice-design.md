@@ -138,6 +138,8 @@ Any tool calls the model makes in these checks are not run.
 ## Left out, and when it comes
 
 - **Next:** compaction, then state, memory and ambient.
+- **In a draft of its own:** knowledge and choosing which tools to offer, in
+  `2026-12-30-agent-knowledge-design.md`.
 - **Before anything real runs on it:** acting on the refusal count, telling the model what a refused turn's tools
   did, and giving tools the idempotency key.
 - **In the core already, and not yet reachable from the harness:** `terminate`, tools that answer late, turn rows
