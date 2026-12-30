@@ -461,7 +461,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         approvals
             .find(agentId, key)
             .map(ApprovalTasks.Asking::evidence)
-            .orElseGet(() -> gather(requestWith.apply(JsonNodeFactory.instance.objectNode())));
+            .orElseGet(() ->
+                gather(
+                    requestWith.apply(JsonNodeFactory.instance.objectNode()),
+                    binding.get().enrichers()));
     // Before the approver is asked, because the answer may come before it returns.
     var evidence = approvals.save(agentId, key, context.taskId(), gathered);
     // An answer to an earlier attempt may have come while this one was gathering evidence. Looked
@@ -497,9 +500,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     };
   }
 
-  private ObjectNode gather(ApprovalRequest request) {
+  private ObjectNode gather(ApprovalRequest request, List<ApprovalEnricher> ofTheTool) {
     enrichers.forEach(enricher -> enricher.enrich(request));
     knowledge.enrich(request);
+    ofTheTool.forEach(enricher -> enricher.enrich(request));
     return request.evidence();
   }
 

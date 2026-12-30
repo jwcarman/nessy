@@ -20,8 +20,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.jwcarman.nessy.api.tool.Approver;
-import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolDescriptor;
 import org.jwcarman.varve.ToolResult;
@@ -33,7 +31,7 @@ import org.jwcarman.varve.tool.Toolbox;
 final class Bindings {
 
   /** A source of tools as it was offered. */
-  record Offer(ToolSource source, Approver approver, Optional<TaskPolicy> policy) {}
+  record Offer(ToolSource source, Binding binding) {}
 
   private final Toolbox toolbox;
   private final Map<String, Binding> byName;
@@ -54,7 +52,7 @@ final class Bindings {
     for (Offer offer : offers) {
       for (Tool tool : offer.source().tools()) {
         tools.add(tool);
-        bindings.add(new Binding(offer.approver(), offer.policy()));
+        bindings.add(offer.binding());
       }
     }
     var toolbox = Toolbox.of(tools);

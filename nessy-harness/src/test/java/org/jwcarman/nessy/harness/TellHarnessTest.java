@@ -1011,6 +1011,33 @@ class TellHarnessTest {
     }
 
     @Test
+    void of_a_tool_with_settings_of_its_own_is_tried_as_they_say() {
+      var attempts = new AtomicInteger();
+      var model = new ScriptedModel(callingThenAnswering(call("a", "read")));
+      var flaky =
+          tool(
+              "read",
+              it -> {
+                if (attempts.incrementAndGet() == 1) {
+                  throw new IllegalStateException("try me again");
+                }
+                return ToolResult.of(it, "found");
+              });
+      var harness =
+          harness(
+              model,
+              config ->
+                  config.tools(
+                      flaky, Approver.allow(), tools -> tools.taskPolicy(TaskPolicy.retrying(3))));
+
+      harness.tell(agent, note("one"));
+
+      assertThat(resultsOf(turns.atLeast(1).getFirst()))
+          .containsExactly(ToolResult.of(call("a", "read"), "found"));
+      assertThat(attempts).hasValue(2);
+    }
+
+    @Test
     void runs_beside_the_others_of_its_round() {
       var barrier = new CyclicBarrier(2);
       Function<Block.ToolCall, ToolResult> together =

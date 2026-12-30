@@ -15,9 +15,11 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.util.List;
 import java.util.Optional;
+import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.pawl.TaskPolicy;
 
-/** How one tool is used: who approves its calls, and how hard to try them. */
-record Binding(Approver approver, Optional<TaskPolicy> policy) {}
+/** How one tool is used: who approves its calls, on what evidence, and how hard to try them. */
+record Binding(Approver approver, List<ApprovalEnricher> enrichers, Optional<TaskPolicy> policy) {}

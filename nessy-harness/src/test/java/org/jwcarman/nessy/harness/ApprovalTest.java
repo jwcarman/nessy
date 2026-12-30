@@ -543,6 +543,98 @@ class ApprovalTest {
   }
 
   @Test
+  void the_enrichers_of_a_tool_run_last_and_for_that_tool_alone() {
+    var ran = new CopyOnWriteArrayList<String>();
+    factory = Harnesses.factory();
+    var both = new ScriptedModel(callingThenAnswering(PAY, call("b", "read")));
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(both, OPTIONS)
+                    .tools(
+                        Harnesses.echo("pay"),
+                        Approver.allow(),
+                        tools ->
+                            tools
+                                .enricher(request -> ran.add(request.toolName() + " first of pay"))
+                                .enricher(
+                                    request -> ran.add(request.toolName() + " second of pay")))
+                    .tools(Harnesses.echo("read"), Approver.allow())
+                    .whenTurnEnds(turns)
+                    .knowledge(
+                        ReturnFact.class,
+                        facts ->
+                            facts.enricher(
+                                (request, context) -> ran.add(request.toolName() + " typed")))
+                    .enricher(request -> ran.add(request.toolName() + " plain")));
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    assertThat(ran)
+        .filteredOn(line -> line.startsWith("pay"))
+        .containsExactly("pay plain", "pay typed", "pay first of pay", "pay second of pay");
+    assertThat(ran)
+        .filteredOn(line -> line.startsWith("read"))
+        .containsExactly("read plain", "read typed");
+  }
+
+  /** Works out a verdict from the evidence, and then acts on it, as a policy does. */
+  private static final class Limit implements ApprovalEnricher, Approver {
+
+    @Override
+    public void enrich(ApprovalRequest request) {
+      var risk = request.evidence("risk").orElseThrow().asString();
+      request.evidence("limit.verdict", risk.equals("high") ? "ask" : "allow");
+    }
+
+    @Override
+    public Awaited<ApprovalResult> approve(ApprovalRequest request) {
+      return request
+          .evidence("limit.verdict")
+          .filter(verdict -> verdict.asString().equals("allow"))
+          .map(_ -> Awaited.ready(ApprovalResult.approved()))
+          .orElseGet(() -> Awaited.ready(ApprovalResult.denied("over the limit")));
+    }
+  }
+
+  @Test
+  void an_approver_that_is_also_an_enricher_of_its_tools_decides_on_what_it_worked_out() {
+    var limit = new Limit();
+    factory = Harnesses.factory();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(model, OPTIONS)
+                    .tools(
+                        Harnesses.echo("pay"),
+                        limit,
+                        tools ->
+                            tools
+                                .enricher(request -> request.evidence("risk", "high"))
+                                .enricher(limit))
+                    .whenTurnEnds(turns));
+
+    harness.tell(agent, "pay it");
+
+    assertThat(resultsOfTheTurn())
+        .containsExactly(ToolResult.failed(PAY, "Not done: over the limit"));
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolDenied.class::isInstance)
+        .extracting(
+            event -> ((AgentEvent.ToolDenied) event).evidence().path("limit.verdict").asString())
+        .containsExactly("ask");
+  }
+
+  @Test
   void an_enricher_that_keeps_failing_leaves_the_call_unapproved_and_the_approver_unasked() {
     var tried = new AtomicInteger();
     factory = Harnesses.factory();

@@ -18,7 +18,6 @@ package org.jwcarman.nessy.harness;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.BiConsumer;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Customizer;
@@ -78,26 +77,33 @@ public final class TellHarnessConfig<I> {
 
   /** Tools that run once, and who says whether each call may be made. */
   public TellHarnessConfig<I> tools(ToolSource source, Approver approver) {
-    return offer(source, approver, Optional.empty());
+    return tools(source, approver, Customizer.withDefaults());
   }
 
-  /**
-   * Tools with a policy of their own. {@code TaskPolicy.retrying(n)} is for tools that are safe to
-   * repeat.
-   *
-   * <p>The policy replaces the harness's own, attempt timeout included: an attempt has 10 minutes
-   * without a policy, and 1 minute with {@code TaskPolicy.retrying(n)} unless {@code
-   * attemptTimeout} says otherwise. An attempt that outlives it is presumed lost and nothing stops
-   * it, so a tool that takes longer may be running several times at once.
-   */
+  /** Tools with a policy of their own, as {@link ToolsConfig#taskPolicy} explains. */
   public TellHarnessConfig<I> tools(ToolSource source, Approver approver, TaskPolicy policy) {
-    return offer(source, approver, Optional.of(policy));
+    Objects.requireNonNull(policy, "policy");
+    return tools(source, approver, settings -> settings.taskPolicy(policy));
+  }
+
+  /** Tools with settings of their own, such as enrichers that only they need. */
+  public TellHarnessConfig<I> tools(
+      ToolSource source, Approver approver, Customizer<ToolsConfig> customizer) {
+    Objects.requireNonNull(source, "source");
+    Objects.requireNonNull(approver, "approver");
+    Objects.requireNonNull(customizer, "customizer");
+    var settings = new ToolsConfig();
+    customizer.customize(settings);
+    tools.add(
+        new Bindings.Offer(
+            source, new Binding(approver, List.copyOf(settings.enrichers), settings.taskPolicy)));
+    return this;
   }
 
   /**
    * Adds evidence to each approval request before the approver is asked. Each one given runs, in
-   * order, and before those given in {@link #knowledge}. If it throws, the request is tried three
-   * times and then the call is not approved.
+   * order, before those given in {@link #knowledge} and those of {@link ToolsConfig#enricher}. If
+   * it throws, the request is tried three times and then the call is not approved.
    *
    * <p>The evidence is then saved and closed. The approver cannot add to it, and if the approver
    * fails it is asked again with the same evidence.
@@ -136,16 +142,6 @@ public final class TellHarnessConfig<I> {
     var settings = new KnowledgeConfig<I, F>(type);
     customizer.customize(settings);
     this.knowledge = settings;
-    return this;
-  }
-
-  private TellHarnessConfig<I> offer(
-      ToolSource source, Approver approver, Optional<TaskPolicy> policy) {
-    tools.add(
-        new Bindings.Offer(
-            Objects.requireNonNull(source, "source"),
-            Objects.requireNonNull(approver, "approver"),
-            policy));
     return this;
   }
 }

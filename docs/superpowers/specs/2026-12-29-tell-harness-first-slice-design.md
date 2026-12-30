@@ -77,6 +77,7 @@ harnesses.replies().approve(type, agentId, idempotencyKey, ApprovalResult.approv
 | `turnPolicy(...)` | today's Nessy, with its default of `TurnPolicy.calls(20, 25)` |
 | **`whenTurnEnds(...)`** | **new.** Without it nobody could see an answer. It is saved work, so it may be called twice, and is called again if it throws |
 | **`tools(source, approver)`** | **new shape.** Tools and approver go in together, so a tool without an approver doesn't compile |
+| **`ToolsConfig`** | **new, 2026-12-30.** `tools(source, approver, tools -> ...)`: enrichers and a `taskPolicy` for the tools of one source |
 
 Different rules for tools of one source use Varve's `only`: `.tools(mcp.only("search"), Approver.allow())`.
 

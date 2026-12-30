@@ -158,7 +158,23 @@ because a person may still answer the first request. So what is saved with a dec
 given, however early the answer comes. An approver explains itself in its answer: who decided, and why not.
 
 `PolicyApprover` adds evidence when it hands a request on, and the approver that `Risk` makes always does, so the
-new harness refuses that until they are changed. How is to be decided when those modules move over.
+new harness refuses that until they are changed. Each
+will be an enricher of its tools as well as their approver: it works out its verdict as evidence, and then acts on
+it. An approver that finds no verdict denies the call.
+
+**Tools may have enrichers of their own** (James, 2026-12-30), for evidence that only their approver needs:
+
+```java
+.enricher(principal)                                     // every call
+.tools(orders, Approver.allow())
+.tools(payments, policy, tools -> tools
+    .enricher(risk)                                      // these tools alone
+    .enricher(policy))
+```
+
+The harness's enrichers run first, then those that use facts, then the tool's own, so a policy reads all that was
+gathered before it. A tool's own enrichers are given no facts, because `tools` doesn't know their type. An
+enricher that needs both is given in `knowledge(...)` and asks the request for its `toolName()`.
 
 An enricher that throws is treated like an approver that throws: asking for the approval is tried three times,
 and then the call isn't approved.

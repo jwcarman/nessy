@@ -87,7 +87,7 @@ public final class KnowledgeConfig<I, F> {
 
   /**
    * Adds evidence to each approval request from what is known. Each one given runs, in order, after
-   * those that {@link TellHarnessConfig#enricher} was given.
+   * those that {@link TellHarnessConfig#enricher} was given and before those of one tool.
    */
   public KnowledgeConfig<I, F> enricher(KnowledgeEnricher<F> enricher) {
     enrichers.add(Objects.requireNonNull(enricher, "enricher"));
