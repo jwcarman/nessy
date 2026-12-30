@@ -163,8 +163,9 @@ recreated, as for any new shape. `nessy-ap` has to follow.
   their mind, a newer fact is established and `latest` returns it.
 - **Refuting is not forgetting.** A refuted fact is no longer in the knowledge, but the model is told that it
   is no longer so, for as long as it can still see the turn where it was established.
-- **Establishing what is already established does nothing,** and neither does refuting what isn't. Records are
-  compared with `equals`. If two tools side by side disagree, the one whose result is saved last wins.
+- **Establishing what is already established does nothing,** unless a newer fact of its type is known. Then it
+  becomes the newest, so that a customer who changes their mind and changes it back is heard (James, 2026-12-30).
+  Refuting what isn't established does nothing. Records are compared with `equals`. If two tools side by side disagree, the one whose result is saved last wins.
 - **A tool sees its own changes at once, and nobody else's.** Its knowledge is what was known when it started,
   with what it has since established or refuted.
 - **Only tools and new input change knowledge.** Everybody else only reads it, and the types say so.
