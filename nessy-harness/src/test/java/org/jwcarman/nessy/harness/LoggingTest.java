@@ -41,6 +41,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
@@ -306,6 +307,114 @@ class LoggingTest {
 
     assertThat(tool.calls).hasValue(2);
     assertThat(said).anyMatch(line -> line.contains("was not run"));
+    assertThat(said).noneMatch(line -> line.contains("SECRET"));
+  }
+
+  /** A fact that is known, stored under a name that the family no longer has. */
+  private static void storeOneThatCannotBeRead(AgentType type, AgentId agent) {
+    JdbcClient.create(Harnesses.dataSource())
+        .sql(
+            """
+            INSERT INTO nessy_fact (agent_type, agent_id, fact_type, body, turn, established_at)
+            VALUES (?, ?, 'Gone', ?, 1, 1)
+            """)
+        .params(type.value(), agent.value(), "{\"word\":\"SECRET-fact\"}".getBytes(UTF_8))
+        .update();
+  }
+
+  @Test
+  void names_the_fact_that_cannot_be_read_when_it_gives_up_on_the_model() {
+    var type = Harnesses.freshType();
+    var agent = AgentId.random();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You keep things.")
+                    .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
+                    .whenTurnEnds(turns)
+                    .knowledge(
+                        HeldFact.class,
+                        facts ->
+                            facts.knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString))));
+    storeOneThatCannotBeRead(type, agent);
+
+    var said =
+        saidAnywhereWhile(() -> {
+          harness.tell(agent, "one");
+          turns.atLeast(1);
+        });
+
+    assertThat(said)
+        .anyMatch(line ->
+            line.contains("The model gave no answer.")
+                && line.contains("HeldFact has no fact named Gone"));
+    assertThat(said).noneMatch(line -> line.contains("SECRET"));
+  }
+
+  @Test
+  void names_the_fact_that_cannot_be_read_when_it_gives_up_on_an_approval() {
+    var type = Harnesses.freshType();
+    var agent = AgentId.random();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(
+                        new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))),
+                        OPTIONS)
+                    .whenTurnEnds(turns)
+                    .knowledge(HeldFact.class, facts -> facts.enricher((request, context) -> {}))
+                    .tools(tool("pay", it -> ToolResult.of(it, "paid")), Approver.allow()));
+    storeOneThatCannotBeRead(type, agent);
+
+    var said =
+        saidAnywhereWhile(() -> {
+          harness.tell(agent, "pay it");
+          turns.atLeast(1);
+        });
+
+    assertThat(said)
+        .anyMatch(line ->
+            line.contains("gave up asking about a call to pay")
+                && line.contains("HeldFact has no fact named Gone"));
+    assertThat(said).noneMatch(line -> line.contains("SECRET"));
+  }
+
+  @Test
+  void names_only_the_kind_of_failure_when_it_gives_up_on_an_approval_for_another_cause() {
+    var harness =
+        factory.create(
+            Harnesses.freshType(),
+            String.class,
+            config ->
+                config
+                    .instructions("You pay bills.")
+                    .inference(
+                        new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))),
+                        OPTIONS)
+                    .whenTurnEnds(turns)
+                    .tools(
+                        tool("pay", it -> ToolResult.of(it, "paid")),
+                        request -> {
+                          throw new IllegalStateException("SECRET-argument");
+                        }));
+
+    var said =
+        saidAnywhereWhile(() -> {
+          harness.tell(AgentId.random(), "pay it");
+          turns.atLeast(1);
+        });
+
+    assertThat(said)
+        .anyMatch(line ->
+            line.contains("gave up asking about a call to pay")
+                && line.contains(IllegalStateException.class.getName()));
     assertThat(said).noneMatch(line -> line.contains("SECRET"));
   }
 }

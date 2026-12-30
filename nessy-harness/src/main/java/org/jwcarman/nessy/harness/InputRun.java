@@ -74,18 +74,18 @@ final class InputRun<F> implements InputContext<F> {
   public synchronized void establish(F fact) {
     Objects.requireNonNull(fact, "fact");
     requireOpen();
-    family.write(fact);
-    changes.establish(fact);
+    changes.establish(family.copy(fact));
   }
 
   /**
+   * @throws IllegalArgumentException if the fact does not read back equal to what is written
    * @throws IllegalStateException if the facts have been found
    */
   @Override
   public synchronized void refute(F fact) {
     Objects.requireNonNull(fact, "fact");
     requireOpen();
-    changes.refute(fact);
+    changes.refute(family.copy(fact));
   }
 
   /**

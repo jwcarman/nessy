@@ -99,19 +99,20 @@ final class ToolRun<F> implements ToolContext<F> {
     if (family == null) {
       throw new IllegalStateException("this agent has no knowledge");
     }
-    // Written now, so that a fact that cannot be kept is refused while its tool can still hear it.
-    family.write(fact);
-    changes.establish(fact);
+    // Copied now, so that a fact that cannot be kept is refused while its tool can still hear it.
+    changes.establish(family.copy(fact));
   }
 
   /**
+   * @throws IllegalArgumentException if the fact does not read back equal to what is written
    * @throws IllegalStateException if the tool has returned or thrown
    */
   @Override
   public synchronized void refute(F fact) {
     Objects.requireNonNull(fact, "fact");
     requireOpen();
-    changes.refute(fact);
+    // Without a family nothing is saved, so there is nothing to copy the fact for.
+    changes.refute(family == null ? fact : family.copy(fact));
   }
 
   /**

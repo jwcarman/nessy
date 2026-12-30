@@ -103,6 +103,16 @@ final class FactFamily<F> {
   }
 
   /**
+   * The fact as it is now, read back from what would be written, so that nothing done to the one
+   * given changes it.
+   *
+   * @throws IllegalArgumentException unless what is read back is equal to the fact
+   */
+  F copy(F fact) {
+    return read(nameOf(fact), write(fact));
+  }
+
+  /**
    * @throws UnreadableFact if there is no record of that name, or the body is not one
    */
   F read(String name, byte[] body) {

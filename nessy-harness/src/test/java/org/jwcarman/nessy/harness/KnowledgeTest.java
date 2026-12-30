@@ -29,6 +29,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -704,6 +705,108 @@ class KnowledgeTest {
     assertThat(tool.refused.get()).hasMessageContaining("Scanned");
     assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(1);
     assertThat(rows()).isZero();
+  }
+
+  /** A fact with a component that whoever made it can still change. */
+  sealed interface PartsFact {
+    record PartsFound(List<String> parts) implements PartsFact {}
+  }
+
+  public static final class Gathering {
+    @ToolMethod("Does it")
+    public String act(ToolContext<PartsFact> context) {
+      var parts = new ArrayList<>(List.of("axle"));
+      context.establish(new PartsFact.PartsFound(parts));
+      parts.add("wheel");
+      return "done";
+    }
+  }
+
+  @Test
+  void a_fact_is_saved_as_it_was_when_it_was_established() {
+    var harness = harness(PartsFact.class, new Gathering());
+
+    turn(harness);
+
+    assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(1);
+    assertThat(factory.knowledge(type, agent, PartsFact.class).all())
+        .containsExactly(new PartsFact.PartsFound(List.of("axle")));
+  }
+
+  public static final class Retracting {
+    private final AtomicInteger calls = new AtomicInteger();
+
+    @ToolMethod("Does it")
+    public String act(ToolContext<PartsFact> context) {
+      if (calls.incrementAndGet() == 1) {
+        context.establish(new PartsFact.PartsFound(List.of("axle")));
+      } else {
+        var parts = new ArrayList<>(List.of("axle"));
+        context.refute(new PartsFact.PartsFound(parts));
+        parts.add("wheel");
+      }
+      return "done";
+    }
+  }
+
+  @Test
+  void a_fact_is_refuted_as_it_was_when_it_was_refuted() {
+    var harness = harness(PartsFact.class, new Retracting());
+
+    turn(harness);
+    turn(harness);
+
+    assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(2);
+    assertThat(factory.knowledge(type, agent, PartsFact.class).all()).isEmpty();
+  }
+
+  private TellHarness<String> partsFromInput(
+      BiConsumer<String, InputContext<PartsFact>> fromInput) {
+    return factory.create(
+        type,
+        String.class,
+        config ->
+            config
+                .instructions("You take returns.")
+                .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
+                .whenTurnEnds(turns)
+                .knowledge(PartsFact.class, facts -> facts.factsFromInput(fromInput)));
+  }
+
+  @Test
+  void a_fact_from_input_is_saved_as_it_was_when_it_was_established() {
+    var harness =
+        partsFromInput((input, context) -> {
+          var parts = new ArrayList<>(List.of("axle"));
+          context.establish(new PartsFact.PartsFound(parts));
+          parts.add("wheel");
+        });
+
+    turn(harness);
+
+    assertThat(factory.knowledge(type, agent, PartsFact.class).all())
+        .containsExactly(new PartsFact.PartsFound(List.of("axle")));
+  }
+
+  @Test
+  void a_fact_from_input_is_refuted_as_it_was_when_it_was_refuted() {
+    var calls = new AtomicInteger();
+    var harness =
+        partsFromInput((input, context) -> {
+          if (calls.incrementAndGet() == 1) {
+            context.establish(new PartsFact.PartsFound(List.of("axle")));
+          } else {
+            var parts = new ArrayList<>(List.of("axle"));
+            context.refute(new PartsFact.PartsFound(parts));
+            parts.add("wheel");
+          }
+        });
+
+    turn(harness);
+    turn(harness);
+
+    assertThat(calls).hasValue(2);
+    assertThat(factory.knowledge(type, agent, PartsFact.class).all()).isEmpty();
   }
 
   public static final class Finding {

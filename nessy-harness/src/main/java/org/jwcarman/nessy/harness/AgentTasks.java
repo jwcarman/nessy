@@ -152,7 +152,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   /**
    * What is thrown here Pawl logs, causes and all, and a message may quote an input, arguments or a
-   * result. So only the kind of failure and where it happened goes on.
+   * result. So only the kind of failure and where it happened goes on, and for a fact that cannot
+   * be read, what {@link FactFamily.UnreadableFact} says of it.
    */
   @Override
   public TaskOutcome<AgentCommand> perform(AgentTask task, TaskContext context) {
@@ -221,6 +222,12 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         yield Optional.of(failedTurn(infer.turn(), NO_ANSWER));
       }
       case AgentEffect.Approve approve -> {
+        LOG.warn(
+            "{}/{}: gave up asking about a call to {}: {}",
+            type.value(),
+            agentId.value(),
+            approve.toolName().value(),
+            why(abandoned));
         approvals.remove(agentId, approve.idempotencyKey());
         yield Optional.of(
             failedCall(
@@ -659,7 +666,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return Truncator.dropMiddle().truncate(text, ToolConfig.DEFAULT_LINE_LIMIT);
   }
 
-  /** What may be logged of why a task was given up on: a failure's message may quote data. */
+  /**
+   * What may be logged of why a task was given up on: a failure's message may quote data, unless it
+   * is that of a fact that cannot be read.
+   */
   private static String why(AbandonedTask<AgentTask> abandoned) {
     return switch (abandoned) {
       case AbandonedTask.Failed<AgentTask>(_, var cause) ->
@@ -676,7 +686,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return new AgentId(UUID.fromString(context.instanceId()));
   }
 
-  /** A failure with nothing of what it said: its class name and its stack trace. */
+  /**
+   * A failure with nothing of what it said: its class name and its stack trace. Only what a fact
+   * that cannot be read says is kept, to be logged.
+   */
   private static final class Unquoted extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
@@ -684,7 +697,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
     Unquoted(Exception failure) {
       super(failure.getClass().getName(), null, false, true);
-      this.kind = failure.getClass().getName();
+      this.kind =
+          failure instanceof FactFamily.UnreadableFact unreadable
+              ? "a fact that cannot be read: " + unreadable.getMessage()
+              : failure.getClass().getName();
       setStackTrace(failure.getStackTrace());
     }
   }
