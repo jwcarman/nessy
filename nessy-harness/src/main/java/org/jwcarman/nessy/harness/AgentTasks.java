@@ -524,7 +524,9 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   /**
    * The call fails without this attempt having run its tool, for a cause that only the log names.
-   * An earlier attempt may have run it, so only the first can say that nothing was done.
+   * An earlier attempt may have run it, so only the first can say that nothing was done. A known
+   * limit: an attempt that a slow lock lets a later one overtake can still say so although the
+   * later one ran the tool.
    */
   private TaskOutcome<AgentCommand> notRun(
       AgentId agentId, AgentEffect.CallTool effect, TaskContext context, String cause) {

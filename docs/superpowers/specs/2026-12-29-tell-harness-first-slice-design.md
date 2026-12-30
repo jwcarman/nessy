@@ -139,7 +139,8 @@ Any tool calls the model makes in these checks are not run.
 
 - **Next:** compaction, then state, memory and ambient.
 - **In a spec of its own:** knowledge and choosing which tools to offer, in
-  `2026-12-30-agent-knowledge-design.md`. Tools have the idempotency key there, on their `ToolContext`.
+  `2026-12-30-agent-knowledge-design.md`. Annotated tool methods get the idempotency key there, on their
+  `ToolContext`.
 - **Before anything real runs on it:** acting on the refusal count, and telling the model what a refused turn's
   tools did.
 - **In the core already, and not yet reachable from the harness:** `terminate`, tools that answer late, turn rows

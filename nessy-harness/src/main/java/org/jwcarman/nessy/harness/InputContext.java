@@ -22,12 +22,26 @@ package org.jwcarman.nessy.harness;
  */
 public interface InputContext<F> extends AgentContext<F> {
 
-  /** Says that the fact is so. */
+  /**
+   * Says that the fact is so, as the fact is now.
+   *
+   * @throws IllegalArgumentException if the fact does not read back equal to what is written
+   * @throws IllegalStateException if {@code factsFromInput} is over
+   */
   void establish(F fact);
 
-  /** Says that the fact is not so. */
+  /**
+   * Says that the fact is not so, as the fact is now.
+   *
+   * @throws IllegalArgumentException if the fact does not read back equal to what is written
+   * @throws IllegalStateException if {@code factsFromInput} is over
+   */
   void refute(F fact);
 
-  /** Forgets every fact, without saying that any of them is not so. */
+  /**
+   * Forgets every fact, without saying that any of them is not so.
+   *
+   * @throws IllegalStateException if {@code factsFromInput} is over
+   */
   void clearKnowledge();
 }

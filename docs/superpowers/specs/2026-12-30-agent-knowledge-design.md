@@ -151,6 +151,8 @@ The approver is given only the request, as today, which has two advantages:
 
 - One approver can serve agents of several kinds.
 - The evidence is saved with the decision, so what was known then is on record even if a fact is refuted later.
+  An answer given before the approver has returned is saved without evidence today, which is still to be
+  decided.
 
 An enricher that throws is treated like an approver that throws: asking for the approval is tried three times,
 and then the call isn't approved.
@@ -164,8 +166,8 @@ the watchman. A database from before it is recreated, and `nessy-ap` has to foll
   nobody described. A family that isn't sealed, or has anything but records in it, or two with one name, is
   refused when the harness is made.
 - **A fact may have methods of its own,** such as `isLarge()`. Only its components are saved.
-- **A fact must be equal to what is read back.** `establish` writes and reads it, and throws
-  `IllegalArgumentException` if the two differ, as with an array.
+- **A fact must be equal to what is read back.** `establish` and `refute` write and read it, keep what was
+  read, and throw `IllegalArgumentException` if the two differ, as with an array.
 - **A stored fact is read strictly.** One with a property too many or a component too few can't be read.
 - **What was said and what was confirmed are different types.** Evidence should come from what was confirmed.
   Nessy can't check this, so the guide has to say it.
@@ -208,16 +210,18 @@ says, and the log must not claim that nobody knows whether the call was made.
 **Facts from new input:** `factsFromInput` is called when the turn starts, not when the input is told, and
 before the machine is told. The backlog is locked and the agent is idle, so the turn's number is already
 certain. The changes are saved in that same transaction, once the turn has started. It may run again if that
-rolls back, so it must only compute. If an input's facts can't be made, because it throws, or a fact isn't
-equal to what is read back, or a stored fact that is needed can't be read, the input is treated like one that
-can't be rendered: it stays at the front of the backlog, those behind it wait, and the log says why by the
-kind of failure.
+rolls back, so it must only compute. An input's facts can't be made if `factsFromInput` throws, if a fact
+isn't equal to what is read back, or if a stored fact that is needed can't be read. Such an input is treated
+like one that can't be rendered. If its own `tell` is what would start its turn, `tell` throws and nothing is
+saved. If it was waiting in the backlog, it stays at the front, those behind it wait, and the log says why by
+the kind of failure.
 
 **Where:** a new table, `nessy_fact`, one row for each fact: the agent, the simple name of its record, its
 JSON, the turn and call it came from, and the number of the event it was saved with. When a fact is refuted,
 or the knowledge is cleared, the row stays and gets the number of the event that ended it, in `refuted_at` or
-in `cleared_at`. Clearing marks every row, the refuted ones too. So what was known at any event can be read
-later. The context of a turn that is under way needs that too.
+in `cleared_at`. Clearing marks every row, the refuted ones too. A known fact that becomes the newest again
+gets a new row, and its old row gets `refuted_at`, though the model isn't told that it was refuted. So what
+was known at any event can be read later. The context of a turn that is under way needs that too.
 
 **The core's behaviour is not touched.** `AgentState` holds no facts and decides nothing by them, as with the
 backlog.

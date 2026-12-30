@@ -31,7 +31,9 @@ public interface KnowledgeRenderer<F> {
   /**
    * @param known what is established now
    * @param refuted what is no longer so
-   * @return the text the model is shown; empty to show nothing
+   * @return the text the model is shown, never null. An empty text shows nothing. Partway through a
+   *     turn that does not take back what an earlier text of the turn said, so say what was
+   *     refuted.
    */
   String render(Knowledge<F> known, List<F> refuted);
 

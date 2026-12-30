@@ -42,8 +42,15 @@ public final class KnowledgeConfig<I, F> {
 
   /**
    * Finds facts in a new input. It is called when the input's turn starts, and not when the input
-   * is told. It may be called again for one input, so it must only compute. If it throws, the input
-   * is treated like one that cannot be rendered. The last one given is used.
+   * is told. It may be called again for one input, so it must only compute.
+   *
+   * <p>The facts of an input cannot be made if this throws, if a fact does not read back equal to
+   * what is written, or if a stored fact that is needed cannot be read. If the agent is idle with
+   * nothing waiting, {@link TellHarness#tell} then throws that exception and nothing is saved. If
+   * the agent is busy, {@code tell} accepts the input, and it later stays at the front with those
+   * behind it waiting.
+   *
+   * <p>The last one given is used.
    */
   public KnowledgeConfig<I, F> factsFromInput(BiConsumer<I, InputContext<F>> facts) {
     this.factsFromInput = Objects.requireNonNull(facts, "facts");
