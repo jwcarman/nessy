@@ -195,6 +195,23 @@ class ShownContextTest {
     }
 
     @Test
+    void tells_of_a_fact_known_as_the_turn_began_though_the_turn_that_saw_it_was_refused() {
+      var first = turnBegins();
+      round(first, "look");
+      succeeds(first, found -> found.establish(ORDER));
+      refused(first);
+      var second = turnBegins();
+      round(second, "look");
+      succeeds(second, found -> found.refute(ORDER));
+
+      var context = shown(showing(shownByName()), second);
+
+      assertThat(context.state()).containsExactly(knowledge(ORDER.toString()));
+      assertThat(ambients(context))
+          .containsExactly(List.of(knowledge("No longer true:", ORDER.toString())));
+    }
+
+    @Test
     void is_left_out_when_nothing_is_known() {
       var turn = turnBegins();
 
