@@ -107,6 +107,31 @@ class TellHarnessConfigTest {
   }
 
   @Nested
+  class Knowledge_is_refused {
+
+    @Test
+    void of_a_family_that_is_not_sealed() {
+      assertRefused(
+          config ->
+              config
+                  .instructions("Hi.")
+                  .inference(model, OPTIONS)
+                  .knowledge(Runnable.class, Customizer.withDefaults()),
+          "not sealed");
+    }
+
+    @Test
+    void a_second_time() {
+      var config = new TellHarnessConfig<String>();
+      config.knowledge(ReturnFact.class, Customizer.withDefaults());
+      Customizer<KnowledgeConfig<String, ReturnFact>> again = Customizer.withDefaults();
+
+      assertThatThrownBy(() -> config.knowledge(ReturnFact.class, again))
+          .isInstanceOf(IllegalStateException.class);
+    }
+  }
+
+  @Nested
   class An_agent_type {
 
     @Test

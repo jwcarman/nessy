@@ -16,11 +16,16 @@
 package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.DoomedAgent.PAY;
 import static org.jwcarman.nessy.harness.DoomedAgent.SHORT;
+import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import static org.jwcarman.nessy.harness.Harnesses.running;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -39,14 +44,17 @@ import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.harness.DoomedAgent.During;
+import org.jwcarman.nessy.harness.DoomedAgent.PaymentFact;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** A process that is killed in the middle of a turn, and another that takes its work up. */
@@ -104,6 +112,7 @@ class CrashTest {
     void during_a_tool_call_does_not_run_it_again_and_tells_the_model_nobody_knows() {
       kill(During.A_TOOL_CALL);
       assertThat(payments()).isEqualTo(1);
+      assertThat(facts()).isZero();
 
       var harness = takeUp();
       turns.atLeast(2);
@@ -124,7 +133,45 @@ class CrashTest {
           .filteredOn(AgentEvent.InferenceAnswered.class::isInstance)
           .hasSize(2);
       assertThat(payments()).isEqualTo(1);
+      assertThat(facts()).isZero();
     }
+
+    @Test
+    void after_a_result_was_saved_keeps_the_result_and_its_fact_and_casts_no_doubt_on_them() {
+      kill(During.AFTER_A_RESULT);
+      assertThat(payments()).isEqualTo(1);
+      assertThat(facts()).isEqualTo(1);
+      assertThat(Harnesses.openTasks(agent)).isPositive();
+
+      var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+      var logged = new ListAppender<ILoggingEvent>();
+      logged.start();
+      root.addAppender(logged);
+      try {
+        var harness = takeUp();
+        turns.atLeast(2);
+        // The task that paid is still there, until it is given up on.
+        await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
+
+        var paid = ToolResult.of(PAY, "paid");
+        assertThat(model.shown.getFirst().activeTurn().exchanges().getLast().results())
+            .containsExactly(paid);
+        assertThat(running(harness).events(agent))
+            .filteredOn(AgentEvent.ToolFailed.class::isInstance)
+            .isEmpty();
+      } finally {
+        root.detachAppender(logged);
+      }
+      var said = List.copyOf(logged.list).stream().map(ILoggingEvent::getFormattedMessage).toList();
+      assertThat(said).isNotEmpty();
+      assertThat(said).noneMatch(line -> line.contains("nobody knows"));
+      assertThat(payments()).isEqualTo(1);
+      assertThat(facts()).isEqualTo(1);
+    }
+  }
+
+  private int facts() {
+    return DoomedAgent.facts(JdbcClient.create(Harnesses.dataSource()), agent);
   }
 
   private static List<Block.InputContent> text(String text) {
@@ -150,6 +197,7 @@ class CrashTest {
             config
                 .instructions("You pay bills.")
                 .inference(model, OPTIONS)
+                .knowledge(PaymentFact.class, Customizer.withDefaults())
                 .tools(payments, Approver.allow())
                 .whenTurnEnds(turns));
   }

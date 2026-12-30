@@ -1,0 +1,622 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
+import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.call;
+import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
+import static org.jwcarman.nessy.harness.Harnesses.running;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.Seq;
+import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.api.tool.CallId;
+import org.jwcarman.nessy.backend.event.ActionRequest;
+import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.harness.Harnesses.Turns;
+import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
+import org.jwcarman.nessy.harness.ReturnFact.OrderConfirmed;
+import org.jwcarman.nessy.harness.ReturnFact.ReasonGiven;
+import org.jwcarman.pawl.TaskPolicy;
+import org.jwcarman.varve.Block;
+import org.jwcarman.varve.ToolResult;
+import org.jwcarman.varve.tool.ToolSource;
+import org.jwcarman.varve.tool.annotation.AnnotatedTools;
+import org.jwcarman.varve.tool.annotation.ToolMethod;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** Tools that say what they have learned, on a real database. */
+@Tag("container")
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class KnowledgeTest {
+
+  private static final String NOT_RUN = "The tool could not be run. Nothing was done.";
+
+  private static final ReturnFact ORDER = new OrderConfirmed("A-1");
+  private static final ReturnFact VERIFIED = new CustomerVerified();
+
+  private static final Block.ToolCall ACT = call("a", "act");
+
+  private final AgentType type = Harnesses.freshType();
+  private final AgentId agent = AgentId.random();
+  private final Turns turns = new Turns();
+  private final TellHarnessFactory factory = Harnesses.factory();
+  private final ScriptedModel model = new ScriptedModel(callingThenAnswering(ACT));
+
+  @AfterEach
+  void close() {
+    factory.close();
+  }
+
+  /** A family of facts that this harness does not have. */
+  sealed interface OtherFact {
+    record Noted() implements OtherFact {}
+  }
+
+  /** A fact that is not equal to itself once it has been written and read. */
+  sealed interface ScanFact {
+    record Scanned(int[] pages) implements ScanFact {}
+  }
+
+  public static final class Act {
+    private final Function<ToolContext<ReturnFact>, String> work;
+
+    Act(Function<ToolContext<ReturnFact>, String> work) {
+      this.work = work;
+    }
+
+    @ToolMethod("Does it")
+    public String act(ToolContext<ReturnFact> context) {
+      return work.apply(context);
+    }
+  }
+
+  public static final class Failing {
+    @ToolMethod("Does it")
+    public ToolResult act(ToolContext<ReturnFact> context) {
+      context.establish(ORDER);
+      return new ToolResult("a", List.of(new Block.Text("no such order")), true);
+    }
+  }
+
+  public static final class Two {
+    private final CyclicBarrier both = new CyclicBarrier(2);
+
+    @ToolMethod("Does the first")
+    public String first(ToolContext<ReturnFact> context) {
+      meet(both);
+      context.establish(ORDER);
+      return "done";
+    }
+
+    @ToolMethod("Does the second")
+    public String second(ToolContext<ReturnFact> context) {
+      meet(both);
+      context.establish(VERIFIED);
+      return "done";
+    }
+  }
+
+  public static final class AsksForOthers {
+    private final AtomicInteger ran = new AtomicInteger();
+
+    @ToolMethod("Does it")
+    public String act(ToolContext<OtherFact> context) {
+      ran.incrementAndGet();
+      return "done";
+    }
+  }
+
+  public static final class Scanning {
+    private final AtomicReference<RuntimeException> refused = new AtomicReference<>();
+
+    @ToolMethod("Does it")
+    public String act(ToolContext<ScanFact> context) {
+      try {
+        context.establish(new ScanFact.Scanned(new int[] {1}));
+      } catch (IllegalArgumentException e) {
+        refused.set(e);
+      }
+      return "done";
+    }
+  }
+
+  public static final class Looking {
+    private final AtomicReference<ToolContext<?>> seen = new AtomicReference<>();
+
+    @ToolMethod("Does it")
+    public String act(ToolContext<?> context) {
+      seen.set(context);
+      return "done";
+    }
+  }
+
+  private static void meet(CyclicBarrier barrier) {
+    try {
+      barrier.await(20, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    } catch (BrokenBarrierException | TimeoutException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static void hold(CountDownLatch latch) {
+    try {
+      if (!latch.await(20, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("never released");
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static void join(Thread thread) {
+    try {
+      assertThat(thread.join(LIMIT)).isTrue();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static ToolSource annotated(Object tools) {
+    return AnnotatedTools.of(tools, config -> config.resolver(ToolContexts.resolver()));
+  }
+
+  private <F> TellHarness<String> harness(Class<F> facts, Object tools) {
+    return factory.create(
+        type,
+        String.class,
+        config ->
+            config
+                .instructions("You take returns.")
+                .inference(model, OPTIONS)
+                .whenTurnEnds(turns)
+                .knowledge(facts, Customizer.withDefaults())
+                .tools(annotated(tools), Approver.allow()));
+  }
+
+  private TellHarness<String> harness(Object tools) {
+    return harness(ReturnFact.class, tools);
+  }
+
+  private TellHarness<String> harness(Object tools, TaskPolicy policy) {
+    return factory.create(
+        type,
+        String.class,
+        config ->
+            config
+                .instructions("You take returns.")
+                .inference(model, OPTIONS)
+                .whenTurnEnds(turns)
+                .knowledge(ReturnFact.class, Customizer.withDefaults())
+                .tools(annotated(tools), Approver.allow(), policy));
+  }
+
+  /** Tells the agent, and waits for the turn to be over. */
+  private void turn(TellHarness<String> harness) {
+    int before = turns.heard.size();
+    harness.tell(agent, "one");
+    turns.atLeast(before + 1);
+  }
+
+  private List<ReturnFact> known() {
+    return factory.knowledge(type, agent, ReturnFact.class).all();
+  }
+
+  private List<AgentEvent> events(TellHarness<String> harness) {
+    return running(harness).events(agent);
+  }
+
+  private <E extends AgentEvent> List<E> events(TellHarness<String> harness, Class<E> kind) {
+    return events(harness).stream().filter(kind::isInstance).map(kind::cast).toList();
+  }
+
+  private JdbcClient database() {
+    return JdbcClient.create(Harnesses.dataSource());
+  }
+
+  private int rows() {
+    return database()
+        .sql("SELECT count(*) FROM nessy_fact WHERE agent_id = ?")
+        .param(agent.value())
+        .query(Integer.class)
+        .single();
+  }
+
+  private List<Long> savedAt() {
+    return database()
+        .sql("SELECT established_at FROM nessy_fact WHERE agent_id = ? ORDER BY established_at")
+        .param(agent.value())
+        .query(Long.class)
+        .list();
+  }
+
+  private List<ToolResult> resultsTheModelWasShown() {
+    return model.shown.getLast().activeTurn().exchanges().getLast().results();
+  }
+
+  @Nested
+  class A_tool {
+
+    @Test
+    void establishes_a_fact() {
+      var harness =
+          harness(
+              new Act(context -> {
+                context.establish(ORDER);
+                return "done";
+              }));
+
+      turn(harness);
+
+      assertThat(known()).containsExactly(ORDER);
+      var succeeded = events(harness, AgentEvent.ToolSucceeded.class);
+      assertThat(succeeded).hasSize(1);
+      assertThat(savedAt()).containsExactly(succeeded.getFirst().seq().value());
+    }
+
+    @Test
+    void sees_its_own_changes_at_once() {
+      var afterEstablishing = new AtomicReference<List<ReturnFact>>();
+      var afterRefuting = new AtomicReference<List<ReturnFact>>();
+      var harness =
+          harness(
+              new Act(context -> {
+                context.establish(ORDER);
+                afterEstablishing.set(context.knowledge().all());
+                context.refute(ORDER);
+                afterRefuting.set(context.knowledge().all());
+                context.establish(VERIFIED);
+                return "done";
+              }));
+
+      turn(harness);
+
+      assertThat(afterEstablishing.get()).containsExactly(ORDER);
+      assertThat(afterRefuting.get()).isEmpty();
+      assertThat(known()).containsExactly(VERIFIED);
+    }
+
+    @Test
+    void knows_what_earlier_calls_established() {
+      var seen = new AtomicReference<List<ReturnFact>>();
+      var harness =
+          harness(
+              new Act(context -> {
+                seen.set(context.knowledge().all());
+                context.establish(ORDER);
+                return "done";
+              }));
+
+      turn(harness);
+      turn(harness);
+
+      assertThat(seen.get()).containsExactly(ORDER);
+    }
+
+    @Test
+    void that_throws_changes_nothing() {
+      var harness =
+          harness(
+              new Act(context -> {
+                context.establish(ORDER);
+                throw new IllegalStateException("boom");
+              }));
+
+      turn(harness);
+
+      assertThat(events(harness, AgentEvent.ToolFailed.class)).hasSize(1);
+      assertThat(rows()).isZero();
+    }
+
+    @Test
+    void that_returns_a_failure_changes_nothing() {
+      var harness = harness(new Failing());
+
+      turn(harness);
+
+      assertThat(events(harness, AgentEvent.ToolFailed.class)).hasSize(1);
+      assertThat(rows()).isZero();
+    }
+  }
+
+  @Test
+  void a_result_whose_facts_cannot_be_saved_is_not_recorded_either() {
+    var calls = new AtomicInteger();
+    var harness =
+        harness(
+            new Act(context -> {
+              if (calls.incrementAndGet() == 1) {
+                context.establish(ORDER);
+              } else {
+                // What is known can no longer be read, so nothing can be added to it.
+                database()
+                    .sql("UPDATE nessy_fact SET fact_type = 'Gone' WHERE agent_id = ?")
+                    .param(agent.value())
+                    .update();
+                context.establish(VERIFIED);
+              }
+              return "done";
+            }));
+    turn(harness);
+
+    turn(harness);
+
+    assertThat(calls).hasValue(2);
+    assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(1);
+    assertThat(events(harness, AgentEvent.ToolFailed.class)).hasSize(1);
+    assertThat(rows()).isEqualTo(1);
+  }
+
+  @Test
+  void two_tools_side_by_side_both_establish_theirs() {
+    var both = new ScriptedModel(callingThenAnswering(call("a", "first"), call("b", "second")));
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You take returns.")
+                    .inference(both, OPTIONS)
+                    .whenTurnEnds(turns)
+                    .knowledge(ReturnFact.class, Customizer.withDefaults())
+                    .tools(annotated(new Two()), Approver.allow()));
+
+    turn(harness);
+
+    assertThat(known()).containsExactlyInAnyOrder(ORDER, VERIFIED);
+    var succeeded = events(harness, AgentEvent.ToolSucceeded.class);
+    assertThat(succeeded).hasSize(2);
+    assertThat(savedAt())
+        .containsExactlyElementsOf(succeeded.stream().map(event -> event.seq().value()).toList());
+  }
+
+  @Nested
+  class An_attempt_that_was_given_up_on {
+
+    @Test
+    void changes_nothing_however_late_it_is() {
+      var release = new CountDownLatch(1);
+      var thread = new AtomicReference<Thread>();
+      var established = new AtomicInteger();
+      var harness =
+          harness(
+              new Act(context -> {
+                thread.set(Thread.currentThread());
+                hold(release);
+                context.establish(ORDER);
+                established.incrementAndGet();
+                return "done";
+              }),
+              TaskPolicy.once(Duration.ofSeconds(1)));
+
+      harness.tell(agent, "one");
+      await().atMost(LIMIT).until(() -> !events(harness, AgentEvent.ToolFailed.class).isEmpty());
+      release.countDown();
+      join(thread.get());
+      factory.close();
+
+      assertThat(established).hasValue(1);
+      assertThat(events(harness, AgentEvent.ToolFailed.class))
+          .extracting(AgentEvent.ToolFailed::kind)
+          .containsExactly(CallFailure.PAST_DEADLINE);
+      assertThat(events(harness, AgentEvent.ToolSucceeded.class)).isEmpty();
+      assertThat(rows()).isZero();
+    }
+
+    @Test
+    void leaves_only_the_facts_of_the_one_whose_result_was_saved() {
+      var release = new CountDownLatch(1);
+      var first = new AtomicReference<Thread>();
+      var attempts = new AtomicInteger();
+      var harness =
+          harness(
+              new Act(context -> {
+                if (attempts.incrementAndGet() == 1) {
+                  first.set(Thread.currentThread());
+                  hold(release);
+                  context.establish(new ReasonGiven("first"));
+                } else {
+                  context.establish(new ReasonGiven("second"));
+                }
+                return "done";
+              }),
+              TaskPolicy.retrying(2).attemptTimeout(Duration.ofSeconds(1)));
+
+      harness.tell(agent, "one");
+      await().atMost(LIMIT).until(() -> !events(harness, AgentEvent.ToolSucceeded.class).isEmpty());
+      release.countDown();
+      join(first.get());
+      turns.atLeast(1);
+
+      assertThat(attempts).hasValue(2);
+      assertThat(known()).containsExactly(new ReasonGiven("second"));
+      assertThat(rows()).isEqualTo(1);
+    }
+  }
+
+  @Nested
+  class A_tool_that_cannot_be_given_its_facts {
+
+    private final Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
+
+    private List<String> errors() {
+      return List.copyOf(logged.list).stream()
+          .filter(event -> event.getLevel().equals(Level.ERROR))
+          .map(ILoggingEvent::getFormattedMessage)
+          .toList();
+    }
+
+    private void listen() {
+      logged.start();
+      root.addAppender(logged);
+    }
+
+    @AfterEach
+    void stopListening() {
+      root.detachAppender(logged);
+    }
+
+    @Test
+    void is_not_run_when_its_method_asks_for_other_facts() {
+      listen();
+      var tool = new AsksForOthers();
+      var harness = harness(tool);
+
+      turn(harness);
+
+      assertThat(tool.ran).hasValue(0);
+      assertThat(resultsTheModelWasShown()).containsExactly(ToolResult.failed(ACT, NOT_RUN));
+      assertThat(events(harness, AgentEvent.ToolFailed.class))
+          .extracting(AgentEvent.ToolFailed::kind)
+          .containsExactly(CallFailure.FAILED);
+      assertThat(errors())
+          .hasSize(1)
+          .allMatch(line ->
+              line.contains(agent.value().toString())
+                  && line.contains("act")
+                  && line.contains("OtherFact"));
+    }
+
+    @Test
+    void is_not_run_when_a_fact_cannot_be_read() {
+      var ran = new AtomicInteger();
+      var harness =
+          harness(
+              new Act(context -> {
+                ran.incrementAndGet();
+                return "done";
+              }));
+      var changes = new Changes<ReturnFact>();
+      changes.establish(ORDER);
+      var facts =
+          new Facts<>(
+              new JdbcTemplate(Harnesses.dataSource()), type, FactFamily.of(ReturnFact.class));
+      Harnesses.transactions()
+          .executeWithoutResult(status ->
+              facts.save(agent, Seq.of(1), TurnId.of(1), Optional.of(CallId.of("z")), changes));
+      database()
+          .sql("UPDATE nessy_fact SET fact_type = 'Gone' WHERE agent_id = ?")
+          .param(agent.value())
+          .update();
+      listen();
+
+      turn(harness);
+
+      assertThat(ran).hasValue(0);
+      assertThat(resultsTheModelWasShown()).containsExactly(ToolResult.failed(ACT, NOT_RUN));
+      assertThat(errors())
+          .hasSize(1)
+          .allMatch(line ->
+              line.contains(agent.value().toString())
+                  && line.contains("act")
+                  && line.contains("Gone"));
+    }
+  }
+
+  @Test
+  void a_harness_without_knowledge_still_gives_a_tool_its_agent_turn_and_key() {
+    var tool = new Looking();
+    var harness =
+        factory.create(
+            type,
+            String.class,
+            config ->
+                config
+                    .instructions("You take returns.")
+                    .inference(model, OPTIONS)
+                    .whenTurnEnds(turns)
+                    .tools(annotated(tool), Approver.allow()));
+
+    turn(harness);
+
+    var context = tool.seen.get();
+    var requested = events(harness, AgentEvent.ActionsRequested.class).getFirst();
+    var key = ((ActionRequest.ToolCall) requested.actions().getFirst()).idempotencyKey();
+    var turn = events(harness, AgentEvent.ToolSucceeded.class).getFirst().turn();
+    assertThat(context.agentId()).isEqualTo(agent);
+    assertThat(context.turn()).isEqualTo(turn);
+    assertThat(context.idempotencyKey()).isEqualTo(key);
+    assertThat(context.knowledge().all()).isEmpty();
+    assertThat(rows()).isZero();
+  }
+
+  @Test
+  void a_fact_that_reads_back_differently_is_refused() {
+    var tool = new Scanning();
+    var harness = harness(ScanFact.class, tool);
+
+    turn(harness);
+
+    assertThat(tool.refused.get()).hasMessageContaining("Scanned");
+    assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(1);
+    assertThat(rows()).isZero();
+  }
+
+  @Test
+  void reading_the_knowledge_of_an_unknown_type_or_of_other_facts_is_refused() {
+    harness(new Act(context -> "done"));
+    var plain = Harnesses.freshType();
+    factory.create(
+        plain, String.class, config -> config.instructions("Hi.").inference(model, OPTIONS));
+    var unknown = new AgentType("nobody-" + UUID.randomUUID());
+
+    assertThatThrownBy(() -> factory.knowledge(unknown, agent, ReturnFact.class))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> factory.knowledge(type, agent, OtherFact.class))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> factory.knowledge(plain, agent, ReturnFact.class))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+}

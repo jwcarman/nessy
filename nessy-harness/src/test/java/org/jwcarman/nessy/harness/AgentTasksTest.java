@@ -83,7 +83,8 @@ class AgentTasksTest {
             new Backlog(nothing, TYPE),
             new Contents(nothing, TYPE, transactions(nothing)),
             new ApprovalTasks(approvals, TYPE, transactions(approvals))),
-        new Agents(id -> state, id -> List.of(), id -> {}));
+        AgentKnowledge.of(null, nothing, TYPE),
+        new Agents(id -> state, id -> List.of(), id -> {}, (id, command, ifRecorded) -> {}));
   }
 
   private static TransactionTemplate transactions(JdbcTemplate jdbc) {
@@ -172,6 +173,47 @@ class AgentTasksTest {
     var command = tasks.onAbandoned(new AbandonedTask.Lost<>(infer), context());
 
     assertThat(command).contains(gaveUp("The model gave no answer."));
+  }
+
+  private static AbandonedTask<AgentTask> lostCall() {
+    return new AbandonedTask.Lost<>(
+        new AgentTask.Perform(
+            new AgentEffect.CallTool(
+                Stories.TURN, Stories.REQUEST, Stories.PAY, ToolName.of("pay"), Stories.PAY_KEY)));
+  }
+
+  @Test
+  void a_tool_call_that_is_given_up_on_after_its_result_was_saved_says_nothing() {
+    var tasks = tasksOf(inferring());
+
+    assertThat(tasks.onAbandoned(lostCall(), context())).isEmpty();
+  }
+
+  @Test
+  void a_tool_call_that_is_given_up_on_while_it_is_due_is_failed() {
+    var tasks =
+        tasksOf(
+            awaiting()
+                .apply(
+                    new AgentEvent.ToolApproved(
+                        Seq.of(3),
+                        Stories.TURN,
+                        Stories.PAY,
+                        Optional.empty(),
+                        Stories.evidence(),
+                        Stories.PAY_KEY)));
+
+    assertThat(tasks.onAbandoned(lostCall(), context()))
+        .contains(
+            new AgentCommand.CompleteToolCall(
+                Stories.TURN,
+                Stories.REQUEST,
+                Stories.PAY,
+                new AgentCommand.ToolOutcome.Failed(
+                    CallFailure.PAST_DEADLINE,
+                    "Nobody knows whether this was done. It may have been. Check before trying it"
+                        + " again.",
+                    JsonNodeFactory.instance.objectNode())));
   }
 
   @Test

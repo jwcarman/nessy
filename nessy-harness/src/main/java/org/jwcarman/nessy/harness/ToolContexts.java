@@ -1,0 +1,77 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
+import java.util.Optional;
+import org.jwcarman.methodical.ParameterInfo;
+import org.jwcarman.methodical.ParameterResolver;
+
+/** Gives an annotated tool method the {@link ToolContext} of the call it is running for. */
+public final class ToolContexts {
+
+  /** The call that this thread is running a tool for. */
+  static final ScopedValue<ToolRun<?>> RUNNING = ScopedValue.newInstance();
+
+  private ToolContexts() {}
+
+  /**
+   * Binds a parameter that is a {@code ToolContext<F>}, where {@code F} is the harness's family of
+   * facts, or a {@code ToolContext<?>}, which takes any harness. One resolver serves every harness.
+   *
+   * <p>Making a tool with a parameter of another kind of {@code ToolContext} throws {@link
+   * IllegalArgumentException}. Asking for a context outside a call, or for another family than the
+   * harness has, throws {@link IllegalStateException}.
+   */
+  public static ParameterResolver<Object> resolver() {
+    return parameter -> {
+      if (parameter.resolvedType() != ToolContext.class) {
+        return Optional.empty();
+      }
+      Optional<Class<?>> family = familyAskedBy(parameter);
+      return Optional.of(_ -> running(family));
+    };
+  }
+
+  /** The family that the parameter names, or empty for {@code ?}. */
+  private static Optional<Class<?>> familyAskedBy(ParameterInfo parameter) {
+    Type declared = parameter.type().type();
+    if (declared instanceof ParameterizedType context) {
+      Type argument = context.getActualTypeArguments()[0];
+      if (argument instanceof Class<?> family) {
+        return Optional.of(family);
+      }
+      if (argument instanceof WildcardType wildcard
+          && wildcard.getLowerBounds().length == 0
+          && wildcard.getUpperBounds()[0] == Object.class) {
+        return Optional.empty();
+      }
+    }
+    throw new IllegalArgumentException(
+        "a ToolContext parameter must name a family of facts, or ?, and not " + declared);
+  }
+
+  private static ToolRun<?> running(Optional<Class<?>> family) {
+    if (!RUNNING.isBound()) {
+      throw new IllegalStateException("there is a ToolContext only while a tool is being called");
+    }
+    ToolRun<?> run = RUNNING.get();
+    family.ifPresent(run::requireFamily);
+    return run;
+  }
+}

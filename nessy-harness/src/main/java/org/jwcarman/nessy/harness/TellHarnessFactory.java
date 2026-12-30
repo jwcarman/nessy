@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.sql.DataSource;
+import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.pawl.Pawl;
@@ -110,9 +111,27 @@ public final class TellHarnessFactory implements AutoCloseable {
                 new Backlog(jdbc, type),
                 new Contents(jdbc, type, transactions),
                 new ApprovalTasks(jdbc, type, transactions)),
+            AgentKnowledge.of(config.knowledge, jdbc, type),
             transactions);
     harnesses.put(type, harness);
     return harness;
+  }
+
+  /**
+   * What one agent knows now.
+   *
+   * @throws IllegalArgumentException if this factory has no harness of the type, or its knowledge
+   *     is not of these facts
+   */
+  public <F> Knowledge<F> knowledge(AgentType type, AgentId agentId, Class<F> factType) {
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(agentId, "agentId");
+    Objects.requireNonNull(factType, "factType");
+    var harness = harnesses.get(type);
+    if (harness == null) {
+      throw new IllegalArgumentException("there is no harness for " + type.value());
+    }
+    return harness.knowledge(agentId, factType);
   }
 
   /** Where the answers that come later are given. */

@@ -19,14 +19,30 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
 
 /**
- * The agents whose work is being done: where each one is, what has happened to it, and how to start
- * it on its next input.
+ * The agents whose work is being done: where each one is, what has happened to it, how to start it
+ * on its next input, and how the result of a call is saved.
  */
 record Agents(
     Function<AgentId, AgentState> states,
     Function<AgentId, List<AgentEvent>> events,
-    Consumer<AgentId> takeNext) {}
+    Consumer<AgentId> takeNext,
+    Completion complete) {
+
+  /** Saves the result of a call. */
+  interface Completion {
+
+    /**
+     * Tells the agent, in one transaction with whatever goes with the result.
+     *
+     * @param ifRecorded given the number of the event the result was recorded as, within that
+     *     transaction, and not called if the result came too late to be recorded
+     */
+    void complete(AgentId agentId, AgentCommand.CompleteToolCall command, Consumer<Seq> ifRecorded);
+  }
+}

@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
@@ -41,13 +42,18 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
+import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.InferenceResult.Failure.Kind;
 import org.jwcarman.varve.ToolResult;
+import org.jwcarman.varve.tool.annotation.AnnotatedTools;
+import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -57,6 +63,26 @@ class LoggingTest {
   private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
   private final TellHarnessFactory factory = Harnesses.factory();
   private final Turns turns = new Turns();
+
+  sealed interface HeldFact {
+    record Said(String word) implements HeldFact {}
+
+    record Scanned(String word, int[] pages) implements HeldFact {}
+  }
+
+  /** Keeps a secret word the first time, and then one that cannot be kept. */
+  public static final class Keeping {
+    private final AtomicInteger calls = new AtomicInteger();
+
+    @ToolMethod("Keeps it")
+    public String act(ToolContext<HeldFact> context) {
+      context.establish(
+          calls.incrementAndGet() == 1
+              ? new HeldFact.Said("SECRET-fact")
+              : new HeldFact.Scanned("SECRET-fact", new int[] {1}));
+      return "done";
+    }
+  }
 
   @BeforeEach
   void listen() {
@@ -238,6 +264,48 @@ class LoggingTest {
         });
 
     assertThat(said).isNotEmpty();
+    assertThat(said).noneMatch(line -> line.contains("SECRET"));
+  }
+
+  @Test
+  void does_not_quote_a_fact() {
+    var tool = new Keeping();
+    var model = new ScriptedModel(Harnesses.callingThenAnswering(call("a", "act")));
+    var harness =
+        factory.create(
+            Harnesses.freshType(),
+            String.class,
+            config ->
+                config
+                    .instructions("You keep things.")
+                    .inference(model, OPTIONS)
+                    .whenTurnEnds(turns)
+                    .knowledge(HeldFact.class, Customizer.withDefaults())
+                    .tools(
+                        AnnotatedTools.of(tool, c -> c.resolver(ToolContexts.resolver())),
+                        Approver.allow()));
+    var agent = AgentId.random();
+    var database = JdbcClient.create(Harnesses.dataSource());
+
+    var said =
+        saidAnywhereWhile(() -> {
+          harness.tell(agent, "established");
+          turns.atLeast(1);
+          harness.tell(agent, "refused");
+          turns.atLeast(2);
+          var changed =
+              database
+                  .sql("UPDATE nessy_fact SET body = ? WHERE agent_id = ?")
+                  .params(
+                      "{\"word\":\"SECRET-fact\",\"SECRET-more\":1}".getBytes(UTF_8), agent.value())
+                  .update();
+          assertThat(changed).isEqualTo(1);
+          harness.tell(agent, "unreadable");
+          turns.atLeast(3);
+        });
+
+    assertThat(tool.calls).hasValue(2);
+    assertThat(said).anyMatch(line -> line.contains("was not run"));
     assertThat(said).noneMatch(line -> line.contains("SECRET"));
   }
 }

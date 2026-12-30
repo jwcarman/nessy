@@ -19,9 +19,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
@@ -53,6 +55,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   private final Backlog backlog;
   private final Contents contents;
   private final ApprovalTasks approvals;
+  private final AgentKnowledge<I, ?> knowledge;
   private final TransactionTemplate transactions;
   private final StateMachine<AgentState, AgentCommand, AgentEvent> machine;
 
@@ -63,6 +66,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
       Timing timing,
       Pawl pawl,
       Tables tables,
+      AgentKnowledge<I, ?> knowledge,
       TransactionTemplate transactions) {
     this.type = type;
     this.codec = StoredJson.CODECS.create(inputType);
@@ -70,6 +74,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     this.backlog = tables.backlog();
     this.contents = tables.contents();
     this.approvals = tables.approvals();
+    this.knowledge = knowledge;
     this.transactions = transactions;
     var bindings = Bindings.of(config.tools);
     // It may find work at once, before the machine is assigned.
@@ -83,10 +88,13 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                     bindings,
                     timing,
                     tables,
+                    knowledge,
                     new Agents(
                         id -> started.join().state(id),
                         id -> started.join().events(id),
-                        id -> started.join().takeNext(id))))
+                        id -> started.join().takeNext(id),
+                        (id, command, ifRecorded) ->
+                            started.join().complete(id, command, ifRecorded))))
             .start();
     started.complete(this);
   }
@@ -126,6 +134,24 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
         throw e;
       }
     });
+  }
+
+  /**
+   * Records the result of a call, and in the same transaction does what is to be saved with it. A
+   * result that comes too late is not recorded, and then nothing is done.
+   */
+  void complete(AgentId agentId, AgentCommand.CompleteToolCall command, Consumer<Seq> ifRecorded) {
+    transactions.executeWithoutResult(status -> {
+      backlog.lock(agentId);
+      var recorded = machine.tell(agentId.value().toString(), command).events();
+      if (!recorded.isEmpty()) {
+        ifRecorded.accept(recorded.getFirst().event().seq());
+      }
+    });
+  }
+
+  <F> Knowledge<F> knowledge(AgentId agentId, Class<F> factType) {
+    return knowledge.read(agentId, factType);
   }
 
   /** Gives an answer to the task that is asking, and says whether it was used. */

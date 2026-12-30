@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.pawl.TaskPolicy;
@@ -43,6 +44,7 @@ public final class TellHarnessConfig<I> {
   TurnPolicy turnPolicy = TurnPolicy.calls(20, 25);
   BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
   final List<Bindings.Offer> tools = new ArrayList<>();
+  KnowledgeConfig<I, ?> knowledge;
 
   TellHarnessConfig() {}
 
@@ -96,6 +98,26 @@ public final class TellHarnessConfig<I> {
    */
   public TellHarnessConfig<I> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
     this.whenTurnEnds = Objects.requireNonNull(callback, "callback");
+    return this;
+  }
+
+  /**
+   * Gives its agents knowledge: facts of one sealed family of records, which tools establish and
+   * refute.
+   *
+   * @throws IllegalArgumentException if the type is not such a family
+   * @throws IllegalStateException the second time
+   */
+  public <F> TellHarnessConfig<I> knowledge(
+      Class<F> type, Customizer<KnowledgeConfig<I, F>> customizer) {
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(customizer, "customizer");
+    if (knowledge != null) {
+      throw new IllegalStateException("knowledge(..) may be called once");
+    }
+    var settings = new KnowledgeConfig<I, F>(type);
+    customizer.customize(settings);
+    this.knowledge = settings;
     return this;
   }
 

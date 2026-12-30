@@ -37,6 +37,7 @@
     <codec.version>0.12.0</codec.version>
     <varve.version>0.1.0-SNAPSHOT</varve.version>
     <pawl.version>0.2.0</pawl.version>
+    <methodical.version>0.15.0-SNAPSHOT</methodical.version>
   </properties>
 
   <repositories>
@@ -72,6 +73,11 @@
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-tool</artifactId>
       <version>${varve.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.methodical</groupId>
+      <artifactId>methodical-core</artifactId>
+      <version>${methodical.version}</version>
     </dependency>
     <dependency>
       <groupId>org.jwcarman.pawl</groupId>
@@ -114,6 +120,12 @@
     <dependency>
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-openai</artifactId>
+      <version>${varve.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-tool-annotation</artifactId>
       <version>${varve.version}</version>
       <scope>test</scope>
     </dependency>

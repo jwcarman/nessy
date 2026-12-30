@@ -82,6 +82,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private static final String UNKNOWN =
       "Nobody knows whether this was done. It may have been. Check before trying it again.";
   private static final String NO_MESSAGE = "The tool failed and gave no message.";
+  private static final String NOT_RUN = "The tool could not be run. Nothing was done.";
 
   private final AgentType type;
   private final TellHarnessConfig<?> config;
@@ -93,6 +94,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final Transcript transcript;
   private final ApprovalTasks approvals;
   private final Consumer<AgentId> takeNext;
+  private final Agents.Completion completion;
+  private final AgentKnowledge<?, ?> knowledge;
 
   AgentTasks(
       AgentType type,
@@ -100,6 +103,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       Bindings bindings,
       Timing timing,
       Tables tables,
+      AgentKnowledge<?, ?> knowledge,
       Agents agents) {
     this.type = type;
     this.config = config;
@@ -111,6 +115,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.transcript = new Transcript(contents);
     this.approvals = tables.approvals();
     this.takeNext = agents.takeNext();
+    this.completion = agents.complete();
+    this.knowledge = knowledge;
   }
 
   @Override
@@ -181,7 +187,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return switch (abandoned) {
       case AbandonedTask.Known<AgentTask> known ->
           switch (known.task()) {
-            case AgentTask.Perform(var effect) -> Optional.of(givenUp(agentId, effect, abandoned));
+            case AgentTask.Perform(var effect) -> givenUp(agentId, effect, abandoned);
             case AgentTask.ReportTurn _ -> {
               LOG.error(
                   "{}/{}: gave up telling the callback that a turn is over: {}",
@@ -203,36 +209,53 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     };
   }
 
-  private AgentCommand givenUp(
+  private Optional<AgentCommand> givenUp(
       AgentId agentId, AgentEffect effect, AbandonedTask<AgentTask> abandoned) {
     return switch (effect) {
       case AgentEffect.Infer infer -> {
         LOG.warn("{}/{}: {} {}", type.value(), agentId.value(), NO_ANSWER, why(abandoned));
-        yield failedTurn(infer.turn(), NO_ANSWER);
+        yield Optional.of(failedTurn(infer.turn(), NO_ANSWER));
       }
       case AgentEffect.Approve approve -> {
         approvals.remove(agentId, approve.idempotencyKey());
-        yield failedCall(
-            approve.turn(),
-            approve.requestSeq(),
-            approve.callId(),
-            CallFailure.NOT_AUTHORISED,
-            UNAPPROVED);
+        yield Optional.of(
+            failedCall(
+                approve.turn(),
+                approve.requestSeq(),
+                approve.callId(),
+                CallFailure.NOT_AUTHORISED,
+                UNAPPROVED));
       }
-      case AgentEffect.CallTool call -> {
-        LOG.warn(
-            "{}/{}: nobody knows whether a call to {} was made: {}",
-            type.value(),
-            agentId.value(),
-            call.toolName(),
-            why(abandoned));
-        var kind =
-            abandoned instanceof AbandonedTask.Failed<AgentTask>
-                ? CallFailure.FAILED
-                : CallFailure.PAST_DEADLINE;
-        yield failedCall(call.turn(), call.requestSeq(), call.callId(), kind, UNKNOWN);
-      }
+      case AgentEffect.CallTool call -> unfinished(agentId, call, abandoned);
     };
+  }
+
+  /**
+   * A result is saved before its task is done, so a task that is given up on may have nothing left
+   * to say.
+   */
+  private Optional<AgentCommand> unfinished(
+      AgentId agentId, AgentEffect.CallTool call, AbandonedTask<AgentTask> abandoned) {
+    if (!isDue(
+        agentId, call.turn(), call.requestSeq(), call.callId(), OutstandingAction.Phase.RUNNING)) {
+      LOG.debug(
+          "{}/{}: gave up on a call to {} whose result was already saved",
+          type.value(),
+          agentId.value(),
+          call.toolName());
+      return Optional.empty();
+    }
+    LOG.warn(
+        "{}/{}: nobody knows whether a call to {} was made: {}",
+        type.value(),
+        agentId.value(),
+        call.toolName(),
+        why(abandoned));
+    var kind =
+        abandoned instanceof AbandonedTask.Failed<AgentTask>
+            ? CallFailure.FAILED
+            : CallFailure.PAST_DEADLINE;
+    return Optional.of(failedCall(call.turn(), call.requestSeq(), call.callId(), kind, UNKNOWN));
   }
 
   /**
@@ -447,21 +470,71 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       return TaskOutcome.done();
     }
     var call = find(agentId, effect.requestSeq(), effect.callId()).call();
+    ToolRun<?> run;
+    try {
+      run = knowledge.forTool(agentId, effect.turn(), effect.callId(), effect.idempotencyKey());
+    } catch (FactFamily.UnreadableFact e) {
+      return notRun(agentId, effect, e.getMessage());
+    }
+    ToolResult result;
+    try {
+      result = run.call(() -> bindings.call(call));
+    } catch (RuntimeException e) {
+      // The exception may be wrapped, so it is the run that says why.
+      if (!run.wrongFamily()) {
+        throw e;
+      }
+      return notRun(
+          agentId,
+          effect,
+          "it asks for facts of "
+              + run.askedFor().orElseThrow()
+              + ", which this agent does not have");
+    }
     // What is thrown, a missing result included, is Pawl's to deal with.
-    var result = Objects.requireNonNull(bindings.call(call), "a tool must return a result");
+    Objects.requireNonNull(result, "a tool must return a result");
     var text = textOf(result);
-    AgentCommand.ToolOutcome outcome =
-        result.failed()
-            ? new AgentCommand.ToolOutcome.Failed(
-                CallFailure.FAILED,
-                Truncator.dropMiddle()
-                    .truncate(text.isEmpty() ? NO_MESSAGE : text, ToolConfig.LINE_CAP),
-                JsonNodeFactory.instance.objectNode())
-            : new AgentCommand.ToolOutcome.Succeeded(
-                contents.put(agentId, result.content()), line(text));
-    return TaskOutcome.tell(
+    if (result.failed()) {
+      var message =
+          Truncator.dropMiddle().truncate(text.isEmpty() ? NO_MESSAGE : text, ToolConfig.LINE_CAP);
+      return save(
+          agentId,
+          failedCall(
+              effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, message),
+          _ -> {});
+    }
+    var outcome =
+        new AgentCommand.ToolOutcome.Succeeded(contents.put(agentId, result.content()), line(text));
+    return save(
+        agentId,
         new AgentCommand.CompleteToolCall(
-            effect.turn(), effect.requestSeq(), effect.callId(), outcome));
+            effect.turn(), effect.requestSeq(), effect.callId(), outcome),
+        run::saveAt);
+  }
+
+  /** The call fails without its tool having been run, for a cause that only the log names. */
+  private TaskOutcome<AgentCommand> notRun(
+      AgentId agentId, AgentEffect.CallTool effect, String cause) {
+    LOG.error(
+        "{}/{}: {} was not run: {}",
+        type.value(),
+        agentId.value(),
+        effect.toolName().value(),
+        cause);
+    return save(
+        agentId,
+        failedCall(
+            effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, NOT_RUN),
+        _ -> {});
+  }
+
+  /**
+   * Saves the result here, with whatever goes with it, so that there is nothing to hand to Pawl.
+   */
+  private TaskOutcome<AgentCommand> save(
+      AgentId agentId, AgentCommand.CompleteToolCall command, Consumer<Seq> ifRecorded) {
+    completion.complete(agentId, command, ifRecorded);
+    return TaskOutcome.done();
   }
 
   private boolean isDue(
@@ -528,7 +601,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             new Failure.Unknown(reason), Usage.unreported(), Optional.empty()));
   }
 
-  private static AgentCommand failedCall(
+  private static AgentCommand.CompleteToolCall failedCall(
       TurnId turn, Seq requestSeq, CallId callId, CallFailure kind, String message) {
     return new AgentCommand.CompleteToolCall(
         turn,
