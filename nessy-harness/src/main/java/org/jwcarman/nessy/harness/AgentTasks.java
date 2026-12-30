@@ -228,14 +228,13 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             agentId.value(),
             approve.toolName().value(),
             why(abandoned));
-        approvals.remove(agentId, approve.idempotencyKey());
         yield Optional.of(
-            failedCall(
+            notApproved(
+                agentId,
                 approve.turn(),
                 approve.requestSeq(),
                 approve.callId(),
-                CallFailure.NOT_AUTHORISED,
-                UNAPPROVED));
+                approve.idempotencyKey()));
       }
       case AgentEffect.CallTool call -> unfinished(agentId, call, abandoned);
     };
@@ -301,18 +300,32 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   private Optional<AgentCommand> unapproved(
       AgentId agentId, AgentState.AwaitingActions awaiting, IdempotencyKey key) {
+    Optional<AgentCommand> command =
+        awaiting.outstanding().values().stream()
+            .filter(action -> action.idempotencyKey().equals(key))
+            .filter(action -> action.phase() == OutstandingAction.Phase.AWAITING_APPROVAL)
+            .findFirst()
+            .map(action ->
+                notApproved(agentId, awaiting.turn(), awaiting.requestSeq(), action.callId(), key));
+    // Also when the call is decided already, and there is nothing to say.
     approvals.remove(agentId, key);
-    return awaiting.outstanding().values().stream()
-        .filter(action -> action.idempotencyKey().equals(key))
-        .filter(action -> action.phase() == OutstandingAction.Phase.AWAITING_APPROVAL)
-        .findFirst()
-        .map(action ->
-            failedCall(
-                awaiting.turn(),
-                awaiting.requestSeq(),
-                action.callId(),
-                CallFailure.NOT_AUTHORISED,
-                UNAPPROVED));
+    return command;
+  }
+
+  /** The approver could not be asked, or nobody answered it. */
+  private AgentCommand notApproved(
+      AgentId agentId, TurnId turn, Seq requestSeq, CallId callId, IdempotencyKey key) {
+    var evidence =
+        approvals
+            .find(agentId, key)
+            .map(ApprovalTasks.Asking::evidence)
+            .orElseGet(JsonNodeFactory.instance::objectNode);
+    approvals.remove(agentId, key);
+    return new AgentCommand.CompleteToolCall(
+        turn,
+        requestSeq,
+        callId,
+        new AgentCommand.ToolOutcome.Failed(CallFailure.NOT_AUTHORISED, UNAPPROVED, evidence));
   }
 
   private TaskOutcome<AgentCommand> infer(AgentId agentId, AgentEffect.Infer effect) {
@@ -449,17 +462,19 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             .find(agentId, key)
             .map(ApprovalTasks.Asking::evidence)
             .orElseGet(() -> gather(requestWith.apply(JsonNodeFactory.instance.objectNode())));
-    // An answer to an earlier attempt may have come while this one was gathering evidence.
+    // Before the approver is asked, because the answer may come before it returns.
+    var evidence = approvals.save(agentId, key, context.taskId(), gathered);
+    // An answer to an earlier attempt may have come while this one was gathering evidence. Looked
+    // for once the row is there, so that an answer which comes after this finds and removes it.
     if (!isDue(
         agentId,
         effect.turn(),
         effect.requestSeq(),
         effect.callId(),
         OutstandingAction.Phase.AWAITING_APPROVAL)) {
+      approvals.remove(agentId, key);
       return TaskOutcome.done();
     }
-    // Before the approver is asked, because the answer may come before it returns.
-    var evidence = approvals.save(agentId, key, context.taskId(), gathered);
     var answer =
         Objects.requireNonNull(
             binding.get().approver().approve(requestWith.apply(ClosedEvidence.of(evidence))),

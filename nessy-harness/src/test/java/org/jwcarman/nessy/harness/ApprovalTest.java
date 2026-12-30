@@ -26,6 +26,7 @@ import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 import static org.jwcarman.nessy.harness.Harnesses.running;
 import static org.jwcarman.nessy.harness.Harnesses.tool;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -764,6 +765,26 @@ class ApprovalTest {
   }
 
   @Test
+  void the_evidence_is_on_the_failure_of_an_approver_that_keeps_failing() {
+    var harness =
+        harness(
+            QUICK,
+            _ -> {
+              throw new IllegalStateException("the desk is closed");
+            },
+            request -> request.evidence("limit", "500"));
+
+    harness.tell(agent, "pay it");
+    turns.atLeast(1);
+
+    assertThat(running(harness).events(agent))
+        .filteredOn(AgentEvent.ToolFailed.class::isInstance)
+        .extracting(event -> ((AgentEvent.ToolFailed) event).evidence().path("limit").asString())
+        .containsExactly("500");
+    assertThat(Harnesses.approvalTasks(agent)).isZero();
+  }
+
+  @Test
   void an_approver_cannot_add_evidence() {
     var refusals = new CopyOnWriteArrayList<RuntimeException>();
     var harness =
@@ -838,6 +859,32 @@ class ApprovalTest {
         .during(Duration.ofSeconds(1))
         .atMost(LIMIT)
         .until(() -> inbox.size() == 1 && Harnesses.approvalTasks(agent) == 0);
+  }
+
+  @Test
+  void amounts_reach_the_approver_and_the_record_as_the_enricher_wrote_them() {
+    var harness =
+        harness(
+            QUICK,
+            askingAPerson(),
+            request ->
+                request
+                    .evidence(
+                        "large",
+                        JsonNodeFactory.instance.numberNode(new BigDecimal("12345678901234567.89")))
+                    .evidence(
+                        "plain", JsonNodeFactory.instance.numberNode(new BigDecimal("500.00"))));
+
+    harness.tell(agent, "pay it");
+    var request = theRequest();
+    answer(request, ApprovalResult.approved());
+    turns.atLeast(1);
+
+    assertThat(List.of(request.evidence(), evidenceOfTheApproval(harness)))
+        .allSatisfy(evidence -> {
+          assertThat(evidence.path("large").asString()).isEqualTo("12345678901234567.89");
+          assertThat(evidence.path("plain").asString()).isEqualTo("500.00");
+        });
   }
 
   private static final Timing IMPATIENT =

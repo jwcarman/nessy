@@ -328,8 +328,8 @@ public sealed interface AgentEvent {
    * back for the call.
    *
    * <p>{@code evidence} is what the approver was shown, as it stood, when the approver itself
-   * failed; for a retried ask it is that of the last ask. It is an empty object for every other
-   * failure.
+   * failed; for a retried ask it is that of the last ask. A harness may record it when nobody
+   * answered the approver too. It is an empty object for every other failure.
    */
   record ToolFailed(
       Seq seq,

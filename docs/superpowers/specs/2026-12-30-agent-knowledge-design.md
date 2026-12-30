@@ -157,8 +157,8 @@ given to the approver, which can't add to it. If the approver fails, it is asked
 because a person may still answer the first request. So what is saved with a decision is what the approver was
 given, however early the answer comes. An approver explains itself in its answer: who decided, and why not.
 
-`PolicyApprover` and the approver that `Risk` makes both add evidence before they hand a request on, so the new
-harness refuses them until they are changed. How is to be decided when those modules move over.
+`PolicyApprover` adds evidence when it hands a request on, and the approver that `Risk` makes always does, so the
+new harness refuses that until they are changed. How is to be decided when those modules move over.
 
 An enricher that throws is treated like an approver that throws: asking for the approval is tried three times,
 and then the call isn't approved.

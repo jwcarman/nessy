@@ -43,9 +43,13 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <p><b>A carrier, not a value.</b> The engine builds the approval request; {@link
  * ApprovalEnricher}s add to it. {@link #evidence(String, JsonNode)} writes onto this request in
- * place, and whatever has been written by the time an approver returns is what a person eventually
- * reads. That is the point: an enricher that resolves a principal or scores a risk has somewhere to
- * put what it found, so the request that reaches a person is complete rather than one sentence.
+ * place, and a person eventually reads what was written. That is the point: an enricher that
+ * resolves a principal or scores a risk has somewhere to put what it found, so the request that
+ * reaches a person is complete rather than one sentence.
+ *
+ * <p><b>Evidence is for enrichers to add.</b> A harness may save and close it before it asks the
+ * approver, so that what is on record is what the approver was given. Adding to it then throws
+ * {@link UnsupportedOperationException}, so an approver should not add any.
  *
  * <p>Because it is a carrier, do not treat it as a value: it is mutable, so it is not safe as a map
  * key, not safe to share across threads without care, and not guaranteed to stay as you found it.
@@ -142,6 +146,9 @@ public record ApprovalRequest(
    * with it: a schema and a call's arguments are only ever <em>moved</em> -- generated once, handed
    * on, re-sent -- so they are text, while evidence exists to be <em>read</em>, by a policy that
    * weighs it and a page that renders it.
+   *
+   * @throws UnsupportedOperationException if the evidence is closed, as it may be once the approver
+   *     is asked
    */
   public ApprovalRequest evidence(String name, JsonNode value) {
     Objects.requireNonNull(name, "name must not be null");
@@ -150,7 +157,12 @@ public record ApprovalRequest(
     return this;
   }
 
-  /** Evidence as text, which is most of it. */
+  /**
+   * Evidence as text, which is most of it.
+   *
+   * @throws UnsupportedOperationException if the evidence is closed, as it may be once the approver
+   *     is asked
+   */
   public ApprovalRequest evidence(String name, String value) {
     Objects.requireNonNull(value, "value must not be null");
     return evidence(name, JsonNodeFactory.instance.stringNode(value));

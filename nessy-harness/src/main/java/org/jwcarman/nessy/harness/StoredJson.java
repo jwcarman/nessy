@@ -57,7 +57,10 @@ final class StoredJson {
                   .build())
           .build();
 
-  static final CodecFactory CODECS = new JacksonCodecFactory(mapper().build());
+  // An amount in evidence is read back digit for digit.
+  static final CodecFactory CODECS =
+      new JacksonCodecFactory(
+          mapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build());
 
   /**
    * For facts, which are read strictly: a body with a property too many or a component too few is

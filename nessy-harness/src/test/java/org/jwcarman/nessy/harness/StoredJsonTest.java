@@ -30,6 +30,7 @@ import static org.jwcarman.nessy.harness.Stories.REQUEST;
 import static org.jwcarman.nessy.harness.Stories.TURN;
 import static org.jwcarman.nessy.harness.Stories.USAGE;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -130,7 +131,8 @@ class StoredJsonTest {
           new AgentState.Terminal());
 
   private static ObjectNode evidence() {
-    ObjectNode evidence = Stories.evidence().put("limit", 100).put("rate", 1.5).put("over", true);
+    ObjectNode evidence =
+        Stories.evidence().put("limit", 100).put("rate", new BigDecimal("1.50")).put("over", true);
     evidence.putObject("who").put("name", "dana").putNull("deputy");
     evidence.putArray("tags").add("a").add(2);
     return evidence;
