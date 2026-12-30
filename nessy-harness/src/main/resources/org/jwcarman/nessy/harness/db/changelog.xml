@@ -28,5 +28,6 @@
     because Liquibase knows a changeset by its id, its author and its file's path.
   -->
   <include file="changes/0001-create-tables.xml" relativeToChangelogFile="true"/>
+  <include file="changes/0002-create-fact.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright © 2026 James Carman
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!--
+    What each agent knows, and knew, oldest first by id. A row holds one fact: the simple name of
+    its record, the record as it was written down, and the turn and call it came from. An input's
+    fact has no call.
+
+    established_at, refuted_at and cleared_at are the numbers of the agent's events, not times. A
+    fact is known from the event it was established at until one it was refuted or cleared at.
+    Rows are never removed.
+
+    ANSI spellings only, and no reserved words as identifiers.
+  -->
+  <changeSet id="nessy-harness-create-nessy_fact" author="nessy">
+    <createTable tableName="nessy_fact">
+      <column name="id" type="BIGINT" autoIncrement="true">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_fact" nullable="false"/>
+      </column>
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="agent_id" type="UUID">
+        <constraints nullable="false"/>
+      </column>
+      <column name="fact_type" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="body" type="BYTEA">
+        <constraints nullable="false"/>
+      </column>
+      <column name="turn" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="call_id" type="VARCHAR(256)"/>
+      <column name="established_at" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="refuted_at" type="BIGINT"/>
+      <column name="cleared_at" type="BIGINT"/>
+    </createTable>
+    <createIndex tableName="nessy_fact" indexName="ix_nessy_fact_agent">
+      <column name="agent_type"/>
+      <column name="agent_id"/>
+      <column name="id"/>
+    </createIndex>
+  </changeSet>
+
+</databaseChangeLog>
