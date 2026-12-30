@@ -46,9 +46,9 @@ public final class KnowledgeConfig<I, F> {
    *
    * <p>The facts of an input cannot be made if this throws, if a fact does not read back equal to
    * what is written, or if a stored fact that is needed cannot be read. If the agent is idle with
-   * nothing waiting, {@link TellHarness#tell} then throws that exception and nothing is saved. If
-   * the agent is busy, {@code tell} accepts the input, and it later stays at the front with those
-   * behind it waiting.
+   * nothing waiting, {@link TellHarness#tell} then throws that exception and nothing is saved.
+   * Otherwise {@code tell} accepts the input, and when its turn comes it stays at the front with
+   * those behind it waiting.
    *
    * <p>The last one given is used.
    */

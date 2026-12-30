@@ -177,6 +177,31 @@ class KnowledgeTest {
     }
   }
 
+  public static final class Unscanning {
+    private final AtomicReference<RuntimeException> refused = new AtomicReference<>();
+
+    @ToolMethod("Does it")
+    public String act(ToolContext<ScanFact> context) {
+      try {
+        context.refute(new ScanFact.Scanned(new int[] {1}));
+      } catch (IllegalArgumentException e) {
+        refused.set(e);
+      }
+      return "done";
+    }
+  }
+
+  @Test
+  void a_fact_that_does_not_read_back_is_refused_when_it_is_refuted() {
+    var tool = new Unscanning();
+    var harness = harness(ScanFact.class, tool);
+
+    turn(harness);
+
+    assertThat(tool.refused.get()).hasMessageContaining("Scanned");
+    assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(1);
+  }
+
   public static final class Looking {
     private final AtomicReference<ToolContext<?>> seen = new AtomicReference<>();
 
