@@ -117,6 +117,9 @@ public final class TellHarnessConfig<I> {
    * Gives its agents knowledge: facts of one sealed family of records, which tools establish and
    * refute.
    *
+   * <p>What somebody said and what was looked up should be different records, and evidence for an
+   * approval should come from what was looked up. Nothing checks this.
+   *
    * @throws IllegalArgumentException if the type is not such a family
    * @throws IllegalStateException the second time
    */

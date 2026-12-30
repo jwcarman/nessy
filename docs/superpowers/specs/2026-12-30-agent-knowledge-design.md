@@ -1,7 +1,7 @@
 # Knowledge: what an agent has learned, as facts the application can use
 
-Status: approved by James, 2026-12-30. Nothing here is built. It adds to
-`2026-12-29-tell-harness-first-slice-design.md`. The names are approved.
+Status: approved by James, 2026-12-30, names included, and built in `nessy-harness`. It adds to
+`2026-12-29-tell-harness-first-slice-design.md`.
 
 ## Why
 
@@ -39,6 +39,13 @@ Order findOrder(
   context.establish(new OrderConfirmed(order.id()));
   return order;
 }
+```
+
+The tools are made with Nessy's resolver, which supplies the context. An argument that the model fills in
+goes by the name of its parameter, so the tools are compiled with `-parameters`:
+
+```java
+AnnotatedTools.of(new ReturnTools(), tools -> tools.resolver(ToolContexts.resolver()))
 ```
 
 The harness is told what the facts are, and everything that depends on them:
@@ -125,7 +132,7 @@ is also tried when an input is told, before its turn has begun, and nothing need
 
 ## Facts become evidence
 
-What `ApprovalRequest` calls `facts()` today becomes its **evidence** (James, 2026-12-30), so that a fact is
+What an `ApprovalRequest` carries about its call is its **evidence** (James, 2026-12-30), so that a fact is
 only ever part of an agent's knowledge. Not *notes*, because the notebook has those.
 
 | | Evidence | Facts |
@@ -146,17 +153,20 @@ The approver is given only the request, as today, which has two advantages:
 - The evidence is saved with the decision, so what was known then is on record even if a fact is refuted later.
 
 An enricher that throws is treated like an approver that throws: asking for the approval is tried three times,
-and then the call isn't approved. The new harness has no enrichers yet, so they come with this.
+and then the call isn't approved.
 
-**The rename comes first, as a change of its own.** It touches the public API, the core's commands, the saved
-events, the approval modules and the watchman. In the core only names change, and no behaviour. The database is
-recreated, as for any new shape. `nessy-ap` has to follow.
+The name `evidence` is used in the public API, the core's commands, the saved events, the approval modules and
+the watchman. A database from before it is recreated, and `nessy-ap` has to follow.
 
 ## Rules for facts
 
-- **A fact is a small record in one flat, sealed family.** The compiler then notices a fact that nobody
-  described. A family that isn't sealed, or has anything but records in it, or two with one name, is refused
-  when the harness is made.
+- **A fact is a small record in one flat family, a sealed interface.** The compiler then notices a fact that
+  nobody described. A family that isn't sealed, or has anything but records in it, or two with one name, is
+  refused when the harness is made.
+- **A fact may have methods of its own,** such as `isLarge()`. Only its components are saved.
+- **A fact must be equal to what is read back.** `establish` writes and reads it, and throws
+  `IllegalArgumentException` if the two differ, as with an array.
+- **A stored fact is read strictly.** One with a property too many or a component too few can't be read.
 - **What was said and what was confirmed are different types.** Evidence should come from what was confirmed.
   Nessy can't check this, so the guide has to say it.
 - **Facts are never edited.** Tools that run side by side can't overwrite each other. When somebody changes
@@ -167,7 +177,8 @@ recreated, as for any new shape. `nessy-ap` has to follow.
   becomes the newest, so that a customer who changes their mind and changes it back is heard (James, 2026-12-30).
   Refuting what isn't established does nothing. Records are compared with `equals`. If two tools side by side disagree, the one whose result is saved last wins.
 - **A tool sees its own changes at once, and nobody else's.** Its knowledge is what was known when it started,
-  with what it has since established or refuted.
+  with what it has since established or refuted. Its context takes no more changes once it has returned or
+  thrown.
 - **Only tools and new input change knowledge.** Everybody else only reads it, and the types say so.
 - **Knowledge lives as long as its agent.** An agent whose turns are separate jobs calls `clearKnowledge()` in
   `factsFromInput`. Those facts weren't wrong, only about something else, so the model isn't told they were
@@ -197,30 +208,35 @@ says, and the log must not claim that nobody knows whether the call was made.
 **Facts from new input:** `factsFromInput` is called when the turn starts, not when the input is told, and
 before the machine is told. The backlog is locked and the agent is idle, so the turn's number is already
 certain. The changes are saved in that same transaction, once the turn has started. It may run again if that
-rolls back, so it must only compute. If it throws, the input is treated like one that can't be rendered.
+rolls back, so it must only compute. If an input's facts can't be made, because it throws, or a fact isn't
+equal to what is read back, or a stored fact that is needed can't be read, the input is treated like one that
+can't be rendered: it stays at the front of the backlog, those behind it wait, and the log says why by the
+kind of failure.
 
 **Where:** a new table, `nessy_fact`, one row for each fact: the agent, the simple name of its record, its
 JSON, the turn and call it came from, and the number of the event it was saved with. When a fact is refuted,
-or the knowledge is cleared, the row stays and gets the number of the event that ended it, and which of the
-two it was. So what was known at any event can be read later. The context of a turn that is under way needs
-that too.
+or the knowledge is cleared, the row stays and gets the number of the event that ended it, in `refuted_at` or
+in `cleared_at`. Clearing marks every row, the refuted ones too. So what was known at any event can be read
+later. The context of a turn that is under way needs that too.
 
 **The core's behaviour is not touched.** `AgentState` holds no facts and decides nothing by them, as with the
 backlog.
 
 A fact that can't be read, because its type was renamed or deleted, is an error and not skipped. The one that
 was skipped might have been the reason to say no. Nessy reads the facts before it runs a tool. If it can't, or
-if the method asks for another family than the harness has, the tool isn't run. The model is told that the
-call failed and that nothing was done, and the log names the cause.
+if the method asks for another family than the harness has, the tool isn't run, and the log names the cause.
+The model is told "The tool could not be run. Nothing was done." on the first attempt. After an earlier
+attempt, which may have run it, the model is told that nobody knows whether it was done.
 
 ## How the model sees it
 
 The `knowledgeRenderer` turns knowledge into text. It is given all that is known, because one fact can change
 how another should read: a newer reason replaces an older one. It is also given what was refuted, for as long
 as the turn that established it is in the context, and unless it was established again or the knowledge was
-cleared. `KnowledgeRenderer.eachFact` is the simple one: a line for each fact, in order, and the refuted ones
-under "No longer true". Without a renderer, or when it returns an empty text, the model is shown nothing. The
-section's kind is `knowledge`.
+cleared. A fact that was known when the turn under way began is given too, even if the turn that established
+it was refused and so isn't in the context. `KnowledgeRenderer.eachFact` is the simple one: a line for each
+fact, in order, and the refuted ones under "No longer true". A fact whose line is blank is left out. Without a
+renderer, or when it returns an empty text, the model is shown nothing. The section's kind is `knowledge`.
 
 Nessy decides where the text goes, in the step that calls the model:
 
@@ -256,16 +272,18 @@ Without `offerToolWhen`, all tools are offered, which is right for an agent with
 - **It should go by facts and not by guesses.** In one benchmark, picking tools by keyword did worse than
   showing all of them (arXiv 2606.15508).
 - **A tool that is gone but was called before** is offered as a stand-in: its name, and "No longer available".
-  A call to it fails, as a call to an unknown tool does today.
-- **If it throws,** that attempt at the model call fails and is made again, three times at most.
+  A call to it fails, as a call to an unknown tool does today. This needs no knowledge. A name that a vendor
+  would refuse (anything but 1 to 64 letters, digits, `_` and `-`) gets no stand-in, because models make names
+  up.
+- **If it throws,** that attempt at the model call fails. The call is made three times at most before the turn
+  fails. The same goes for the `knowledgeRenderer`.
 - **Tools go at the front of the request,** so a different set may cost the vendor's cache and some reasoning.
   Adding a tool partway through, which keeps both, comes later (see below).
 
 ## What tools are told
 
 Its `ToolContext`: which agent and turn it is running for, the idempotency key, and the knowledge. The model
-never hears of it, and sees only what the `knowledgeRenderer` makes of the facts. This also does what the first
-slice left open, giving tools the idempotency key.
+never hears of it, and sees only what the `knowledgeRenderer` makes of the facts.
 
 - **Annotated methods** take it as a parameter. Varve allows that through a parameter resolver, which Nessy
   supplies and the application adds when it makes its tools.
@@ -278,7 +296,8 @@ slice left open, giving tools the idempotency key.
 
 - **A fact can get a model to refuse.** A refused turn leaves the history, but its facts stay and are shown on
   every call. If one of them is the cause, every later turn is refused too. The warning at three refusals in a
-  row should therefore name the kinds of fact the agent has, and never what they hold.
+  row should therefore name the kinds of fact the agent has, and never what they hold. That warning isn't
+  built yet.
 - **Facts can hold what a stranger typed.** The model reads them, so a description should present them as what
   was said, not as instructions.
 - **Nothing limits how many there are.** The application clears them or describes fewer.

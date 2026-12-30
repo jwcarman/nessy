@@ -138,10 +138,10 @@ Any tool calls the model makes in these checks are not run.
 ## Left out, and when it comes
 
 - **Next:** compaction, then state, memory and ambient.
-- **In a draft of its own:** knowledge and choosing which tools to offer, in
-  `2026-12-30-agent-knowledge-design.md`.
-- **Before anything real runs on it:** acting on the refusal count, telling the model what a refused turn's tools
-  did, and giving tools the idempotency key.
+- **In a spec of its own:** knowledge and choosing which tools to offer, in
+  `2026-12-30-agent-knowledge-design.md`. Tools have the idempotency key there, on their `ToolContext`.
+- **Before anything real runs on it:** acting on the refusal count, and telling the model what a refused turn's
+  tools did.
 - **In the core already, and not yet reachable from the harness:** `terminate`, tools that answer late, turn rows
   with their trajectories, input labels, action and result lines written by the application.
 - **Later:** backlog policies, chapters, narration, tracing, encrypting what is stored, `AskHarness`, the Spring
@@ -153,7 +153,8 @@ Any tool calls the model makes in these checks are not run.
   `org.jwcarman.nessy.harness`. Until cutover the old modules lose only the files that moved.
 - It uses `varve-core` and `varve-tool` 0.1.0-SNAPSHOT, `pawl-core` and `pawl-postgres` 0.2.0, and codec
   0.12.0. The rest of Nessy stays on codec 0.10.0, so the new module sets its own version.
-- It owns three tables, for the backlog, for content and for which Pawl task an open approval belongs to, created by a Migratory changelog like Nessy's other tables.
+- It owns four tables, for the backlog, for content, for which Pawl task an open approval belongs to and for
+  facts, created by a Migratory changelog like Nessy's other tables.
 - The branch can't be released until Varve is, because it depends on a Varve snapshot.
 
 ## Done when

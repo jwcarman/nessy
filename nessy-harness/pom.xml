@@ -38,6 +38,8 @@
     <varve.version>0.1.0-SNAPSHOT</varve.version>
     <pawl.version>0.2.0</pawl.version>
     <methodical.version>0.15.0-SNAPSHOT</methodical.version>
+    <!-- A @ToolMethod calls each argument by the name of its method parameter. -->
+    <maven.compiler.parameters>true</maven.compiler.parameters>
   </properties>
 
   <repositories>

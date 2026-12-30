@@ -51,8 +51,12 @@ public final class KnowledgeConfig<I, F> {
   }
 
   /**
-   * Says what is known in the words the model is shown. Without one the model is shown nothing. It
-   * must give the same text for the same facts. The last one given is used.
+   * Says what is known in the words the model is shown. Without one the model is shown nothing.
+   *
+   * <p>It must give the same text for the same facts, so it uses no clock and looks nothing up. The
+   * model reads what it writes, so it presents a customer's words as what was said, and not as an
+   * instruction. If it throws, that attempt of the model call fails. The call is made three times
+   * at most before the turn fails. The last one given is used.
    */
   public KnowledgeConfig<I, F> knowledgeRenderer(KnowledgeRenderer<F> renderer) {
     this.renderer = Objects.requireNonNull(renderer, "renderer");
@@ -60,10 +64,14 @@ public final class KnowledgeConfig<I, F> {
   }
 
   /**
-   * Hides a tool from the model when it answers no, and is asked before each model call. It is no
-   * guard: a call to a hidden tool is approved and made like any other, so what must not happen has
-   * to be denied by the tool's approver. A tool the model has called in a turn it is still shown is
-   * offered whatever this says. The last one given is used.
+   * Hides a tool from the model when it answers no. It is asked before each model call, and sees
+   * the knowledge as it is now.
+   *
+   * <p>It says what is useful, not what is allowed: a call to a hidden tool is approved and made
+   * like any other, so what must not happen has to be denied by the tool's approver. A tool the
+   * model has called in a turn it is still shown is offered whatever this says. If this throws,
+   * that attempt of the model call fails. The call is made three times at most before the turn
+   * fails. The last one given is used.
    */
   public KnowledgeConfig<I, F> offerToolWhen(BiPredicate<ToolDescriptor, AgentContext<F>> offered) {
     this.offered = Objects.requireNonNull(offered, "offered");
