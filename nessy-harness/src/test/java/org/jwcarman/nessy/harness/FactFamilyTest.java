@@ -66,6 +66,26 @@ class FactFamilyTest {
     record Note(String text, Optional<String> by) implements Noted {}
   }
 
+  record Money(int cents) {
+    public boolean isZero() {
+      return cents == 0;
+    }
+  }
+
+  sealed interface Helped {
+    record Amount(int cents, boolean isFinal) implements Helped {
+      public boolean isLarge() {
+        return cents > 100;
+      }
+
+      public String getLabel() {
+        return cents + " cents";
+      }
+    }
+
+    record Paid(Money money) implements Helped {}
+  }
+
   @Nested
   class A_family {
 
@@ -201,6 +221,28 @@ class FactFamilyTest {
       for (Noted note : notes) {
         assertThat(noted.read("Note", noted.write(note))).isEqualTo(note);
       }
+    }
+
+    @Test
+    void may_have_methods_of_its_own() {
+      var helped = FactFamily.of(Helped.class);
+      var amount = new Helped.Amount(500, true);
+
+      byte[] body = helped.write(amount);
+
+      assertThat(new String(body, UTF_8)).isEqualTo("{\"cents\":500,\"isFinal\":true}");
+      assertThat(helped.read("Amount", body)).isEqualTo(amount);
+    }
+
+    @Test
+    void may_hold_a_record_that_has_methods_of_its_own() {
+      var helped = FactFamily.of(Helped.class);
+      var paid = new Helped.Paid(new Money(5));
+
+      byte[] body = helped.write(paid);
+
+      assertThat(new String(body, UTF_8)).isEqualTo("{\"money\":{\"cents\":5}}");
+      assertThat(helped.read("Paid", body)).isEqualTo(paid);
     }
   }
 }

@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.jwcarman.codec.CodecFactory;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
@@ -27,6 +28,10 @@ import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.cfg.MapperConfig;
+import tools.jackson.databind.introspect.AnnotatedClass;
+import tools.jackson.databind.introspect.JacksonAnnotationIntrospector;
+import tools.jackson.databind.introspect.VisibilityChecker;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 
@@ -56,11 +61,12 @@ final class StoredJson {
 
   /**
    * For facts, which are read strictly: a body with a property too many or a component too few is
-   * not the record.
+   * not the record. A record is written as its components, whatever other methods it has.
    */
   static final CodecFactory FACTS =
       new JacksonCodecFactory(
           mapper()
+              .annotationIntrospector(new ComponentsOnly())
               .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
               .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
               .build());
@@ -73,6 +79,25 @@ final class StoredJson {
   }
 
   private StoredJson() {}
+
+  /**
+   * Takes a record's properties from its fields, which are its components, and from no getter, so
+   * that a helper such as {@code isLarge()} is not one.
+   */
+  private static final class ComponentsOnly extends JacksonAnnotationIntrospector {
+
+    @Override
+    public VisibilityChecker findAutoDetectVisibility(
+        MapperConfig<?> config, AnnotatedClass type, VisibilityChecker checker) {
+      VisibilityChecker found = super.findAutoDetectVisibility(config, type, checker);
+      return type.getRawType().isRecord()
+          ? found
+              .withFieldVisibility(Visibility.ANY)
+              .withGetterVisibility(Visibility.NONE)
+              .withIsGetterVisibility(Visibility.NONE)
+          : found;
+    }
+  }
 
   /**
    * A count nobody made is written as {@code null}, which Jackson hands to nothing of {@link
