@@ -110,6 +110,9 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     transactions.executeWithoutResult(status -> {
       backlog.lock(agentId);
       long place = backlog.add(agentId, written, Instant.now());
+      // A failed statement while feeding would spoil the transaction, and the input just added
+      // would be lost at the commit. Going back to here keeps it.
+      backlog.savepoint();
       try {
         feed(agentId);
       } catch (Unusable e) {
@@ -118,8 +121,10 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
           throw e.failure;
         }
         // The one at the front is not this sender's fault, and theirs is saved behind it.
+        backlog.rollBackToSavepoint();
         report(agentId, e);
       }
+      backlog.releaseSavepoint();
     });
     return new TellOutcome.Accepted();
   }

@@ -34,6 +34,7 @@ import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
+import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.CallId;
@@ -86,6 +87,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   private final AgentType type;
   private final TellHarnessConfig<?> config;
+  private final List<ApprovalEnricher> enrichers;
   private final Bindings bindings;
   private final Timing timing;
   private final Function<AgentId, AgentState> states;
@@ -107,6 +109,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       Agents agents) {
     this.type = type;
     this.config = config;
+    this.enrichers = List.copyOf(config.enrichers);
     this.bindings = bindings;
     this.timing = timing;
     this.states = agents.states();
@@ -440,7 +443,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             asked.action(),
             Instant.now(),
             context.deadline());
-    config.enrichers.forEach(enricher -> enricher.enrich(request));
+    enrichers.forEach(enricher -> enricher.enrich(request));
     knowledge.enrich(request);
     var answer =
         Objects.requireNonNull(

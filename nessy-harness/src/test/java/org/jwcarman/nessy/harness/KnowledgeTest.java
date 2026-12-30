@@ -59,6 +59,7 @@ import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.backend.event.ActionRequest;
 import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
 import org.jwcarman.nessy.harness.ReturnFact.OrderConfirmed;
@@ -876,6 +877,73 @@ class KnowledgeTest {
       say(harness, "one");
 
       assertThat(rows()).isEqualTo(1);
+    }
+
+    @Test
+    void see_their_own_changes_while_they_are_made() {
+      var seen = new CopyOnWriteArrayList<List<ReturnFact>>();
+      var harness =
+          harness((input, context) -> {
+            if (input.equals("one")) {
+              context.establish(ORDER);
+              seen.add(context.knowledge().all());
+            } else {
+              context.refute(ORDER);
+              seen.add(context.knowledge().all());
+              context.establish(VERIFIED);
+              seen.add(context.knowledge().all());
+            }
+          });
+
+      say(harness, "one");
+      say(harness, "two");
+
+      assertThat(seen).containsExactly(List.of(ORDER), List.of(), List.of(VERIFIED));
+      assertThat(known()).containsExactly(VERIFIED);
+    }
+
+    @Test
+    void a_turn_whose_facts_cannot_be_saved_is_not_started() {
+      var harness = harness((input, context) -> context.establish(VERIFIED));
+      var constraint = "refuse_" + agent.value().toString().replace("-", "");
+      database()
+          .sql(
+              "ALTER TABLE nessy_fact ADD CONSTRAINT "
+                  + constraint
+                  + " CHECK (agent_id <> '"
+                  + agent.value()
+                  + "') NOT VALID")
+          .update();
+      try {
+        assertThatThrownBy(() -> harness.tell(agent, "one")).hasMessageContaining(constraint);
+        assertThat(events(harness)).isEmpty();
+        assertThat(Harnesses.rowsWaiting(agent)).isZero();
+      } finally {
+        database().sql("ALTER TABLE nessy_fact DROP CONSTRAINT " + constraint).update();
+      }
+    }
+
+    @Test
+    void a_database_error_behind_a_stuck_input_does_not_accept_what_was_not_saved() {
+      var jdbc = new JdbcTemplate(Harnesses.dataSource());
+      var harness =
+          harness(
+              held,
+              (input, context) -> {
+                if (input.equals("bad")) {
+                  jdbc.execute("SELECT * FROM no_such_table");
+                }
+              });
+      harness.tell(agent, "one");
+      harness.tell(agent, "bad");
+      go.countDown();
+      turns.atLeast(1);
+      await().atMost(LIMIT).until(() -> running(harness).state(agent) instanceof AgentState.Idle);
+      int before = Harnesses.rowsWaiting(agent);
+
+      assertThat(harness.tell(agent, "three")).isEqualTo(new TellOutcome.Accepted());
+
+      assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(before + 1);
     }
 
     @Test

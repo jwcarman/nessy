@@ -60,6 +60,23 @@ final class Backlog {
   }
 
   /**
+   * Marks where the transaction can go back to, also after a statement has failed in it. It is done
+   * in SQL, as not every transaction manager has savepoints. Needs a transaction.
+   */
+  void savepoint() {
+    operations.execute("SAVEPOINT nessy_feed");
+  }
+
+  /** Undoes what was done since {@link #savepoint}, which stays. */
+  void rollBackToSavepoint() {
+    operations.execute("ROLLBACK TO SAVEPOINT nessy_feed");
+  }
+
+  void releaseSavepoint() {
+    operations.execute("RELEASE SAVEPOINT nessy_feed");
+  }
+
+  /**
    * Whoever holds this is the only one feeding the agent, until their transaction ends.
    *
    * @throws IllegalStateException if there is no transaction, or it is not read committed
