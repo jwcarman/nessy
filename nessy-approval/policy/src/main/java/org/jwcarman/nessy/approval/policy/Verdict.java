@@ -56,15 +56,15 @@ public sealed interface Verdict {
    *
    * @param to the name of a registered approver; resolved against an ALLOWLIST, because a policy
    *     that could name any approver in the process could name one that always says yes
-   * @param facts whatever else the policy attached — a term, a ticket, a reason. Deposited on the
-   *     request before the delegate is asked, so it reads what it understands and ignores the rest.
-   *     This rides {@code ApprovalRequest.facts} rather than widening {@code Approver}, an
+   * @param evidence whatever else the policy attached — a term, a ticket, a reason. Deposited on
+   *     the request before the delegate is asked, so it reads what it understands and ignores the
+   *     rest. This rides {@code ApprovalRequest.evidence} rather than widening {@code Approver}, an
    *     interface every tool author sees.
    */
-  record Delegate(String to, ObjectNode facts) implements Verdict {
+  record Delegate(String to, ObjectNode evidence) implements Verdict {
     public Delegate {
       Objects.requireNonNull(to, "to must not be null");
-      Objects.requireNonNull(facts, "facts must not be null");
+      Objects.requireNonNull(evidence, "evidence must not be null");
       if (to.isBlank()) {
         throw new IllegalArgumentException("a delegate must be named");
       }

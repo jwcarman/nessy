@@ -42,13 +42,13 @@ import org.jwcarman.nessy.api.tool.Approver;
  * approver that delegates to the next one. Composition needs no new noun.
  *
  * <p><b>The assessment is recorded on the request.</b> Whoever is asked can read it under {@link
- * #FACT} and show a person WHY they are being asked, which is the difference between a prompt and
- * an interruption.
+ * #EVIDENCE} and show a person WHY they are being asked, which is the difference between a prompt
+ * and an interruption.
  */
 public final class Risk {
 
   /** Where the assessment lands on the request, for whoever is asked next. */
-  public static final String FACT = "risk";
+  public static final String EVIDENCE = "risk";
 
   private Risk() {}
 
@@ -96,7 +96,7 @@ public final class Risk {
       return request -> {
         RiskAssessment assessment = assessor.assess(request);
         // Recorded before anyone is asked, so whoever answers can say why they were asked.
-        request.fact(Risk.FACT, assessment.risk().name());
+        request.evidence(Risk.EVIDENCE, assessment.risk().name());
         RiskLevel level = assessment.risk();
         if (level.compareTo(approveBelow) < 0) {
           return Awaited.ready(ApprovalResult.approved());

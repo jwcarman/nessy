@@ -134,12 +134,12 @@ class PawlCoreTest {
 
   private static AgentEvent approved(long seq) {
     return new AgentEvent.ToolApproved(
-        Seq.of(seq), TURN, READ, Optional.of("dana"), Stories.facts(), READ_KEY);
+        Seq.of(seq), TURN, READ, Optional.of("dana"), Stories.evidence(), READ_KEY);
   }
 
   private static AgentEvent denied(long seq) {
     return new AgentEvent.ToolDenied(
-        Seq.of(seq), TURN, PAY, "too much", Optional.of("dana"), Stories.facts(), PAY_KEY);
+        Seq.of(seq), TURN, PAY, "too much", Optional.of("dana"), Stories.evidence(), PAY_KEY);
   }
 
   @Nested
@@ -344,7 +344,7 @@ class PawlCoreTest {
     void by_its_policy_is_reported_and_the_next_input_taken() {
       var deniedRead =
           new AgentEvent.ToolDenied(
-              Seq.of(4), TURN, READ, "too much", Optional.of("dana"), Stories.facts(), READ_KEY);
+              Seq.of(4), TURN, READ, "too much", Optional.of("dana"), Stories.evidence(), READ_KEY);
       var stopped = new AgentEvent.TurnStopped(Seq.of(5), TURN, "enough");
 
       machine((stats, now) -> new TurnDecision.FailTurn("enough"), new Waiting())

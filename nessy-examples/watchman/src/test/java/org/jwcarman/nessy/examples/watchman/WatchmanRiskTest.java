@@ -90,7 +90,7 @@ class WatchmanRiskTest {
   void the_assessment_reaches_whoever_answers() {
     ApprovalRequest request = pruning();
     WatchmanConfiguration.gatedOnRisk(PRUNE, req -> Awaited.deferred()).approve(request);
-    assertThat(request.fact(Risk.FACT)).map(JsonNode::asString).contains("MODERATE");
+    assertThat(request.evidence(Risk.EVIDENCE)).map(JsonNode::asString).contains("MODERATE");
   }
 
   @Test

@@ -97,7 +97,7 @@ class WaitingApprovalsInMemoryTest {
         request.action(),
         request.askedAt(),
         request.deadline(),
-        request.facts().deepCopy());
+        request.evidence().deepCopy());
   }
 
   private static Tool<Query> lookup() {
@@ -153,10 +153,10 @@ class WaitingApprovalsInMemoryTest {
                     lookup(),
                     t ->
                         t.action(query -> "look up " + query.q())
-                            .enrich(request -> request.fact("enricher", "found this"))
+                            .enrich(request -> request.evidence("enricher", "found this"))
                             .approver(
                                 request -> {
-                                  request.fact("approver", "added this");
+                                  request.evidence("approver", "added this");
                                   shown.add(copyOf(request));
                                   return Awaited.deferred();
                                 },
@@ -181,7 +181,7 @@ class WaitingApprovalsInMemoryTest {
   }
 
   @Test
-  void a_waiting_approval_is_the_request_the_approver_was_shown_with_the_facts_it_left() {
+  void a_waiting_approval_is_the_request_the_approver_was_shown_with_the_evidence_it_left() {
     AgentType type = new AgentType("memory-shown");
     try (DefaultQueuedHarnessFactory factory = factory()) {
       AgentId agent = parkAnother(type, harness(factory, type));
@@ -202,8 +202,8 @@ class WaitingApprovalsInMemoryTest {
               given.action(),
               parkedAt,
               given.deadline(),
-              given.facts());
-      assertThat(given.facts())
+              given.evidence());
+      assertThat(given.evidence())
           .isEqualTo(
               JsonNodeFactory.instance
                   .objectNode()

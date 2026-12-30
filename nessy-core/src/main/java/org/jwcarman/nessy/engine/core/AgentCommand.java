@@ -156,9 +156,10 @@ public sealed interface AgentCommand {
    *
    * @param requestSeq where the request that asked for this call sits, as the effect that asked for
    *     the decision named it
-   * @param facts the facts the approver was shown, written on the deferral
+   * @param evidence the evidence the approver was shown, written on the deferral
    */
-  record DeferApproval(TurnId turn, Seq requestSeq, CallId callId, Instant until, ObjectNode facts)
+  record DeferApproval(
+      TurnId turn, Seq requestSeq, CallId callId, Instant until, ObjectNode evidence)
       implements AgentCommand {}
 
   /**
@@ -229,9 +230,9 @@ public sealed interface AgentCommand {
 
   /** What an approver decided. */
   sealed interface ApprovalOutcome {
-    record Approved(Optional<String> decidedBy, ObjectNode facts) implements ApprovalOutcome {}
+    record Approved(Optional<String> decidedBy, ObjectNode evidence) implements ApprovalOutcome {}
 
-    record Denied(String reason, Optional<String> decidedBy, ObjectNode facts)
+    record Denied(String reason, Optional<String> decidedBy, ObjectNode evidence)
         implements ApprovalOutcome {}
   }
 
@@ -244,6 +245,6 @@ public sealed interface AgentCommand {
     }
 
     /** Names what went wrong, never the values involved. See {@link AgentEvent.ToolFailed}. */
-    record Failed(CallFailure kind, String message, ObjectNode facts) implements ToolOutcome {}
+    record Failed(CallFailure kind, String message, ObjectNode evidence) implements ToolOutcome {}
   }
 }

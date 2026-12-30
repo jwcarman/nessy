@@ -24,9 +24,9 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
  * deliberate trade. An {@code Approver} is shared across tools with different inputs — one desk
  * serves them all — so a typed assessor could only reach an approver through an unchecked cast, and
  * this codebase does not suppress warnings. What an assessment usually turns on is the tool name,
- * the described action, and facts an earlier approver deposited, all of which are on the request;
- * an assessor that needs the arguments can read {@code request.call().input()} and knows its own
- * type.
+ * the described action, and evidence an earlier approver deposited, all of which are on the
+ * request; an assessor that needs the arguments can read {@code request.call().input()} and knows
+ * its own type.
  *
  * <p><b>It is not asked whether to allow the call.</b> It says how bad the call would be if it went
  * wrong and how likely that is; {@link Risk} turns that into an answer. Keeping the two apart is

@@ -179,13 +179,13 @@ public final class EffectTermsSource {
     @Override
     public EffectOutcome failed(RuntimeException cause) {
       // The message is the approver's own; an ApproverFailed reads as the
-      // exception it wraps, and adds the facts the approver was shown.
+      // exception it wraps, and adds the evidence the approver was shown.
       return new EffectOutcome.ToolFailed(
           callId,
           CallFailure.NOT_AUTHORISED,
           "the call could not be authorised: " + cause.getMessage(),
           cause instanceof ApproverFailed asked
-              ? asked.facts()
+              ? asked.evidence()
               : JsonNodeFactory.instance.objectNode());
     }
   }

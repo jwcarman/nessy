@@ -125,7 +125,7 @@ class WaitingApprovalsTest {
         request.action(),
         request.askedAt(),
         request.deadline(),
-        request.facts().deepCopy());
+        request.evidence().deepCopy());
   }
 
   private Approver deferring() {
@@ -135,10 +135,10 @@ class WaitingApprovalsTest {
     };
   }
 
-  /** Adds a fact of its own to what an enricher already added, then defers. */
-  private Approver deferringWithAFact() {
+  /** Adds evidence of its own to what an enricher already added, then defers. */
+  private Approver deferringWithEvidence() {
     return request -> {
-      request.fact("approver", "added this");
+      request.evidence("approver", "added this");
       shown.add(copyOf(request));
       return Awaited.deferred();
     };
@@ -189,7 +189,7 @@ class WaitingApprovalsTest {
                               t.action(query -> "look up " + query.q())
                                   .approver(approver, a -> a.timeout(Duration.ofMinutes(30)));
                               if (enriched) {
-                                t.enrich(request -> request.fact("enricher", "found this"));
+                                t.enrich(request -> request.evidence("enricher", "found this"));
                               }
                             })
                         .tool(
@@ -261,28 +261,28 @@ class WaitingApprovalsTest {
               given.action(),
               parkedAt(type, agent),
               given.deadline(),
-              given.facts());
+              given.evidence());
       assertThat(given.arguments()).isEqualTo("{\"q\":\"loch ness\"}");
       assertThat(given.action()).isEqualTo("look up loch ness");
       assertThat(waiting).containsExactly(expected);
     }
 
     @Test
-    void its_facts_are_the_ones_the_approver_left() {
-      AgentType type = new AgentType("waiting-facts");
-      harness(type, deferringWithAFact(), true);
+    void its_evidence_is_what_the_approver_left() {
+      AgentType type = new AgentType("waiting-evidence");
+      harness(type, deferringWithEvidence(), true);
       parkAnother(type);
 
       List<ApprovalRequest> waiting = engine.work().waitingApprovals(type);
 
       assertThat(waiting).hasSize(1);
-      assertThat(waiting.getFirst().facts())
+      assertThat(waiting.getFirst().evidence())
           .isEqualTo(
               JsonNodeFactory.instance
                   .objectNode()
                   .put("enricher", "found this")
                   .put("approver", "added this"));
-      assertThat(waiting.getFirst().facts()).isEqualTo(shown.peek().facts());
+      assertThat(waiting.getFirst().evidence()).isEqualTo(shown.peek().evidence());
     }
 
     @Test

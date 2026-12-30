@@ -28,7 +28,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class EffectOutcomeFactsTest {
+class EffectOutcomeEvidenceTest {
 
   private static final CallId CALL = new CallId("c1");
 
@@ -40,36 +40,36 @@ class EffectOutcomeFactsTest {
   void the_shorter_constructors_hold_an_empty_object() {
     List<ObjectNode> held =
         List.of(
-            new EffectOutcome.ToolApproved(CALL).facts(),
-            new EffectOutcome.ToolApproved(CALL, Optional.of("ann")).facts(),
-            new EffectOutcome.ToolDenied(CALL, "no").facts(),
-            new EffectOutcome.ToolDenied(CALL, "no", Optional.of("ann")).facts(),
-            new EffectOutcome.ToolFailed(CALL, CallFailure.FAILED, "boom").facts());
+            new EffectOutcome.ToolApproved(CALL).evidence(),
+            new EffectOutcome.ToolApproved(CALL, Optional.of("ann")).evidence(),
+            new EffectOutcome.ToolDenied(CALL, "no").evidence(),
+            new EffectOutcome.ToolDenied(CALL, "no", Optional.of("ann")).evidence(),
+            new EffectOutcome.ToolFailed(CALL, CallFailure.FAILED, "boom").evidence());
 
-    assertThat(held).hasSize(5).allMatch(facts -> facts.equals(none()));
+    assertThat(held).hasSize(5).allMatch(evidence -> evidence.equals(none()));
   }
 
   @Test
-  void null_facts_are_an_empty_object() {
+  void null_evidence_is_an_empty_object() {
     List<ObjectNode> held =
         List.of(
-            new EffectOutcome.ToolApproved(CALL, Optional.empty(), null).facts(),
-            new EffectOutcome.ToolDenied(CALL, "no", Optional.empty(), null).facts(),
-            new EffectOutcome.ToolFailed(CALL, CallFailure.FAILED, "boom", null).facts());
+            new EffectOutcome.ToolApproved(CALL, Optional.empty(), null).evidence(),
+            new EffectOutcome.ToolDenied(CALL, "no", Optional.empty(), null).evidence(),
+            new EffectOutcome.ToolFailed(CALL, CallFailure.FAILED, "boom", null).evidence());
 
-    assertThat(held).hasSize(3).allMatch(facts -> facts.equals(none()));
+    assertThat(held).hasSize(3).allMatch(evidence -> evidence.equals(none()));
   }
 
   @Test
-  void an_outcome_keeps_its_own_copy_of_the_facts() {
-    ObjectNode facts = JsonNodeFactory.instance.objectNode().put("risk", "low");
+  void an_outcome_keeps_its_own_copy_of_the_evidence() {
+    ObjectNode evidence = JsonNodeFactory.instance.objectNode().put("risk", "low");
     List<ObjectNode> held =
         List.of(
-            new EffectOutcome.ToolApproved(CALL, Optional.empty(), facts).facts(),
-            new EffectOutcome.ToolDenied(CALL, "no", Optional.empty(), facts).facts(),
-            new EffectOutcome.ToolFailed(CALL, CallFailure.FAILED, "boom", facts).facts());
+            new EffectOutcome.ToolApproved(CALL, Optional.empty(), evidence).evidence(),
+            new EffectOutcome.ToolDenied(CALL, "no", Optional.empty(), evidence).evidence(),
+            new EffectOutcome.ToolFailed(CALL, CallFailure.FAILED, "boom", evidence).evidence());
 
-    facts.put("late", "yes");
+    evidence.put("late", "yes");
 
     assertThat(held)
         .hasSize(3)

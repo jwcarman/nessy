@@ -129,7 +129,7 @@ public interface ToolConfig<I> {
    * once; they run in the order they were added.
    *
    * <p>Separate from {@link #approver} because gathering and deciding are separate jobs: an
-   * enricher never says no, it only makes a fact available. So a risk score, a resolved principal
+   * enricher never says no, it only makes evidence available. So a risk score, a resolved principal
    * and a quota check can be added independently of each other and of whatever eventually weighs
    * them.
    */

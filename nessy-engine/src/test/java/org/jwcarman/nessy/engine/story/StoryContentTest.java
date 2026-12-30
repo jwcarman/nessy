@@ -555,7 +555,7 @@ class StoryContentTest {
   }
 
   @Nested
-  class The_facts_a_calls_approver_was_shown {
+  class The_evidence_a_calls_approver_was_shown {
 
     private final CountingEvents counting = new CountingEvents(events);
     private final StoryContent counted =
@@ -564,7 +564,7 @@ class StoryContentTest {
     private final IdempotencyKey first = IdempotencyKey.of(UUID.randomUUID());
     private final IdempotencyKey second = IdempotencyKey.of(UUID.randomUUID());
 
-    private static ObjectNode facts(String action) {
+    private static ObjectNode evidence(String action) {
       return JsonNodeFactory.instance.objectNode().put("action", action).put("count", 3);
     }
 
@@ -575,32 +575,38 @@ class StoryContentTest {
     }
 
     private AgentEvent.ToolApproved approved(
-        long seq, String callId, IdempotencyKey key, ObjectNode facts) {
+        long seq, String callId, IdempotencyKey key, ObjectNode evidence) {
       return new AgentEvent.ToolApproved(
-          new Seq(seq), new TurnId(1), CallId.of(callId), Optional.of("u_carol"), facts, key);
+          new Seq(seq), new TurnId(1), CallId.of(callId), Optional.of("u_carol"), evidence, key);
     }
 
     private AgentEvent.ToolDenied denied(
-        long seq, String callId, IdempotencyKey key, ObjectNode facts) {
+        long seq, String callId, IdempotencyKey key, ObjectNode evidence) {
       return new AgentEvent.ToolDenied(
-          new Seq(seq), new TurnId(1), CallId.of(callId), "no", Optional.of("u_dave"), facts, key);
+          new Seq(seq),
+          new TurnId(1),
+          CallId.of(callId),
+          "no",
+          Optional.of("u_dave"),
+          evidence,
+          key);
     }
 
     private AgentEvent.ApprovalDeferred deferred(
-        long seq, String callId, IdempotencyKey key, ObjectNode facts) {
+        long seq, String callId, IdempotencyKey key, ObjectNode evidence) {
       return new AgentEvent.ApprovalDeferred(
-          new Seq(seq), new TurnId(1), CallId.of(callId), AT.plusSeconds(60), facts, key);
+          new Seq(seq), new TurnId(1), CallId.of(callId), AT.plusSeconds(60), evidence, key);
     }
 
     private AgentEvent.ToolFailed failedWith(
-        long seq, String callId, IdempotencyKey key, ObjectNode facts) {
+        long seq, String callId, IdempotencyKey key, ObjectNode evidence) {
       return new AgentEvent.ToolFailed(
           new Seq(seq),
           new TurnId(1),
           CallId.of(callId),
           CallFailure.NOT_AUTHORISED,
           "broke",
-          facts,
+          evidence,
           key);
     }
 
@@ -625,37 +631,39 @@ class StoryContentTest {
 
     @Test
     void are_the_approvals_own_when_the_call_was_approved_at_once() {
-      write(opening(), asking(call("a", first)), approved(3, "a", first, facts("approve me")));
+      write(opening(), asking(call("a", first)), approved(3, "a", first, evidence("approve me")));
 
-      assertThat(text(content.approvalFacts(first))).isEqualTo(facts("approve me").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("approve me").toString());
     }
 
     @Test
     void are_the_denials_own_when_the_call_was_denied_at_once() {
-      write(opening(), asking(call("a", first)), denied(3, "a", first, facts("deny me")));
+      write(opening(), asking(call("a", first)), denied(3, "a", first, evidence("deny me")));
 
-      assertThat(text(content.approvalFacts(first))).isEqualTo(facts("deny me").toString());
+      assertThat(text(content.approvalEvidence(first))).isEqualTo(evidence("deny me").toString());
     }
 
     @Test
     void are_an_empty_object_when_the_call_was_decided_at_once_with_none() {
       write(opening(), asking(call("a", first)), approved(3, "a", first, none()));
 
-      assertThat(content.approvalFacts(first)).contains(none());
+      assertThat(content.approvalEvidence(first)).contains(none());
     }
 
     @Test
     void are_the_deferrals_while_the_call_is_still_waiting() {
-      write(opening(), asking(call("a", first)), deferred(3, "a", first, facts("wait for me")));
+      write(opening(), asking(call("a", first)), deferred(3, "a", first, evidence("wait for me")));
 
-      assertThat(text(content.approvalFacts(first))).isEqualTo(facts("wait for me").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("wait for me").toString());
     }
 
     @Test
     void are_an_empty_object_while_the_call_waits_on_a_deferral_that_had_none() {
       write(opening(), asking(call("a", first)), deferred(3, "a", first, none()));
 
-      assertThat(content.approvalFacts(first)).contains(none());
+      assertThat(content.approvalEvidence(first)).contains(none());
     }
 
     @Test
@@ -663,10 +671,10 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          deferred(3, "a", first, facts("later yes")),
+          deferred(3, "a", first, evidence("later yes")),
           approved(4, "a", first, none()));
 
-      assertThat(text(content.approvalFacts(first))).isEqualTo(facts("later yes").toString());
+      assertThat(text(content.approvalEvidence(first))).isEqualTo(evidence("later yes").toString());
     }
 
     @Test
@@ -674,10 +682,10 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          deferred(3, "a", first, facts("later no")),
+          deferred(3, "a", first, evidence("later no")),
           denied(4, "a", first, none()));
 
-      assertThat(text(content.approvalFacts(first))).isEqualTo(facts("later no").toString());
+      assertThat(text(content.approvalEvidence(first))).isEqualTo(evidence("later no").toString());
     }
 
     @Test
@@ -685,10 +693,11 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          deferred(3, "a", first, facts("never answered")),
+          deferred(3, "a", first, evidence("never answered")),
           failedWith(4, "a", first, none()));
 
-      assertThat(text(content.approvalFacts(first))).isEqualTo(facts("never answered").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("never answered").toString());
     }
 
     @Test
@@ -696,10 +705,10 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          failedWith(3, "a", first, facts("asked and failed")));
+          failedWith(3, "a", first, evidence("asked and failed")));
 
-      assertThat(text(content.approvalFacts(first)))
-          .isEqualTo(facts("asked and failed").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("asked and failed").toString());
     }
 
     @Test
@@ -707,11 +716,11 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          deferred(3, "a", first, facts("asked early")),
-          failedWith(4, "a", first, facts("asked again and failed")));
+          deferred(3, "a", first, evidence("asked early")),
+          failedWith(4, "a", first, evidence("asked again and failed")));
 
-      assertThat(text(content.approvalFacts(first)))
-          .isEqualTo(facts("asked again and failed").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("asked again and failed").toString());
     }
 
     @Test
@@ -719,11 +728,11 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          approved(3, "a", first, facts("approved then ran")),
+          approved(3, "a", first, evidence("approved then ran")),
           failedWith(4, "a", first, none()));
 
-      assertThat(text(content.approvalFacts(first)))
-          .isEqualTo(facts("approved then ran").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("approved then ran").toString());
     }
 
     @Test
@@ -731,11 +740,11 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          approved(3, "a", first, facts("approved then succeeded")),
+          approved(3, "a", first, evidence("approved then succeeded")),
           succeeded(4, 1, "a", first, keep(new Block.Text("done"))));
 
-      assertThat(text(content.approvalFacts(first)))
-          .isEqualTo(facts("approved then succeeded").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("approved then succeeded").toString());
     }
 
     @Test
@@ -743,11 +752,12 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          deferred(3, "a", first, facts("asked early")),
-          deferred(4, "a", first, facts("asked again")),
+          deferred(3, "a", first, evidence("asked early")),
+          deferred(4, "a", first, evidence("asked again")),
           approved(5, "a", first, none()));
 
-      assertThat(text(content.approvalFacts(first))).isEqualTo(facts("asked again").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("asked again").toString());
     }
 
     @Test
@@ -755,12 +765,13 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first), call("b", second)),
-          approved(3, "a", first, facts("the first call")),
-          deferred(4, "b", second, facts("the second call")));
+          approved(3, "a", first, evidence("the first call")),
+          deferred(4, "b", second, evidence("the second call")));
 
-      assertThat(text(content.approvalFacts(first))).isEqualTo(facts("the first call").toString());
-      assertThat(text(content.approvalFacts(second)))
-          .isEqualTo(facts("the second call").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("the first call").toString());
+      assertThat(text(content.approvalEvidence(second)))
+          .isEqualTo(evidence("the second call").toString());
     }
 
     @Test
@@ -768,52 +779,55 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          approved(3, "a", first, facts("allowed by default")),
+          approved(3, "a", first, evidence("allowed by default")),
           succeeded(4, 1, "a", first, keep(new Block.Text("done"))));
 
-      assertThat(text(content.approvalFacts(first)))
-          .isEqualTo(facts("allowed by default").toString());
+      assertThat(text(content.approvalEvidence(first)))
+          .isEqualTo(evidence("allowed by default").toString());
     }
 
     @Test
     void are_unknown_when_the_key_is_not_in_the_story() {
-      write(opening(), asking(call("a", first)), approved(3, "a", first, facts("someone else's")));
+      write(
+          opening(), asking(call("a", first)), approved(3, "a", first, evidence("someone else's")));
 
-      assertThat(content.approvalFacts(second)).isEmpty();
+      assertThat(content.approvalEvidence(second)).isEmpty();
     }
 
     @Test
     void are_an_empty_object_when_the_call_was_discharged_without_being_asked() {
       write(opening(), asking(call("a", first)), failedWith(3, "a", first, none()));
 
-      assertThat(content.approvalFacts(first)).contains(none());
+      assertThat(content.approvalEvidence(first)).contains(none());
     }
 
     @Test
     void are_unknown_when_the_call_has_not_yet_been_put_to_its_approver() {
       write(opening(), asking(call("a", first)));
 
-      assertThat(content.approvalFacts(first)).isEmpty();
+      assertThat(content.approvalEvidence(first)).isEmpty();
     }
 
     @Test
     void are_unknown_for_an_agent_with_no_story() {
-      assertThat(content.approvalFacts(first)).isEmpty();
+      assertThat(content.approvalEvidence(first)).isEmpty();
     }
 
     @Test
     void are_refused_for_a_null_key() {
-      assertThatThrownBy(() -> content.approvalFacts(null))
+      assertThatThrownBy(() -> content.approvalEvidence(null))
           .isInstanceOf(NullPointerException.class);
     }
 
     @Test
     void are_read_without_reading_past_the_decision() {
       write(
-          opening(), asking(call("a", first)), approved(3, "a", first, facts("decided long ago")));
+          opening(),
+          asking(call("a", first)),
+          approved(3, "a", first, evidence("decided long ago")));
       laterCalls(1_200);
 
-      assertThat(counted.approvalFacts(first)).isPresent();
+      assertThat(counted.approvalEvidence(first)).isPresent();
       assertThat(counting.pagesAfter).isNotEmpty().allMatch(read -> read.value() == 0);
     }
 
@@ -822,20 +836,21 @@ class StoryContentTest {
       write(
           opening(),
           asking(call("a", first)),
-          deferred(3, "a", first, facts("asked")),
+          deferred(3, "a", first, evidence("asked")),
           failedWith(4, "a", first, none()));
       laterCalls(1_200);
 
-      assertThat(counted.approvalFacts(first)).isPresent();
+      assertThat(counted.approvalEvidence(first)).isPresent();
       assertThat(counting.pagesAfter).isNotEmpty().allMatch(read -> read.value() == 0);
     }
 
     @Test
     void are_read_to_the_end_of_the_story_while_the_call_is_waiting() {
-      write(opening(), asking(call("a", first)), deferred(3, "a", first, facts("still waiting")));
+      write(
+          opening(), asking(call("a", first)), deferred(3, "a", first, evidence("still waiting")));
       laterCalls(1_200);
 
-      assertThat(counted.approvalFacts(first)).isPresent();
+      assertThat(counted.approvalEvidence(first)).isPresent();
       assertThat(counting.pagesAfter).isNotEmpty().anyMatch(read -> read.value() >= 2_000);
     }
   }

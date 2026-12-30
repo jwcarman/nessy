@@ -342,11 +342,11 @@ public class EffectDispatcher {
     }
 
     traces.nameCurrent(EffectSpans.nameOf(effect));
-    // What a deferral leaves for after the try: whether this attempt deferred, and the facts it
+    // What a deferral leaves for after the try: whether this attempt deferred, and the evidence it
     // carries. Recording it is not part of performing, and must not be reachable by
     // the catch below, which turns an exception into a failed or retried call.
     boolean deferred = false;
-    ObjectNode facts = JsonNodeFactory.instance.objectNode();
+    ObjectNode evidence = JsonNodeFactory.instance.objectNode();
     try {
       log.debug(
           "[{}] performing {} for agent {} (attempt {})",
@@ -397,7 +397,7 @@ public class EffectDispatcher {
               attempt.agentId().value(),
               attempt.deadline());
           deferred = true;
-          facts = shown;
+          evidence = shown;
         }
       }
     } catch (RuntimeException e) {
@@ -410,7 +410,7 @@ public class EffectDispatcher {
       settle(attempt, effect, () -> handlers.termsFor(effect).failed(e));
     }
     if (deferred) {
-      park(attempt, effect, facts);
+      park(attempt, effect, evidence);
     }
   }
 
@@ -422,9 +422,9 @@ public class EffectDispatcher {
    * record must not cause. So this logs and stops -- no settling, no retry, no giving up. The row
    * is left as it was claimed.
    */
-  private void park(Attempt attempt, AgentEffect effect, ObjectNode facts) {
+  private void park(Attempt attempt, AgentEffect effect, ObjectNode evidence) {
     try {
-      callback.park(attempt, effect, facts);
+      callback.park(attempt, effect, evidence);
     } catch (RuntimeException e) {
       log.warn(
           "[{}] effect {} for agent {} deferred but could not be parked; its row stands as claimed",

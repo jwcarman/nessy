@@ -177,13 +177,13 @@ public class ApprovalHandler implements EffectHandler<AgentEffect.Approve> {
         Narrated.live(agentType, agentId, new Narration.ApprovalSought(callId, request.action())));
 
     return switch (answer(binding, request)) {
-      // The facts are taken after the approver has answered, so a fact it added while deciding is
+      // The evidence is taken after the approver has answered, so what it added while deciding is
       // in what it was shown. The outcome holds its own copy.
       case Awaited.Ready<ApprovalResult>(ApprovalResult result) ->
           Handled.settled(
               switch (result) {
                 case ApprovalResult.Approved(var decidedBy) ->
-                    new EffectOutcome.ToolApproved(callId, decidedBy, request.facts());
+                    new EffectOutcome.ToolApproved(callId, decidedBy, request.evidence());
                 case ApprovalResult.Denied(String reason, var decidedBy) -> {
                   log.info(
                       "[{}] agent {}: {} was denied ({})",
@@ -191,7 +191,7 @@ public class ApprovalHandler implements EffectHandler<AgentEffect.Approve> {
                       agentId.value(),
                       request.action(),
                       reason);
-                  yield new EffectOutcome.ToolDenied(callId, reason, decidedBy, request.facts());
+                  yield new EffectOutcome.ToolDenied(callId, reason, decidedBy, request.evidence());
                 }
               });
       // The ordinary case for a person, not an exotic one. The approver has the reply
@@ -206,24 +206,24 @@ public class ApprovalHandler implements EffectHandler<AgentEffect.Approve> {
             agentId.value(),
             request.action(),
             request.deadline());
-        yield new Handled.Deferred(request.facts());
+        yield new Handled.Deferred(request.evidence());
       }
     };
   }
 
   /**
-   * The approver's answer, or its failure carrying the facts it was shown.
+   * The approver's answer, or its failure carrying the evidence it was shown.
    *
-   * <p>Only the approver's own call is inside the {@code try}. When it throws, the facts as they
-   * stood are copied and the failure is thrown again as an {@link ApproverFailed}, so the failure
-   * that is finally recorded can hold them. It is a throw, so the dispatcher's retry policy decides
+   * <p>Only the approver's own call is inside the {@code try}. When it throws, the evidence as it
+   * stood is copied and the failure is thrown again as an {@link ApproverFailed}, so the failure
+   * that is finally recorded can hold it. It is a throw, so the dispatcher's retry policy decides
    * whether to ask again.
    */
   private Awaited<ApprovalResult> answer(ToolBinding<?> binding, ApprovalRequest request) {
     try {
       return binding.approve(request);
     } catch (RuntimeException e) {
-      throw new ApproverFailed(e, request.facts());
+      throw new ApproverFailed(e, request.evidence());
     }
   }
 }

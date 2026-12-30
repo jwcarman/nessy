@@ -102,7 +102,7 @@ class RulesInJavaTest {
           desk.add(request);
           Duration term =
               request
-                  .fact("policy.term")
+                  .evidence("policy.term")
                   .map(node -> Duration.parse(node.asString()))
                   .orElse(Duration.ofHours(1));
           terms.add(term);
@@ -150,7 +150,7 @@ class RulesInJavaTest {
     assertThat(terms)
         .as("the term came from the policy, not from the desk")
         .containsExactly(Duration.ofDays(3));
-    assertThat(desk.getFirst().fact("policy.reason").orElseThrow().asString())
+    assertThat(desk.getFirst().evidence("policy.reason").orElseThrow().asString())
         .isEqualTo("prune_images targets production");
   }
 

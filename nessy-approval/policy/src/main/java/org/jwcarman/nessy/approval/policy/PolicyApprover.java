@@ -182,9 +182,9 @@ public final class PolicyApprover implements Approver {
           delegate.to());
       return denied("delegation went more than " + maxDepth + " deep, which is a loop");
     }
-    request.fact(DEPTH, JsonNodeFactory.instance.numberNode(depth));
+    request.evidence(DEPTH, JsonNodeFactory.instance.numberNode(depth));
     // Whatever the policy attached -- a term, a ticket -- so the delegate reads what it knows.
-    delegate.facts().properties().forEach(f -> request.fact(f.getKey(), f.getValue()));
+    delegate.evidence().properties().forEach(f -> request.evidence(f.getKey(), f.getValue()));
     try {
       Awaited<ApprovalResult> answer = approver.approve(request);
       if (answer == null) {
@@ -199,7 +199,7 @@ public final class PolicyApprover implements Approver {
   }
 
   private static int depthOf(ApprovalRequest request) {
-    return request.fact(DEPTH).map(node -> node.asInt(0)).orElse(0);
+    return request.evidence(DEPTH).map(node -> node.asInt(0)).orElse(0);
   }
 
   private static Awaited<ApprovalResult> denied(String reason) {

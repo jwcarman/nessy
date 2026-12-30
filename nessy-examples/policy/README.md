@@ -54,7 +54,7 @@ only delegation to a particular one. That's what lets a policy name a review
 agent or a change board tomorrow without any Java changing.
 
 Note `term`. "Production waits three days" is a sentence in the policy rather
-than a constant in Java, and it reaches the desk as the fact `policy.term`.
+than a constant in Java, and it reaches the desk as the evidence `policy.term`.
 Everything else the policy attaches rides along the same way.
 
 ## Your decision rule needs a default

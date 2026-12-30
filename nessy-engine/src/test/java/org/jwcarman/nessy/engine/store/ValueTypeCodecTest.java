@@ -70,7 +70,7 @@ class ValueTypeCodecTest {
   private static final IdempotencyKey KEY =
       IdempotencyKey.of(UUID.fromString("01999999-0000-7000-8000-000000000001"));
 
-  private static ObjectNode facts() {
+  private static ObjectNode evidence() {
     return JsonNodeFactory.instance.objectNode().put("risk", "low").put("depth", 2);
   }
 
@@ -241,7 +241,7 @@ class ValueTypeCodecTest {
   void anApprovalDeferralIsStoredWithItsDeadlineItsFactsAndItsKey() {
     byte[] literal =
         ("{\"type\":\"approval-deferred\",\"seq\":4,\"turn\":1,\"callId\":\"c1\","
-                + "\"until\":\"2026-10-05T09:30:00Z\",\"facts\":{\"risk\":\"low\",\"depth\":2},"
+                + "\"until\":\"2026-10-05T09:30:00Z\",\"evidence\":{\"risk\":\"low\",\"depth\":2},"
                 + "\"idempotencyKey\":\"01999999-0000-7000-8000-000000000001\"}")
             .getBytes(StandardCharsets.UTF_8);
     AgentEvent.ApprovalDeferred expected =
@@ -250,20 +250,20 @@ class ValueTypeCodecTest {
             new TurnId(1),
             new CallId("c1"),
             Instant.parse("2026-10-05T09:30:00Z"),
-            facts(),
+            evidence(),
             KEY);
 
     AgentEvent read = entries.decode(literal);
     String written = new String(entries.encode(expected), StandardCharsets.UTF_8);
 
     assertThat(read).isEqualTo(expected);
-    assertThat(((AgentEvent.ApprovalDeferred) read).facts())
+    assertThat(((AgentEvent.ApprovalDeferred) read).evidence())
         .hasToString("{\"risk\":\"low\",\"depth\":2}");
     assertThat(written)
         .contains("\"type\":\"approval-deferred\"")
         .contains("\"callId\":\"c1\"")
         .contains("\"until\":\"2026-10-05T09:30:00Z\"")
-        .contains("\"facts\":{\"risk\":\"low\",\"depth\":2}")
+        .contains("\"evidence\":{\"risk\":\"low\",\"depth\":2}")
         .contains("\"idempotencyKey\":\"01999999-0000-7000-8000-000000000001\"")
         .doesNotContain("\"value\"");
   }
@@ -278,7 +278,7 @@ class ValueTypeCodecTest {
 
     AgentEvent.ApprovalDeferred read = (AgentEvent.ApprovalDeferred) entries.decode(literal);
 
-    assertThat(read.facts()).isEqualTo(JsonNodeFactory.instance.objectNode());
+    assertThat(read.evidence()).isEqualTo(JsonNodeFactory.instance.objectNode());
   }
 
   @Test
@@ -464,7 +464,7 @@ class ValueTypeCodecTest {
 
   /** Strings, ints and booleans read back as the same nodes, so a record compares equal. */
   @Test
-  void facts_of_strings_ints_and_booleans_survive_a_round_trip_on_every_event_that_holds_them() {
+  void evidence_of_strings_ints_and_booleans_survives_a_round_trip_on_every_event_that_holds_it() {
     ObjectNode mixed =
         JsonNodeFactory.instance
             .objectNode()
@@ -564,15 +564,15 @@ class ValueTypeCodecTest {
     String stored =
         """
         {"type":"tool-approved","seq":3,"turn":1,"callId":"c1","decidedBy":"jcarman",\
-        "facts":{"risk":"low","depth":2},"idempotencyKey":"01999999-0000-7000-8000-000000000001"}\
+        "evidence":{"risk":"low","depth":2},"idempotencyKey":"01999999-0000-7000-8000-000000000001"}\
         """;
     AgentEvent.ToolApproved written =
         new AgentEvent.ToolApproved(
-            new Seq(3), new TurnId(1), new CallId("c1"), Optional.of("jcarman"), facts(), KEY);
+            new Seq(3), new TurnId(1), new CallId("c1"), Optional.of("jcarman"), evidence(), KEY);
 
     assertThat(readStored(stored)).isEqualTo(written);
     assertThat(new String(entries.encode(written), StandardCharsets.UTF_8))
-        .contains("\"facts\":{\"risk\":\"low\",\"depth\":2}");
+        .contains("\"evidence\":{\"risk\":\"low\",\"depth\":2}");
   }
 
   @Test
@@ -580,15 +580,21 @@ class ValueTypeCodecTest {
     String stored =
         """
         {"type":"tool-denied","seq":3,"turn":1,"callId":"c1","reason":"no","decidedBy":"u_dave",\
-        "facts":{"risk":"low","depth":2},"idempotencyKey":"01999999-0000-7000-8000-000000000001"}\
+        "evidence":{"risk":"low","depth":2},"idempotencyKey":"01999999-0000-7000-8000-000000000001"}\
         """;
     AgentEvent.ToolDenied written =
         new AgentEvent.ToolDenied(
-            new Seq(3), new TurnId(1), new CallId("c1"), "no", Optional.of("u_dave"), facts(), KEY);
+            new Seq(3),
+            new TurnId(1),
+            new CallId("c1"),
+            "no",
+            Optional.of("u_dave"),
+            evidence(),
+            KEY);
 
     assertThat(readStored(stored)).isEqualTo(written);
     assertThat(new String(entries.encode(written), StandardCharsets.UTF_8))
-        .contains("\"facts\":{\"risk\":\"low\",\"depth\":2}");
+        .contains("\"evidence\":{\"risk\":\"low\",\"depth\":2}");
   }
 
   @Test
@@ -601,7 +607,7 @@ class ValueTypeCodecTest {
 
     AgentEvent.ToolApproved read = (AgentEvent.ToolApproved) readStored(stored);
 
-    assertThat(read.facts()).isEqualTo(JsonNodeFactory.instance.objectNode());
+    assertThat(read.evidence()).isEqualTo(JsonNodeFactory.instance.objectNode());
   }
 
   @Test
@@ -614,7 +620,7 @@ class ValueTypeCodecTest {
 
     AgentEvent.ToolDenied read = (AgentEvent.ToolDenied) readStored(stored);
 
-    assertThat(read.facts()).isEqualTo(JsonNodeFactory.instance.objectNode());
+    assertThat(read.evidence()).isEqualTo(JsonNodeFactory.instance.objectNode());
   }
 
   @Test
@@ -661,7 +667,7 @@ class ValueTypeCodecTest {
     String stored =
         """
         {"type":"tool-failed","seq":4,"turn":1,"callId":"c1","kind":"NOT_AUTHORISED",\
-        "message":"the call could not be authorised: down","facts":{"risk":"low","depth":2},\
+        "message":"the call could not be authorised: down","evidence":{"risk":"low","depth":2},\
         "idempotencyKey":"01999999-0000-7000-8000-000000000001"}\
         """;
     AgentEvent.ToolFailed written =
@@ -671,12 +677,12 @@ class ValueTypeCodecTest {
             new CallId("c1"),
             CallFailure.NOT_AUTHORISED,
             "the call could not be authorised: down",
-            facts(),
+            evidence(),
             KEY);
 
     assertThat(readStored(stored)).isEqualTo(written);
     assertThat(new String(entries.encode(written), StandardCharsets.UTF_8))
-        .contains("\"facts\":{\"risk\":\"low\",\"depth\":2}");
+        .contains("\"evidence\":{\"risk\":\"low\",\"depth\":2}");
   }
 
   @Test
@@ -689,12 +695,12 @@ class ValueTypeCodecTest {
 
     AgentEvent.ToolFailed read = (AgentEvent.ToolFailed) readStored(stored);
 
-    assertThat(read.facts()).isEqualTo(JsonNodeFactory.instance.objectNode());
+    assertThat(read.evidence()).isEqualTo(JsonNodeFactory.instance.objectNode());
   }
 
   /** The stored failure response on an effect row is the same shape. */
   @Test
-  void a_tool_failed_outcome_keeps_its_facts_through_its_codec() {
+  void a_tool_failed_outcome_keeps_its_evidence_through_its_codec() {
     Codec<EffectOutcome> outcomes =
         new JacksonCodecFactory(JsonMapper.builder().build()).create(EffectOutcome.class);
     EffectOutcome.ToolFailed withFacts =
@@ -702,7 +708,7 @@ class ValueTypeCodecTest {
             new CallId("c1"),
             CallFailure.NOT_AUTHORISED,
             "the call could not be authorised: down",
-            facts());
+            evidence());
     EffectOutcome.ToolFailed without =
         new EffectOutcome.ToolFailed(new CallId("c1"), CallFailure.FAILED, "boom");
 
@@ -710,13 +716,13 @@ class ValueTypeCodecTest {
     byte[] withoutBytes = outcomes.encode(without);
 
     assertThat(new String(withBytes, StandardCharsets.UTF_8))
-        .contains("\"facts\":{\"risk\":\"low\",\"depth\":2}");
+        .contains("\"evidence\":{\"risk\":\"low\",\"depth\":2}");
     assertThat(outcomes.decode(withBytes)).isEqualTo(withFacts);
     assertThat(outcomes.decode(withoutBytes)).isEqualTo(without);
   }
 
   @Test
-  void a_tool_failed_outcome_stored_without_facts_reads_as_an_empty_object() {
+  void a_tool_failed_outcome_stored_without_evidence_reads_as_an_empty_object() {
     Codec<EffectOutcome> outcomes =
         new JacksonCodecFactory(JsonMapper.builder().build()).create(EffectOutcome.class);
     byte[] stored =
@@ -727,7 +733,7 @@ class ValueTypeCodecTest {
 
     EffectOutcome.ToolFailed read = (EffectOutcome.ToolFailed) outcomes.decode(stored);
 
-    assertThat(read.facts()).isEqualTo(JsonNodeFactory.instance.objectNode());
+    assertThat(read.evidence()).isEqualTo(JsonNodeFactory.instance.objectNode());
   }
 
   @Test

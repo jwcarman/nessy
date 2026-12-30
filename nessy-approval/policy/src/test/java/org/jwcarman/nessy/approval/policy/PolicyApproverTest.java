@@ -111,7 +111,7 @@ class PolicyApproverTest {
       Approver desk =
           request ->
               Awaited.ready(
-                  ApprovalResult.denied(request.fact("policy.term").orElseThrow().asString()));
+                  ApprovalResult.denied(request.evidence("policy.term").orElseThrow().asString()));
       var gate =
           PolicyApprover.of(policy ->
               policy

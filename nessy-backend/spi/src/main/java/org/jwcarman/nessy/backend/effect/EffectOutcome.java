@@ -184,17 +184,17 @@ public sealed interface EffectOutcome {
    * is what is stored and what the model reads back for the call. Every failure is made here, so
    * every failure is bounded wherever it was built.
    *
-   * <p>{@code facts} is the facts the approver was shown, as they stood, when the approver itself
+   * <p>{@code evidence} is what the approver was shown, as it stood, when the approver itself
    * failed; an empty object for every other failure. The record holds its own copy.
    */
-  record ToolFailed(CallId callId, CallFailure kind, String message, ObjectNode facts)
+  record ToolFailed(CallId callId, CallFailure kind, String message, ObjectNode evidence)
       implements EffectOutcome {
     public ToolFailed {
       Objects.requireNonNull(callId, "callId must not be null");
       Objects.requireNonNull(kind, "kind must not be null");
       Objects.requireNonNull(message, "message must not be null");
       message = Truncator.dropMiddle().truncate(message, ToolConfig.LINE_CAP);
-      facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+      evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
     }
 
     public ToolFailed(CallId callId, CallFailure kind, String message) {
@@ -205,15 +205,15 @@ public sealed interface EffectOutcome {
   /**
    * A call was never run, because an approver said no.
    *
-   * <p>{@code facts} is the facts the approver was shown, as they stood when it decided; an empty
-   * object when there were none, and for an answer that arrived after a deferral, whose facts are
+   * <p>{@code evidence} is what the approver was shown, as it stood when it decided; an empty
+   * object when there was none, and for an answer that arrived after a deferral, whose evidence is
    * on the deferral. The record holds its own copy.
    */
-  record ToolDenied(CallId callId, String reason, Optional<String> decidedBy, ObjectNode facts)
+  record ToolDenied(CallId callId, String reason, Optional<String> decidedBy, ObjectNode evidence)
       implements EffectOutcome {
 
     public ToolDenied {
-      facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+      evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
     }
 
     public ToolDenied(CallId callId, String reason, Optional<String> decidedBy) {
@@ -233,22 +233,22 @@ public sealed interface EffectOutcome {
    * fold checks the call's phase rather than merely its presence -- a redelivered approval must not
    * dispatch a second attempt at a tool that is already running.
    *
-   * <p>{@code facts} is the facts the approver was shown, as they stood when it decided; an empty
-   * object when there were none, and for an answer that arrived after a deferral, whose facts are
+   * <p>{@code evidence} is what the approver was shown, as it stood when it decided; an empty
+   * object when there was none, and for an answer that arrived after a deferral, whose evidence is
    * on the deferral. The record holds its own copy.
    */
-  record ToolApproved(CallId callId, Optional<String> decidedBy, ObjectNode facts)
+  record ToolApproved(CallId callId, Optional<String> decidedBy, ObjectNode evidence)
       implements EffectOutcome {
 
     public ToolApproved {
-      facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+      evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
     }
 
     public ToolApproved(CallId callId, Optional<String> decidedBy) {
       this(callId, decidedBy, JsonNodeFactory.instance.objectNode());
     }
 
-    /** Allowed, for a decision that carries no decider and no facts. */
+    /** Allowed, for a decision that carries no decider and no evidence. */
     public ToolApproved(CallId callId) {
       this(callId, Optional.empty(), JsonNodeFactory.instance.objectNode());
     }

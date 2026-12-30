@@ -131,7 +131,7 @@ class StatusStoryReadsTest {
                             t.action(query -> "look up " + query.q())
                                 .approver(
                                     request -> {
-                                      request.fact("approver", "added this");
+                                      request.evidence("approver", "added this");
                                       asks.add(request);
                                       return Awaited.deferred();
                                     },
@@ -173,11 +173,11 @@ class StatusStoryReadsTest {
   /**
    * The deferral event and the row's park mark are written in one step. A status whose story read
    * lands just before that step, and whose row read lands after it, finds the request in the story
-   * and so never reads again -- and rebuilds the approval without the facts the approver left.
+   * and so never reads again -- and rebuilds the approval without the evidence the approver left.
    */
   @Test
-  void a_status_read_just_before_the_deferral_was_recorded_shows_the_approvers_facts() {
-    AgentType type = new AgentType("status-facts-" + UUID.randomUUID());
+  void a_status_read_just_before_the_deferral_was_recorded_shows_the_approvers_evidence() {
+    AgentType type = new AgentType("status-evidence-" + UUID.randomUUID());
     AgentId agent = new AgentId(UUID.randomUUID());
     harness(type).tell(agent, "what lake?");
     parked(type, agent, 1);
@@ -191,8 +191,8 @@ class StatusStoryReadsTest {
 
     assertThat(status.activity()).isEqualTo(Activity.WAITING);
     assertThat(status.waitingApprovals()).hasSize(1);
-    assertThat(status.waitingApprovals().getFirst().facts().path("approver").asString())
-        .as("the facts the approver left, as waitingApprovals() shows them")
+    assertThat(status.waitingApprovals().getFirst().evidence().path("approver").asString())
+        .as("the evidence the approver left, as waitingApprovals() shows it")
         .isEqualTo("added this");
   }
 

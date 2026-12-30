@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- **An approval request's facts are now its evidence.** `ApprovalRequest.facts()` and `fact(...)` are
+  `evidence()` and `evidence(...)`, and `StoryContent.approvalFacts` is `approvalEvidence`. The same
+  goes for the `facts` of `ToolApproved`, `ToolDenied`, `ToolFailed`, `ApprovalDeferred` and
+  `Verdict.Delegate`, and `Risk.FACT` is `Risk.EVIDENCE`. Two changes reach outside Java:
+  - The stored JSON field is `evidence`. Events and effect outcomes stored before are not converted,
+    so recreate the database.
+  - `InputDocumentRenderer.standard(...)` and `authzen(...)` send `evidence` where they sent `facts`. A
+    Rego rule that reads `input.facts` must read `input.evidence`, and one that reads
+    `input.context.facts` must read `input.context.evidence`.
 - **A `switch` over `Block` outside Nessy needs a `Media` arm.** `Block.Media` joins the sealed
   grammar, so an exhaustive switch (or a visitor) written against it no longer compiles until it
   handles the new case.

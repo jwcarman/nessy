@@ -120,7 +120,7 @@ final class FirstStoreHoldingStories implements AgentStories {
     }
 
     @Override
-    public Optional<JsonNode> approvalFacts(IdempotencyKey key) {
+    public Optional<JsonNode> approvalEvidence(IdempotencyKey key) {
       return nothingFor(key);
     }
 

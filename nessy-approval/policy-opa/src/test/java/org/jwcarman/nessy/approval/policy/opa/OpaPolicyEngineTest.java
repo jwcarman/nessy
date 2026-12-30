@@ -132,8 +132,8 @@ class OpaPolicyEngineTest {
       assertThat(verdict).isInstanceOf(Verdict.Delegate.class);
       Verdict.Delegate delegate = (Verdict.Delegate) verdict;
       assertThat(delegate.to()).isEqualTo("humans");
-      assertThat(delegate.facts().path("policy.term").asString()).isEqualTo("PT72H");
-      assertThat(delegate.facts().path("policy.reason").asString())
+      assertThat(delegate.evidence().path("policy.term").asString()).isEqualTo("PT72H");
+      assertThat(delegate.evidence().path("policy.reason").asString())
           .isEqualTo("prune_images targets production");
     }
 

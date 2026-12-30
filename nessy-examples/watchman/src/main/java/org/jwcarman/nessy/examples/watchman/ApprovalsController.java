@@ -66,8 +66,8 @@ public class ApprovalsController {
   /** The page's notice when an answer found nothing waiting. */
   static final String NOT_WAITING = "That approval was no longer waiting.";
 
-  /** One fact an enricher recorded on an approval request, as text. */
-  public record Fact(String name, String value) {}
+  /** One piece of evidence an enricher recorded on an approval request, as text. */
+  public record Evidence(String name, String value) {}
 
   /** An approval request as the page draws it: strings, because a template renders toString. */
   public record Row(
@@ -77,7 +77,7 @@ public class ApprovalsController {
       String callId,
       String tool,
       String action,
-      List<Fact> facts,
+      List<Evidence> evidence,
       Instant askedAt,
       Instant deadline,
       String dwell) {}
@@ -106,10 +106,10 @@ public class ApprovalsController {
   }
 
   private static Row row(ApprovalRequest request, Instant now) {
-    List<Fact> facts =
-        request.facts().properties().stream()
+    List<Evidence> evidence =
+        request.evidence().properties().stream()
             .map(entry ->
-                new Fact(
+                new Evidence(
                     entry.getKey(),
                     entry.getValue().isString()
                         ? entry.getValue().asString()
@@ -122,7 +122,7 @@ public class ApprovalsController {
         request.callId().value(),
         request.toolName().value(),
         request.action(),
-        facts,
+        evidence,
         request.askedAt(),
         request.deadline(),
         dwell(Duration.between(request.askedAt(), now)));

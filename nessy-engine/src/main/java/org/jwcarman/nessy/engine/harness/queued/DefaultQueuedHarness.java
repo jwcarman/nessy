@@ -304,7 +304,7 @@ final class DefaultQueuedHarness<I>
    * and emits no effect, so there is nothing for any of them to find.
    */
   @Override
-  public void park(Attempt attempt, AgentEffect effect, ObjectNode facts) {
+  public void park(Attempt attempt, AgentEffect effect, ObjectNode evidence) {
     AgentId agentId = attempt.agentId();
     AgentCommand deferral =
         switch (effect) {
@@ -314,7 +314,7 @@ final class DefaultQueuedHarness<I>
                   approve.requestSeq(),
                   approve.callId(),
                   attempt.deadline(),
-                  facts);
+                  evidence);
           case AgentEffect.CallTool call ->
               new AgentCommand.DeferToolCall(
                   call.turn(), call.requestSeq(), call.callId(), attempt.deadline());

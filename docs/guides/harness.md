@@ -482,7 +482,7 @@ List<ApprovalRequest> ops = work.waitingApprovals(new AgentType("ops"));
 Each item is the `ApprovalRequest` the approver was shown, rebuilt from what
 is stored. The agent type, agent id, turn, call id, idempotency key and tool
 name are the call's own. The `action` and `arguments` are the ones the
-request carried. The `facts` are the ones the approver left when it deferred.
+request carried. The `evidence` is what the approver left when it deferred.
 `askedAt` is when the approver deferred, and `deadline` is when the call
 stops waiting.
 

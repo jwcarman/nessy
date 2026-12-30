@@ -55,7 +55,7 @@ public interface InputDocumentRenderer {
       input.put("askedAt", request.askedAt().toString());
       // Arguments travel as JSON text; a policy wants a document it can walk, not a string.
       input.set("arguments", mapper.readTree(request.arguments()));
-      input.set("facts", request.facts());
+      input.set("evidence", request.evidence());
       return input;
     };
   }
@@ -65,7 +65,7 @@ public interface InputDocumentRenderer {
    * running such an endpoint.
    *
    * <p>The mapping is natural: the agent is the subject, the tool is the resource, calling it is
-   * the action, and the facts other approvers deposited are context.
+   * the action, and the evidence other approvers deposited is context.
    *
    * <p><b>One judgement call worth knowing about.</b> AuthZEN's {@code resource} is the thing being
    * protected, and a policy usually cares about the tool's TARGET — {@code prod-eu-1} — rather than
@@ -95,7 +95,7 @@ public interface InputDocumentRenderer {
       ObjectNode context = input.putObject("context");
       context.put(ACTION_FIELD, request.action());
       context.put("askedAt", request.askedAt().toString());
-      context.set("facts", request.facts());
+      context.set("evidence", request.evidence());
       return input;
     };
   }

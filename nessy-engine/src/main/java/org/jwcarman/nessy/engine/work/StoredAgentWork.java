@@ -246,7 +246,7 @@ public final class StoredAgentWork implements AgentWork {
    * One row's request. A row parked now was parked in the step that wrote its request and its
    * deferral, so a story that lacks either was read before that step: the story is read once more
    * for that agent and the row rebuilt from the fresh read. A row the fresh read does not hold
-   * either is skipped, and one whose deferral it still lacks has empty facts.
+   * either is skipped, and one whose deferral it still lacks has empty evidence.
    */
   private Optional<ApprovalRequest> rebuiltOne(LiveEffect row, Stories stories) {
     if (!(row.effect() instanceof AgentEffect.Approve approve)) {
@@ -342,13 +342,13 @@ public final class StoredAgentWork implements AgentWork {
     if (call.isEmpty()) {
       return Optional.empty();
     }
-    ObjectNode facts =
+    ObjectNode evidence =
         story.stream()
             .filter(AgentEvent.ApprovalDeferred.class::isInstance)
             .map(AgentEvent.ApprovalDeferred.class::cast)
             .filter(deferred -> deferred.idempotencyKey().equals(key))
             .reduce((_, later) -> later)
-            .map(deferred -> deferred.facts().deepCopy())
+            .map(deferred -> deferred.evidence().deepCopy())
             .orElseGet(JsonNodeFactory.instance::objectNode);
     return Optional.of(
         new ApprovalRequest(
@@ -362,7 +362,7 @@ public final class StoredAgentWork implements AgentWork {
             call.get().action(),
             row.parkedAt().orElseThrow(),
             row.deadline(),
-            facts));
+            evidence));
   }
 
   private static void skipped(LiveEffect row, AgentEffect.Approve approve) {

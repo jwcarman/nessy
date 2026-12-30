@@ -149,7 +149,7 @@ class RiskTest {
 
       gate(RiskLevel.HIGH, Approver.allow()).approve(request);
 
-      assertThat(request.fact(Risk.FACT)).map(JsonNode::asString).contains("HIGH");
+      assertThat(request.evidence(Risk.EVIDENCE)).map(JsonNode::asString).contains("HIGH");
     }
   }
 

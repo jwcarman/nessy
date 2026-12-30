@@ -33,19 +33,19 @@ import tools.jackson.databind.node.ObjectNode;
  * a person answers it -- possibly days later, in another process, on a page that never saw the
  * agent. The application may keep the request itself for that (an approvals page, a ticket), so
  * everything here must survive being written down and read back. Nessy does not keep the request:
- * it records the request's {@link #facts() facts} on the event that records the decision, or the
- * deferral before it, or the failure, and nothing else of the request, because the rest is already
- * in the story.
+ * it records the request's {@link #evidence() evidence} on the event that records the decision, or
+ * the deferral before it, or the failure, and nothing else of the request, because the rest is
+ * already in the story.
  *
  * <p><b>{@link #action()} is fixed here, at ask time, and never re-derived.</b> A person must be
  * answering the same sentence that was shown to them, not one recomputed later from arguments whose
  * meaning may have moved, by a stringifier somebody has since edited.
  *
  * <p><b>A carrier, not a value.</b> The engine builds the approval request; {@link
- * ApprovalEnricher}s add to it. {@link #fact(String, JsonNode)} writes onto this request in place,
- * and whatever has been written by the time an approver returns is what a person eventually reads.
- * That is the point: an enricher that resolves a principal or scores a risk has somewhere to put
- * what it found, so the request that reaches a person is complete rather than one sentence.
+ * ApprovalEnricher}s add to it. {@link #evidence(String, JsonNode)} writes onto this request in
+ * place, and whatever has been written by the time an approver returns is what a person eventually
+ * reads. That is the point: an enricher that resolves a principal or scores a risk has somewhere to
+ * put what it found, so the request that reaches a person is complete rather than one sentence.
  *
  * <p>Because it is a carrier, do not treat it as a value: it is mutable, so it is not safe as a map
  * key, not safe to share across threads without care, and not guaranteed to stay as you found it.
@@ -73,7 +73,7 @@ import tools.jackson.databind.node.ObjectNode;
  *     the approver is handed, the instant it was asked on this attempt; on one rebuilt from stored
  *     values by {@link org.jwcarman.nessy.api.AgentWork}, when the deferral was recorded
  * @param deadline when the approval request stops standing
- * @param facts whatever enrichers have added; empty when the engine first builds it
+ * @param evidence whatever enrichers have added; empty when the engine first builds it
  */
 public record ApprovalRequest(
     AgentType agentType,
@@ -86,7 +86,7 @@ public record ApprovalRequest(
     String action,
     Instant askedAt,
     Instant deadline,
-    ObjectNode facts) {
+    ObjectNode evidence) {
 
   /** The approval request as the engine first asks it: nothing has annotated it yet. */
   public ApprovalRequest(
@@ -124,48 +124,49 @@ public record ApprovalRequest(
     Objects.requireNonNull(action, "action must not be null");
     Objects.requireNonNull(askedAt, "askedAt must not be null");
     Objects.requireNonNull(deadline, "deadline must not be null");
-    Objects.requireNonNull(facts, "facts must not be null");
+    Objects.requireNonNull(evidence, "evidence must not be null");
   }
 
   /**
-   * Adds a fact, replacing any already recorded under {@code name}. Returns this request, so an
+   * Adds evidence, replacing any already recorded under {@code name}. Returns this request, so an
    * enricher can chain.
    *
    * <p><b>Namespace the name</b> when the enricher is not the application's own code -- {@code
    * "risk.score"}, {@code "quota.remaining"}, {@code "policy.term"} -- so two modules annotating
    * the same approval request cannot collide. Names rather than typed keys on purpose: a typed bag
-   * would make this package own a vocabulary of facts, which is exactly the thing it is trying not
-   * to own. The two sides agree by convention, and a module publishes its convention as a constant.
+   * would make this package own a vocabulary of evidence, which is exactly the thing it is trying
+   * not to own. The two sides agree by convention, and a module publishes its convention as a
+   * constant.
    *
    * <p>A tree rather than text, unlike every other JSON on this API. The rule is what anybody does
    * with it: a schema and a call's arguments are only ever <em>moved</em> -- generated once, handed
-   * on, re-sent -- so they are text, while facts exist to be <em>read</em>, by a policy that weighs
-   * them and a page that renders them.
+   * on, re-sent -- so they are text, while evidence exists to be <em>read</em>, by a policy that
+   * weighs it and a page that renders it.
    */
-  public ApprovalRequest fact(String name, JsonNode value) {
+  public ApprovalRequest evidence(String name, JsonNode value) {
     Objects.requireNonNull(name, "name must not be null");
     Objects.requireNonNull(value, "value must not be null");
-    facts.set(name, value);
+    evidence.set(name, value);
     return this;
   }
 
-  /** A text fact, which is most of them. */
-  public ApprovalRequest fact(String name, String value) {
+  /** Evidence as text, which is most of it. */
+  public ApprovalRequest evidence(String name, String value) {
     Objects.requireNonNull(value, "value must not be null");
-    return fact(name, JsonNodeFactory.instance.stringNode(value));
+    return evidence(name, JsonNodeFactory.instance.stringNode(value));
   }
 
   /** What some enricher recorded under {@code name}, if anything. */
-  public Optional<JsonNode> fact(String name) {
+  public Optional<JsonNode> evidence(String name) {
     Objects.requireNonNull(name, "name must not be null");
-    return Optional.ofNullable(facts.get(name));
+    return Optional.ofNullable(evidence.get(name));
   }
 
   /** The arguments are left out, as this may reach a log. */
   @Override
   public String toString() {
     return ("ApprovalRequest[agentType=%s, agentId=%s, turn=%s, callId=%s, idempotencyKey=%s,"
-            + " toolName=%s, action=%s, askedAt=%s, deadline=%s, facts=%s]")
+            + " toolName=%s, action=%s, askedAt=%s, deadline=%s, evidence=%s]")
         .formatted(
             agentType,
             agentId,
@@ -176,6 +177,6 @@ public record ApprovalRequest(
             action,
             askedAt,
             deadline,
-            facts);
+            evidence);
   }
 }

@@ -19,10 +19,10 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * An approver threw while it was being asked, carrying the facts it was shown.
+ * An approver threw while it was being asked, carrying the evidence it was shown.
  *
  * <p>Thrown by {@link ApprovalHandler} in place of the approver's own exception, so the failure
- * that is finally recorded can hold the facts. To everything else it reads as the exception it
+ * that is finally recorded can hold the evidence. To everything else it reads as the exception it
  * wraps: {@link #getCause()} is the approver's exception and {@link #getMessage()} is that
  * exception's message. The dispatcher's retry does not look at what was thrown, only that something
  * was: the failure is a throw, so the dispatcher's retry policy decides whether to ask again.
@@ -31,19 +31,19 @@ final class ApproverFailed extends RuntimeException {
 
   private static final long serialVersionUID = 1L;
 
-  /** Its own copy of the facts as they stood. Not serialized: a JSON tree is not serializable. */
-  private final transient ObjectNode facts;
+  /** Its own copy of the evidence as it stood. Not serialized: a JSON tree is not serializable. */
+  private final transient ObjectNode evidence;
 
-  ApproverFailed(RuntimeException cause, ObjectNode facts) {
+  ApproverFailed(RuntimeException cause, ObjectNode evidence) {
     super(cause.getMessage(), cause);
-    this.facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+    this.evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
   }
 
   /**
-   * The facts the approver was shown, as they stood when it threw; an empty object when there were
+   * The evidence the approver was shown, as it stood when it threw; an empty object when there was
    * none, and after the exception has been deserialized.
    */
-  ObjectNode facts() {
-    return facts == null ? JsonNodeFactory.instance.objectNode() : facts;
+  ObjectNode evidence() {
+    return evidence == null ? JsonNodeFactory.instance.objectNode() : evidence;
   }
 }

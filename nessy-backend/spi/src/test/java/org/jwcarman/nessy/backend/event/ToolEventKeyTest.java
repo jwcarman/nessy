@@ -103,30 +103,33 @@ class ToolEventKeyTest {
   }
 
   @Test
-  void every_event_that_holds_facts_reads_null_facts_as_an_empty_object() {
+  void every_event_that_holds_evidence_reads_null_evidence_as_an_empty_object() {
     List<ObjectNode> held =
         List.of(
-            new AgentEvent.ToolApproved(SEQ, TURN, CALL, Optional.empty(), null, KEY).facts(),
-            new AgentEvent.ToolDenied(SEQ, TURN, CALL, "no", Optional.empty(), null, KEY).facts(),
+            new AgentEvent.ToolApproved(SEQ, TURN, CALL, Optional.empty(), null, KEY).evidence(),
+            new AgentEvent.ToolDenied(SEQ, TURN, CALL, "no", Optional.empty(), null, KEY)
+                .evidence(),
             new AgentEvent.ToolFailed(SEQ, TURN, CALL, CallFailure.FAILED, "boom", null, KEY)
-                .facts(),
-            new AgentEvent.ApprovalDeferred(SEQ, TURN, CALL, UNTIL, null, KEY).facts());
+                .evidence(),
+            new AgentEvent.ApprovalDeferred(SEQ, TURN, CALL, UNTIL, null, KEY).evidence());
 
-    assertThat(held).hasSize(4).allMatch(facts -> facts.equals(NONE));
+    assertThat(held).hasSize(4).allMatch(evidence -> evidence.equals(NONE));
   }
 
   @Test
-  void every_event_that_holds_facts_keeps_its_own_copy() {
-    ObjectNode facts = JsonNodeFactory.instance.objectNode().put("risk", "low");
+  void every_event_that_holds_evidence_keeps_its_own_copy() {
+    ObjectNode evidence = JsonNodeFactory.instance.objectNode().put("risk", "low");
     List<ObjectNode> held =
         List.of(
-            new AgentEvent.ToolApproved(SEQ, TURN, CALL, Optional.empty(), facts, KEY).facts(),
-            new AgentEvent.ToolDenied(SEQ, TURN, CALL, "no", Optional.empty(), facts, KEY).facts(),
-            new AgentEvent.ToolFailed(SEQ, TURN, CALL, CallFailure.FAILED, "boom", facts, KEY)
-                .facts(),
-            new AgentEvent.ApprovalDeferred(SEQ, TURN, CALL, UNTIL, facts, KEY).facts());
+            new AgentEvent.ToolApproved(SEQ, TURN, CALL, Optional.empty(), evidence, KEY)
+                .evidence(),
+            new AgentEvent.ToolDenied(SEQ, TURN, CALL, "no", Optional.empty(), evidence, KEY)
+                .evidence(),
+            new AgentEvent.ToolFailed(SEQ, TURN, CALL, CallFailure.FAILED, "boom", evidence, KEY)
+                .evidence(),
+            new AgentEvent.ApprovalDeferred(SEQ, TURN, CALL, UNTIL, evidence, KEY).evidence());
 
-    facts.put("late", "yes");
+    evidence.put("late", "yes");
 
     assertThat(held)
         .hasSize(4)

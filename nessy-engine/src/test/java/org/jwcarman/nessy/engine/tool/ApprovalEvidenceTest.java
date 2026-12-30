@@ -63,15 +63,15 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The facts an approval was decided on, kept on the event that records the decision, through real
- * Postgres.
+ * The evidence an approval was decided on, kept on the event that records the decision, through
+ * real Postgres.
  *
- * <p>A decision made at once keeps the facts the approver was shown. An answer that arrives after a
- * deferral does not: the deferral kept the facts when it put the call aside, and those are the
- * decision's. Nothing about an approval is written to the payload table.
+ * <p>A decision made at once keeps the evidence the approver was shown. An answer that arrives
+ * after a deferral does not: the deferral kept the evidence when it put the call aside, and that is
+ * the decision's. Nothing about an approval is written to the payload table.
  */
 @Tag("container")
-class ApprovalFactsTest {
+class ApprovalEvidenceTest {
 
   private static EngineFixture engine;
 
@@ -207,7 +207,7 @@ class ApprovalFactsTest {
     return (ActionRequest.ToolCall) requested.actions().getFirst();
   }
 
-  private static ObjectNode facts() {
+  private static ObjectNode evidence() {
     return JsonNodeFactory.instance.objectNode().put("risk", "low").put("depth", 2);
   }
 
@@ -215,18 +215,18 @@ class ApprovalFactsTest {
     return JsonNodeFactory.instance.objectNode();
   }
 
-  /** An approver that adds the facts of {@link #facts()}, then answers. */
+  /** An approver that adds the evidence of {@link #evidence()}, then answers. */
   private static Approver adding(ApprovalResult answer) {
     return request -> {
-      request.fact("risk", "low").fact("depth", JsonNodeFactory.instance.numberNode(2));
+      request.evidence("risk", "low").evidence("depth", JsonNodeFactory.instance.numberNode(2));
       return Awaited.ready(answer);
     };
   }
 
-  /** An approver that adds the facts of {@link #facts()}, then puts the call aside. */
+  /** An approver that adds the evidence of {@link #evidence()}, then puts the call aside. */
   private Approver deferringWithFacts() {
     return request -> {
-      request.fact("risk", "low").fact("depth", JsonNodeFactory.instance.numberNode(2));
+      request.evidence("risk", "low").evidence("depth", JsonNodeFactory.instance.numberNode(2));
       handed.add(request);
       return Awaited.deferred();
     };
@@ -275,8 +275,8 @@ class ApprovalFactsTest {
   }
 
   @Test
-  void an_approval_decided_at_once_is_stored_with_its_facts() {
-    AgentType type = new AgentType("facts-approved");
+  void an_approval_decided_at_once_is_stored_with_its_evidence() {
+    AgentType type = new AgentType("evidence-approved");
     AgentId agentId = new AgentId(UUID.randomUUID());
     harness(type, adding(ApprovalResult.approvedBy("u_carol"))).tell(agentId, "what lake?");
     settled(type, agentId);
@@ -285,13 +285,13 @@ class ApprovalFactsTest {
 
     assertThat(story.get(2)).isInstanceOf(AgentEvent.ToolApproved.class);
     AgentEvent.ToolApproved approved = (AgentEvent.ToolApproved) story.get(2);
-    assertThat(approved.facts()).hasToString(facts().toString());
+    assertThat(approved.evidence()).hasToString(evidence().toString());
     assertNoApprovalDocumentIsStored(type, agentId);
   }
 
   @Test
-  void a_denial_decided_at_once_is_stored_with_its_facts() {
-    AgentType type = new AgentType("facts-denied");
+  void a_denial_decided_at_once_is_stored_with_its_evidence() {
+    AgentType type = new AgentType("evidence-denied");
     AgentId agentId = new AgentId(UUID.randomUUID());
     harness(type, adding(ApprovalResult.deniedBy("out of hours", "u_dave")))
         .tell(agentId, "what lake?");
@@ -301,13 +301,13 @@ class ApprovalFactsTest {
 
     assertThat(story.get(2)).isInstanceOf(AgentEvent.ToolDenied.class);
     AgentEvent.ToolDenied denied = (AgentEvent.ToolDenied) story.get(2);
-    assertThat(denied.facts()).hasToString(facts().toString());
+    assertThat(denied.evidence()).hasToString(evidence().toString());
     assertNoApprovalDocumentIsStored(type, agentId);
   }
 
   @Test
-  void an_answer_after_a_deferral_carries_no_facts_and_the_deferral_has_them() {
-    AgentType type = new AgentType("facts-deferred");
+  void an_answer_after_a_deferral_carries_no_evidence_and_the_deferral_has_it() {
+    AgentType type = new AgentType("evidence-deferred");
     AgentId agentId = new AgentId(UUID.randomUUID());
     harness(type, deferringWithFacts()).tell(agentId, "what lake?");
     await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(handed).hasSize(1));
@@ -328,15 +328,17 @@ class ApprovalFactsTest {
     assertThat(story.get(3)).isInstanceOf(AgentEvent.ToolApproved.class);
     AgentEvent.ApprovalDeferred deferred = (AgentEvent.ApprovalDeferred) story.get(2);
     AgentEvent.ToolApproved approved = (AgentEvent.ToolApproved) story.get(3);
-    assertThat(approved.facts()).as("the deferral's facts are the decision's").isEqualTo(none());
-    assertThat(deferred.facts()).hasToString(facts().toString());
+    assertThat(approved.evidence())
+        .as("the deferral's evidence is the decision's")
+        .isEqualTo(none());
+    assertThat(deferred.evidence()).hasToString(evidence().toString());
     assertNoApprovalDocumentIsStored(type, agentId);
   }
 
-  /** The deferral is the record that the call was put aside, with facts or without. */
+  /** The deferral is the record that the call was put aside, with evidence or without. */
   @Test
-  void a_deferral_with_no_facts_is_still_recorded_and_its_row_is_parked() {
-    AgentType type = new AgentType("facts-deferred-bare");
+  void a_deferral_with_no_evidence_is_still_recorded_and_its_row_is_parked() {
+    AgentType type = new AgentType("evidence-deferred-bare");
     AgentId agentId = new AgentId(UUID.randomUUID());
     harness(
             type,
@@ -360,7 +362,7 @@ class ApprovalFactsTest {
             .map(AgentEvent.ApprovalDeferred.class::cast)
             .findFirst()
             .orElseThrow();
-    assertThat(deferred.facts()).isEqualTo(none());
+    assertThat(deferred.evidence()).isEqualTo(none());
     Integer parked =
         engine
             .jdbc()
@@ -379,7 +381,7 @@ class ApprovalFactsTest {
       List<ApprovalRequest> shown, AtomicInteger asks, int failures, String message) {
     return request -> {
       int ask = asks.incrementAndGet();
-      request.fact("ask", JsonNodeFactory.instance.numberNode(ask));
+      request.evidence("ask", JsonNodeFactory.instance.numberNode(ask));
       shown.add(request);
       if (ask <= failures) {
         throw new IllegalStateException(message);
@@ -390,11 +392,12 @@ class ApprovalFactsTest {
 
   /**
    * Retrying a failed ask is the dispatcher's, and it asks the policy, not the exception. The
-   * failure that is finally recorded holds the facts of the ask that was last made.
+   * failure that is finally recorded holds the evidence of the ask that was last made.
    */
   @Test
-  void an_approver_that_throws_twice_is_asked_twice_and_the_failure_holds_the_second_asks_facts() {
-    AgentType type = new AgentType("facts-throws-twice");
+  void
+      an_approver_that_throws_twice_is_asked_twice_and_the_failure_holds_the_second_asks_evidence() {
+    AgentType type = new AgentType("evidence-throws-twice");
     AgentId agentId = new AgentId(UUID.randomUUID());
     List<ApprovalRequest> shown = new CopyOnWriteArrayList<>();
     String message = "approval service down (twice)";
@@ -412,7 +415,7 @@ class ApprovalFactsTest {
     AgentEvent.ToolFailed failed = (AgentEvent.ToolFailed) story.get(2);
     assertThat(failed.kind()).isEqualTo(CallFailure.NOT_AUTHORISED);
     assertThat(failed.message()).isEqualTo("the call could not be authorised: " + message);
-    assertThat(failed.facts()).isEqualTo(JsonNodeFactory.instance.objectNode().put("ask", 2));
+    assertThat(failed.evidence()).isEqualTo(JsonNodeFactory.instance.objectNode().put("ask", 2));
     List<String> told = List.copyOf(TOLD_OF_FAILURES);
     assertThat(told).contains("the call could not be authorised: " + message);
     assertThat(story).isNotEmpty().noneMatch(event -> event instanceof AgentEvent.ToolApproved);
@@ -421,7 +424,7 @@ class ApprovalFactsTest {
 
   @Test
   void an_approver_that_throws_once_then_approves_runs_the_call() {
-    AgentType type = new AgentType("facts-throws-once");
+    AgentType type = new AgentType("evidence-throws-once");
     AgentId agentId = new AgentId(UUID.randomUUID());
     List<ApprovalRequest> shown = new CopyOnWriteArrayList<>();
     harness(
@@ -437,13 +440,13 @@ class ApprovalFactsTest {
     assertThat(story).isNotEmpty().noneMatch(event -> event instanceof AgentEvent.ToolFailed);
     assertThat(story.get(2)).isInstanceOf(AgentEvent.ToolApproved.class);
     AgentEvent.ToolApproved approved = (AgentEvent.ToolApproved) story.get(2);
-    assertThat(approved.facts()).isEqualTo(JsonNodeFactory.instance.objectNode().put("ask", 2));
+    assertThat(approved.evidence()).isEqualTo(JsonNodeFactory.instance.objectNode().put("ask", 2));
     assertThat(story.get(3)).isInstanceOf(AgentEvent.ToolSucceeded.class);
   }
 
   @Test
-  void deferred_facts_read_the_same_while_the_call_waits_and_after_it_is_answered() {
-    AgentType type = new AgentType("facts-read-deferred");
+  void deferred_evidence_reads_the_same_while_the_call_waits_and_after_it_is_answered() {
+    AgentType type = new AgentType("evidence-read-deferred");
     AgentId agentId = new AgentId(UUID.randomUUID());
     harness(type, deferringWithFacts()).tell(agentId, "what lake?");
     await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(handed).hasSize(1));
@@ -452,11 +455,11 @@ class ApprovalFactsTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(() -> assertThat(content.approvalFacts(key)).isPresent());
-    Optional<JsonNode> waiting = content.approvalFacts(key);
+        .untilAsserted(() -> assertThat(content.approvalEvidence(key)).isPresent());
+    Optional<JsonNode> waiting = content.approvalEvidence(key);
 
     assertThat(waiting).isPresent();
-    assertThat(waiting.get()).hasToString(facts().toString());
+    assertThat(waiting.get()).hasToString(evidence().toString());
     assertThat(
             engine
                 .replies()
@@ -467,43 +470,43 @@ class ApprovalFactsTest {
                     ApprovalResult.approvedBy("u_carol")))
         .isInstanceOf(ReplyOutcome.Applied.class);
     settled(type, agentId);
-    Optional<JsonNode> answered = content.approvalFacts(key);
+    Optional<JsonNode> answered = content.approvalEvidence(key);
     assertThat(answered).isPresent();
     assertThat(answered.get()).hasToString(waiting.get().toString());
   }
 
   @Test
   void an_approval_decided_at_once_reads_back_after_the_turn() {
-    AgentType type = new AgentType("facts-read-approved");
+    AgentType type = new AgentType("evidence-read-approved");
     AgentId agentId = new AgentId(UUID.randomUUID());
     harness(type, adding(ApprovalResult.approvedBy("u_carol"))).tell(agentId, "what lake?");
     settled(type, agentId);
 
     Optional<JsonNode> read =
-        contentOf(engine, type, agentId).approvalFacts(keyOfTheCall(engine, type, agentId));
+        contentOf(engine, type, agentId).approvalEvidence(keyOfTheCall(engine, type, agentId));
 
     assertThat(read).isPresent();
-    assertThat(read.get()).hasToString(facts().toString());
+    assertThat(read.get()).hasToString(evidence().toString());
   }
 
   /** An approver that adds nothing still leaves a decision with an empty object, readable. */
   @Test
-  void an_approval_with_no_facts_reads_back_as_an_empty_object() {
-    AgentType type = new AgentType("facts-read-bare");
+  void an_approval_with_no_evidence_reads_back_as_an_empty_object() {
+    AgentType type = new AgentType("evidence-read-bare");
     AgentId agentId = new AgentId(UUID.randomUUID());
     harness(type, _ -> Awaited.ready(ApprovalResult.approvedBy("u_carol")))
         .tell(agentId, "what lake?");
     settled(type, agentId);
 
     Optional<JsonNode> read =
-        contentOf(engine, type, agentId).approvalFacts(keyOfTheCall(engine, type, agentId));
+        contentOf(engine, type, agentId).approvalEvidence(keyOfTheCall(engine, type, agentId));
 
     assertThat(read).contains(none());
   }
 
   @Test
-  void facts_still_read_back_when_the_storage_is_transformed() {
-    AgentType type = new AgentType("facts-read-transformed");
+  void evidence_still_reads_back_when_the_storage_is_transformed() {
+    AgentType type = new AgentType("evidence-read-transformed");
     AgentId agentId = new AgentId(UUID.randomUUID());
     try (EngineFixture transformed = new EngineFixture(MODEL, REVERSED)) {
       harness(
@@ -523,13 +526,13 @@ class ApprovalFactsTest {
               .single();
       Optional<JsonNode> read =
           contentOf(transformed, type, agentId)
-              .approvalFacts(keyOfTheCall(transformed, type, agentId));
+              .approvalEvidence(keyOfTheCall(transformed, type, agentId));
 
       assertThat(new String(row, StandardCharsets.UTF_8))
-          .doesNotContain("facts")
+          .doesNotContain("evidence")
           .doesNotContain("risk");
       assertThat(read).isPresent();
-      assertThat(read.get()).hasToString(facts().toString());
+      assertThat(read.get()).hasToString(evidence().toString());
     }
   }
 }

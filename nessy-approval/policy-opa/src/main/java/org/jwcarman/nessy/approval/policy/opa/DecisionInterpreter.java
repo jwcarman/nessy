@@ -56,7 +56,7 @@ public interface DecisionInterpreter {
    * {"effect": "delegate", "to": "humans", "term": "PT72H"}
    * }</pre>
    *
-   * <p>Every key other than {@code effect} and {@code to} rides along as a fact namespaced under
+   * <p>Every key other than {@code effect} and {@code to} rides along as evidence namespaced under
    * {@code policy.}, so a delegate reads {@code policy.term} and ignores what it does not know. An
    * effect nobody recognises throws — a policy edited into nonsense, {@code "alow"} say, must never
    * read as a yes.
@@ -86,15 +86,15 @@ public interface DecisionInterpreter {
 
   /** Everything the policy attached beyond the routing itself, namespaced for the delegate. */
   private static ObjectNode carried(JsonNode result) {
-    ObjectNode facts = JsonNodeFactory.instance.objectNode();
+    ObjectNode evidence = JsonNodeFactory.instance.objectNode();
     result
         .properties()
         .forEach((Map.Entry<String, JsonNode> field) -> {
           if (!field.getKey().equals("effect") && !field.getKey().equals("to")) {
-            facts.set("policy." + field.getKey(), field.getValue());
+            evidence.set("policy." + field.getKey(), field.getValue());
           }
         });
-    return facts;
+    return evidence;
   }
 
   /**

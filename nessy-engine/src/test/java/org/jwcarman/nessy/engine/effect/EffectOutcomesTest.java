@@ -46,8 +46,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Each inference outcome becomes the command that carries the very manifest it came with: the
  * manifest is part of what the fold writes down, so a conversion that dropped or swapped it would
- * lose what a call was shown. A decision or a failure carries the facts the approver was shown into
- * its command unchanged.
+ * lose what a call was shown. A decision or a failure carries the evidence the approver was shown
+ * into its command unchanged.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class EffectOutcomesTest {
@@ -114,7 +114,7 @@ class EffectOutcomesTest {
   private static final Seq REQUEST = new Seq(2);
   private static final CallId CALL = new CallId("c1");
 
-  private static ObjectNode facts() {
+  private static ObjectNode evidence() {
     return JsonNodeFactory.instance.objectNode().put("risk", "low").put("depth", 2);
   }
 
@@ -123,8 +123,8 @@ class EffectOutcomesTest {
   }
 
   @Test
-  void an_approval_carries_its_facts_into_the_command() {
-    EffectOutcome outcome = new EffectOutcome.ToolApproved(CALL, Optional.of("ann"), facts());
+  void an_approval_carries_its_evidence_into_the_command() {
+    EffectOutcome outcome = new EffectOutcome.ToolApproved(CALL, Optional.of("ann"), evidence());
 
     AgentCommand command = EffectOutcomes.command(TURN, Optional.of(REQUEST), outcome, List.of());
 
@@ -134,12 +134,13 @@ class EffectOutcomesTest {
                 TURN,
                 REQUEST,
                 CALL,
-                new AgentCommand.ApprovalOutcome.Approved(Optional.of("ann"), facts())));
+                new AgentCommand.ApprovalOutcome.Approved(Optional.of("ann"), evidence())));
   }
 
   @Test
-  void a_denial_carries_its_facts_into_the_command() {
-    EffectOutcome outcome = new EffectOutcome.ToolDenied(CALL, "no", Optional.of("ann"), facts());
+  void a_denial_carries_its_evidence_into_the_command() {
+    EffectOutcome outcome =
+        new EffectOutcome.ToolDenied(CALL, "no", Optional.of("ann"), evidence());
 
     AgentCommand command = EffectOutcomes.command(TURN, Optional.of(REQUEST), outcome, List.of());
 
@@ -149,11 +150,11 @@ class EffectOutcomesTest {
                 TURN,
                 REQUEST,
                 CALL,
-                new AgentCommand.ApprovalOutcome.Denied("no", Optional.of("ann"), facts())));
+                new AgentCommand.ApprovalOutcome.Denied("no", Optional.of("ann"), evidence())));
   }
 
   @Test
-  void a_decision_without_facts_becomes_a_command_with_empty_facts() {
+  void a_decision_without_evidence_becomes_a_command_with_empty_evidence() {
     AgentCommand approved =
         EffectOutcomes.command(
             TURN, Optional.of(REQUEST), new EffectOutcome.ToolApproved(CALL), List.of());
@@ -168,10 +169,10 @@ class EffectOutcomesTest {
   }
 
   @Test
-  void a_failure_carries_its_facts_into_the_command() {
+  void a_failure_carries_its_evidence_into_the_command() {
     EffectOutcome outcome =
         new EffectOutcome.ToolFailed(
-            CALL, CallFailure.NOT_AUTHORISED, "the call could not be authorised: down", facts());
+            CALL, CallFailure.NOT_AUTHORISED, "the call could not be authorised: down", evidence());
 
     AgentCommand command = EffectOutcomes.command(TURN, Optional.of(REQUEST), outcome, List.of());
 
@@ -184,11 +185,11 @@ class EffectOutcomesTest {
                 new AgentCommand.ToolOutcome.Failed(
                     CallFailure.NOT_AUTHORISED,
                     "the call could not be authorised: down",
-                    facts())));
+                    evidence())));
   }
 
   @Test
-  void a_failure_without_facts_becomes_a_command_with_empty_facts() {
+  void a_failure_without_evidence_becomes_a_command_with_empty_evidence() {
     EffectOutcome outcome = new EffectOutcome.ToolFailed(CALL, CallFailure.FAILED, "broke");
 
     AgentCommand command = EffectOutcomes.command(TURN, Optional.of(REQUEST), outcome, List.of());

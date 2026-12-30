@@ -44,13 +44,13 @@
 
 <table th:unless="${rows.isEmpty()}">
   <thead>
-  <tr><th>tool</th><th>what will run</th><th>facts</th><th>agent</th><th>asked at</th><th>deadline</th><th>waiting</th><th>decide</th></tr>
+  <tr><th>tool</th><th>what will run</th><th>evidence</th><th>agent</th><th>asked at</th><th>deadline</th><th>waiting</th><th>decide</th></tr>
   </thead>
   <tbody>
   <tr th:each="row : ${rows}">
     <td th:text="${row.tool}">tool</td>
     <td><div class="action" th:text="${row.action}">the command</div></td>
-    <td><div th:each="fact : ${row.facts}" th:text="${fact.name} + ': ' + ${fact.value}">fact</div></td>
+    <td><div th:each="evidence : ${row.evidence}" th:text="${evidence.name} + ': ' + ${evidence.value}">evidence</div></td>
     <td th:text="${row.agentId}">agent</td>
     <td th:text="${row.askedAt}">when</td>
     <td th:text="${row.deadline}">until</td>

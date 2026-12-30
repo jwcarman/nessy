@@ -140,7 +140,7 @@ class ApprovalsPageTest {
             "docker image prune -af",
             NOW.minusSeconds(7200),
             NOW.plusSeconds(3600))
-        .fact("risk.level", "MODERATE");
+        .evidence("risk.level", "MODERATE");
   }
 
   @BeforeEach
@@ -165,7 +165,7 @@ class ApprovalsPageTest {
 
   @Test
   @DisplayName(
-      "a waiting approval request draws with the tool, the action, the facts, the agent, when it"
+      "a waiting approval request draws with the tool, the action, the evidence, the agent, when it"
           + " was asked, its deadline and how long it has waited")
   void the_page_draws_a_waiting_approval_request() throws Exception {
     mvc.perform(get("/"))

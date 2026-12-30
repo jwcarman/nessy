@@ -7,7 +7,7 @@ Postgres across restarts.
 ## The approvals page
 
 The page at `/` lists what the watchman is waiting on: for each approval
-request, the tool, the action a person would be consenting to, the facts
+request, the tool, the action a person would be consenting to, the evidence
 recorded on it, when it was asked, its deadline and how long it has waited. The
 watchman keeps no table of its own. Its approver defers, and the page reads the
 waiting approval requests from Nessy's `AgentWork` bean on every load. Approve

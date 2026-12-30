@@ -94,8 +94,8 @@ public interface AgentEffectCallback {
    *
    * @param attempt the attempt that deferred; its deadline is the instant the deferral stands until
    * @param effect what the attempt was performing
-   * @param facts the facts the approver was shown, written on the deferral; an empty object when
-   *     there were none, and for a tool's deferral
+   * @param evidence the evidence the approver was shown, written on the deferral; an empty object
+   *     when there was none, and for a tool's deferral
    */
-  void park(Attempt attempt, AgentEffect effect, ObjectNode facts);
+  void park(Attempt attempt, AgentEffect effect, ObjectNode evidence);
 }

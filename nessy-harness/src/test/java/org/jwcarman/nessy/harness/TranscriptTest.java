@@ -123,7 +123,7 @@ class TranscriptTest {
                   CallId.of("c"),
                   CallFailure.FAILED,
                   "broke",
-                  Stories.facts(),
+                  Stories.evidence(),
                   Stories.PAY_KEY),
               new AgentEvent.ToolDenied(
                   Seq.of(4),
@@ -131,7 +131,7 @@ class TranscriptTest {
                   CallId.of("b"),
                   "too much",
                   Optional.empty(),
-                  Stories.facts(),
+                  Stories.evidence(),
                   Stories.PAY_KEY),
               new AgentEvent.ToolSucceeded(
                   Seq.of(5),

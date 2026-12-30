@@ -340,10 +340,10 @@ class ApprovalTest {
   }
 
   @Test
-  void the_facts_an_approver_was_shown_are_on_the_events() {
+  void the_evidence_an_approver_was_shown_is_on_the_events() {
     var harness =
         harness(request -> {
-          request.fact("limit", "500");
+          request.evidence("limit", "500");
           inbox.add(request);
           return Awaited.deferred();
         });
@@ -356,19 +356,20 @@ class ApprovalTest {
 
     assertThat(running(harness).events(agent))
         .filteredOn(AgentEvent.ApprovalDeferred.class::isInstance)
-        .extracting(event -> ((AgentEvent.ApprovalDeferred) event).facts().get("limit").asString())
+        .extracting(
+            event -> ((AgentEvent.ApprovalDeferred) event).evidence().get("limit").asString())
         .containsExactly("500");
     assertThat(running(harness).events(agent))
         .filteredOn(AgentEvent.ToolApproved.class::isInstance)
-        .extracting(event -> ((AgentEvent.ToolApproved) event).facts().get("limit").asString())
+        .extracting(event -> ((AgentEvent.ToolApproved) event).evidence().get("limit").asString())
         .containsExactly("500");
   }
 
   @Test
-  void the_facts_of_an_approver_that_answers_at_once_are_on_the_event() {
+  void the_evidence_of_an_approver_that_answers_at_once_is_on_the_event() {
     var harness =
         harness(request -> {
-          request.fact("limit", "500");
+          request.evidence("limit", "500");
           return Awaited.ready(ApprovalResult.approved());
         });
 
@@ -377,7 +378,7 @@ class ApprovalTest {
 
     assertThat(running(harness).events(agent))
         .filteredOn(AgentEvent.ToolApproved.class::isInstance)
-        .extracting(event -> ((AgentEvent.ToolApproved) event).facts().get("limit").asString())
+        .extracting(event -> ((AgentEvent.ToolApproved) event).evidence().get("limit").asString())
         .containsExactly("500");
   }
 

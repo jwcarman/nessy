@@ -150,7 +150,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
               awaiting.requestSeq(),
               call.get().callId(),
               result,
-              factsShown(agentId, key));
+              evidenceShown(agentId, key));
       if (!(machine.reply(agentId.value().toString(), taskId.get(), command)
           instanceof ReplyOutcome.Accepted)) {
         return false;
@@ -178,12 +178,12 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   }
 
   /** What the approver had been shown when it said the answer would come later. */
-  private ObjectNode factsShown(AgentId agentId, IdempotencyKey key) {
+  private ObjectNode evidenceShown(AgentId agentId, IdempotencyKey key) {
     return events(agentId).stream()
         .filter(AgentEvent.ApprovalDeferred.class::isInstance)
         .map(AgentEvent.ApprovalDeferred.class::cast)
         .filter(deferred -> deferred.idempotencyKey().equals(key))
-        .map(AgentEvent.ApprovalDeferred::facts)
+        .map(AgentEvent.ApprovalDeferred::evidence)
         .findFirst()
         .orElseGet(JsonNodeFactory.instance::objectNode);
   }

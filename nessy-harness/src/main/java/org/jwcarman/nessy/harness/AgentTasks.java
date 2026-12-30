@@ -417,19 +417,23 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     var answer =
         Objects.requireNonNull(
             binding.get().approver().approve(request), "an approver must return an answer");
-    // Taken after the approver has answered, so a fact it added while deciding is among them.
-    ObjectNode facts = request.facts().deepCopy();
+    // Taken after the approver has answered, so what it added while deciding is in it.
+    ObjectNode evidence = request.evidence().deepCopy();
     return switch (answer) {
       case Awaited.Ready<ApprovalResult>(var result) -> {
         approvals.remove(agentId, key);
         yield TaskOutcome.tell(
-            decided(effect.turn(), effect.requestSeq(), effect.callId(), result, facts));
+            decided(effect.turn(), effect.requestSeq(), effect.callId(), result, evidence));
       }
       // If it was answered while the approver was at work, Pawl has dropped the task and this.
       case Awaited.Deferred<ApprovalResult>() ->
           TaskOutcome.tellAndAwaitReply(
               new AgentCommand.DeferApproval(
-                  effect.turn(), effect.requestSeq(), effect.callId(), context.deadline(), facts));
+                  effect.turn(),
+                  effect.requestSeq(),
+                  effect.callId(),
+                  context.deadline(),
+                  evidence));
     };
   }
 
@@ -500,16 +504,16 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   }
 
   static AgentCommand decided(
-      TurnId turn, Seq requestSeq, CallId callId, ApprovalResult result, ObjectNode facts) {
+      TurnId turn, Seq requestSeq, CallId callId, ApprovalResult result, ObjectNode evidence) {
     return new AgentCommand.CompleteApproval(
         turn,
         requestSeq,
         callId,
         switch (result) {
           case ApprovalResult.Approved(var decidedBy) ->
-              new AgentCommand.ApprovalOutcome.Approved(decidedBy, facts);
+              new AgentCommand.ApprovalOutcome.Approved(decidedBy, evidence);
           case ApprovalResult.Denied(var reason, var decidedBy) ->
-              new AgentCommand.ApprovalOutcome.Denied(reason, decidedBy, facts);
+              new AgentCommand.ApprovalOutcome.Denied(reason, decidedBy, evidence);
         });
   }
 

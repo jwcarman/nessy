@@ -147,7 +147,7 @@ public final class Transcript {
             AgentEvent.InferenceAttempted _,
             AgentEvent.TurnStopped _,
             AgentEvent.Terminated _ -> {
-          // Nothing behind these but the words already in them. An approval's facts are on the
+          // Nothing behind these but the words already in them. An approval's evidence is on the
           // event itself, so there is nothing for a batch read of blocks to fetch.
         }
       }

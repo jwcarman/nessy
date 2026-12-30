@@ -31,10 +31,10 @@ Approver never  = request -> Awaited.ready(ApprovalResult.denied("not in this te
 ```
 
 or defer to a person, and answer days later. The deferral is recorded in the
-agent's story with the instant the request stands until and the facts the
-approver was shown, whether or not there were any. Deferral works only on the
+agent's story with the instant the request stands until and the evidence the
+approver was shown, whether or not there was any. Deferral works only on the
 queued door. On the direct door a deferred call becomes a failed call, with no
-facts, because a caller already waiting has nowhere for a late answer to arrive:
+evidence, because a caller already waiting has nowhere for a late answer to arrive:
 
 ```java
 Approver desk = request -> {
@@ -47,23 +47,23 @@ The approver keeps nothing. Nessy holds the call open until its deadline, and th
 waiting on a person are read from `AgentWork`; see
 [Answering a waiting call](#answering-a-waiting-call).
 
-The facts of an approval request are kept on the event that records the decision or the
-deferral, as they stood for the approver. A decision made at once takes them after the approver
-returns, so facts the approver added while deciding are in them. They go on the `ToolApproved` or
+The evidence of an approval request is kept on the event that records the decision or the
+deferral, as it stood for the approver. A decision made at once takes it after the approver
+returns, so what the approver added while deciding is in it. It goes on the `ToolApproved` or
 `ToolDenied` event; a request that had none leaves an empty object. A decision that arrives
-after a deferral carries none, and the deferral's facts are its facts. Nothing about an approval
-is written to the payload store. `StoryContent.approvalFacts(key)` reads the facts back for a
+after a deferral carries none, and the deferral's evidence is its evidence. Nothing about an approval
+is written to the payload store. `StoryContent.approvalEvidence(key)` reads the evidence back for a
 call, whether it is waiting or decided.
 
 When the approver itself fails, by throwing, the call ends as not authorised and the failure
-keeps the facts the approver was shown. The message the model reads is the approver's own. If the
-approval policy asks again, the failure holds the facts of the ask that was made last; if a
-retried request is not asked again before its deadline, the failure records no facts. A failure
-that comes from an expired deferral carries none; the deferral's facts stand.
+keeps the evidence the approver was shown. The message the model reads is the approver's own. If the
+approval policy asks again, the failure holds the evidence of the ask that was made last; if a
+retried request is not asked again before its deadline, the failure records no evidence. A failure
+that comes from an expired deferral carries none; the deferral's evidence stands.
 
-Facts are the application's own evidence and are not cut. Facts must be plain JSON, and must not change after the approver
-returns (the request is not safe to share between threads). They are read whenever the agent's
-events are read, so keep them small. They are not part of narration: a listener is never sent them.
+Evidence is the application's own and is not cut. It must be plain JSON, and must not change after the approver
+returns (the request is not safe to share between threads). It is read whenever the agent's
+events are read, so keep it small. It is not part of narration: a listener is never sent it.
 
 How long the request stands is the binding's term, not the approver's:
 
@@ -89,10 +89,10 @@ public record ApprovalRequest(
     String action,         // the sentence the binding's stringifier wrote
     Instant askedAt,
     Instant deadline,
-    ObjectNode facts) {
+    ObjectNode evidence) {
 
-  Optional<JsonNode> fact(String name);
-  ApprovalRequest fact(String name, JsonNode value);   // adds the fact to this request and returns it
+  Optional<JsonNode> evidence(String name);
+  ApprovalRequest evidence(String name, JsonNode value);   // adds evidence to this request and returns it
 }
 ```
 
@@ -113,10 +113,10 @@ this split exists to prevent: nobody can consent to
 `{"customer_id":"cus_8823","op":"purge"}`, and everybody can consent to
 "permanently delete Acme Corp's record".
 
-**Something richer than a string?** Put it in `facts`. It is the channel
-for structured evidence a policy deposits or reads: the risk gate writes its
+**Something richer than a string?** Put it in `evidence`. It is the channel
+for structured data a policy deposits or reads: the risk gate writes its
 assessment there, and a delegating policy writes the term it decided on there. An
-`ApprovalEnricher` on the binding adds facts before any approver sees the
+`ApprovalEnricher` on the binding adds evidence before any approver sees the
 request.
 
 ## Describing what is being approved
@@ -287,12 +287,12 @@ public interface RiskAssessor {
 ```
 
 It sees the whole request, tool name, described action, arguments, and any
-facts an earlier approver deposited, so a policy can turn on what was
+evidence an earlier approver deposited, so a policy can turn on what was
 actually asked. `RiskAssessor.always(...)` is the common case: a tool whose
 danger does not vary with its input. It is **not** asked whether to allow
 the call; the thresholds turn its answer into one.
 
-The level is recorded on the request under the `risk` fact before anyone is
+The level is recorded on the request as the `risk` evidence before anyone is
 asked, so a desk can show *why* it is asking. A ceiling below the floor is
 refused when configured; equal thresholds are allowed and mean nobody is
 ever asked.
@@ -334,7 +334,7 @@ answers synchronously with a `Verdict`:
 |---|---|
 | `Approve` | the call runs |
 | `Deny(reason)` | the model is told why |
-| `Delegate(to, facts)` | a named approver decides, which may park for days |
+| `Delegate(to, evidence)` | a named approver decides, which may park for days |
 
 ```rego
 default decision := {"effect": "deny", "reason": "no rule allowed this"}

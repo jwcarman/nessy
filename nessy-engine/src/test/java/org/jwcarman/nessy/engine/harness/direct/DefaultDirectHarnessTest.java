@@ -1967,15 +1967,15 @@ class DefaultDirectHarnessTest {
 
   @Test
   @DisplayName(
-      "an approver that throws fails the call as not authorised, and the story keeps the facts")
-  void an_approver_that_throws_fails_the_call_and_the_story_keeps_the_facts() {
+      "an approver that throws fails the call as not authorised, and the story keeps the evidence")
+  void an_approver_that_throws_fails_the_call_and_the_story_keeps_the_evidence() {
     AgentId agent = AgentId.random();
     Scripted model = new Scripted().then(asking("lookup")).then(answering("noted, moving on"));
     List<ApprovalRequest> shown = new ArrayList<>();
     Approver throwing =
         request -> {
           shown.add(request);
-          request.fact("risk", "low");
+          request.evidence("risk", "low");
           throw new IllegalStateException("approval service down");
         };
 
@@ -1998,7 +1998,7 @@ class DefaultDirectHarnessTest {
           assertThat(failed.kind()).isEqualTo(CallFailure.NOT_AUTHORISED);
           assertThat(failed.message())
               .isEqualTo("the call could not be authorised: approval service down");
-          assertThat(failed.facts())
+          assertThat(failed.evidence())
               .isEqualTo(JsonNodeFactory.instance.objectNode().put("risk", "low"));
         });
   }
@@ -2056,9 +2056,9 @@ class DefaultDirectHarnessTest {
             events.readAll(TYPE, agent).stream()
                 .filter(AgentEvent.ToolFailed.class::isInstance)
                 .map(AgentEvent.ToolFailed.class::cast)
-                .map(AgentEvent.ToolFailed::facts)
+                .map(AgentEvent.ToolFailed::evidence)
                 .toList())
-        .as("a deferral is a failed call here, and the failure holds no facts")
+        .as("a deferral is a failed call here, and the failure holds no evidence")
         .containsExactly(JsonNodeFactory.instance.objectNode());
     await().atMost(Duration.ofSeconds(10)).until(() -> heard.kindsFor(agent).contains("Answered"));
     assertThat(heard.kindsFor(agent))

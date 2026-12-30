@@ -28,7 +28,7 @@ public interface Replies {
    * Answers an approval request. It joins the caller's transaction if there is one, and that
    * transaction must be at the read committed isolation level.
    *
-   * <p>Facts an approver adds to the request are kept with an answer only once the approver has
+   * <p>Evidence an approver adds to the request is kept with an answer only once the approver has
    * returned. An answer given before then has none.
    *
    * @return {@code Applied}, or {@code Ignored} if nothing is waiting for this answer: the call was

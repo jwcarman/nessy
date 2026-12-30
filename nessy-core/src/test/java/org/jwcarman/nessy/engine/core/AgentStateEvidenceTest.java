@@ -37,14 +37,14 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * What the fold does with the facts an approval was decided on: it writes them on the event and
+ * What the fold does with the evidence an approval was decided on: it writes it on the event and
  * moves nothing else.
  *
  * <p>A separate file from {@code AgentStateTest} because the scenario builders there are private to
  * their nested groups. The state in each test is on turn 1 and its one request sits at seq 2, as
  * there.
  */
-class AgentStateFactsTest {
+class AgentStateEvidenceTest {
 
   private static final IdempotencyKey KEY =
       IdempotencyKey.of(UUID.fromString("01999999-0000-7000-8000-000000000001"));
@@ -55,7 +55,7 @@ class AgentStateFactsTest {
   private static final Seq REQUEST = Seq.of(2);
   private static final Instant UNTIL = Instant.parse("2026-10-04T12:00:00Z");
 
-  private static ObjectNode facts() {
+  private static ObjectNode evidence() {
     return JsonNodeFactory.instance.objectNode().put("risk", "low").put("depth", 2);
   }
 
@@ -85,51 +85,54 @@ class AgentStateFactsTest {
                 Optional.empty())));
   }
 
-  private static AgentCommand.CompleteApproval approve(ObjectNode facts) {
-    return new AgentCommand.CompleteApproval(
-        TURN, REQUEST, CALL, new AgentCommand.ApprovalOutcome.Approved(Optional.of("ann"), facts));
-  }
-
-  private static AgentCommand.CompleteApproval deny(ObjectNode facts) {
+  private static AgentCommand.CompleteApproval approve(ObjectNode evidence) {
     return new AgentCommand.CompleteApproval(
         TURN,
         REQUEST,
         CALL,
-        new AgentCommand.ApprovalOutcome.Denied("not today", Optional.of("ann"), facts));
+        new AgentCommand.ApprovalOutcome.Approved(Optional.of("ann"), evidence));
   }
 
-  private static AgentCommand.DeferApproval defer(ObjectNode facts) {
-    return new AgentCommand.DeferApproval(TURN, REQUEST, CALL, UNTIL, facts);
+  private static AgentCommand.CompleteApproval deny(ObjectNode evidence) {
+    return new AgentCommand.CompleteApproval(
+        TURN,
+        REQUEST,
+        CALL,
+        new AgentCommand.ApprovalOutcome.Denied("not today", Optional.of("ann"), evidence));
+  }
+
+  private static AgentCommand.DeferApproval defer(ObjectNode evidence) {
+    return new AgentCommand.DeferApproval(TURN, REQUEST, CALL, UNTIL, evidence);
   }
 
   @Test
-  void an_approval_is_recorded_with_the_facts_it_was_decided_on() {
-    Decision decision = awaiting().execute(approve(facts()));
+  void an_approval_is_recorded_with_the_evidence_it_was_decided_on() {
+    Decision decision = awaiting().execute(approve(evidence()));
 
     assertThat(decision)
         .isEqualTo(
             Decision.of(
                 List.of(
                     new AgentEvent.ToolApproved(
-                        Seq.of(3), TURN, CALL, Optional.of("ann"), facts(), KEY)),
+                        Seq.of(3), TURN, CALL, Optional.of("ann"), evidence(), KEY)),
                 List.of(new AgentEffect.CallTool(TURN, REQUEST, CALL, TOOL, KEY))));
   }
 
   @Test
-  void a_denial_is_recorded_with_the_facts_it_was_decided_on() {
-    Decision decision = awaiting().execute(deny(facts()));
+  void a_denial_is_recorded_with_the_evidence_it_was_decided_on() {
+    Decision decision = awaiting().execute(deny(evidence()));
 
     assertThat(decision)
         .isEqualTo(
             Decision.of(
                 List.of(
                     new AgentEvent.ToolDenied(
-                        Seq.of(3), TURN, CALL, "not today", Optional.of("ann"), facts(), KEY)),
+                        Seq.of(3), TURN, CALL, "not today", Optional.of("ann"), evidence(), KEY)),
                 List.of(new AgentEffect.Infer(TURN))));
   }
 
   @Test
-  void a_decision_with_no_facts_records_an_empty_object() {
+  void a_decision_with_no_evidence_records_an_empty_object() {
     Decision approved = awaiting().execute(approve(none()));
     Decision denied = awaiting().execute(deny(none()));
 
@@ -142,14 +145,14 @@ class AgentStateFactsTest {
                 Seq.of(3), TURN, CALL, "not today", Optional.of("ann"), none(), KEY));
   }
 
-  /** The facts are a record of the decision, not an input to it. */
+  /** The evidence is a record of the decision, not an input to it. */
   @Test
-  void the_facts_change_no_decision() {
+  void the_evidence_changes_no_decision() {
     AgentState state = awaiting();
 
-    Decision approvedWith = state.execute(approve(facts()));
+    Decision approvedWith = state.execute(approve(evidence()));
     Decision approvedWithout = state.execute(approve(none()));
-    Decision deniedWith = state.execute(deny(facts()));
+    Decision deniedWith = state.execute(deny(evidence()));
     Decision deniedWithout = state.execute(deny(none()));
 
     assertThat(approvedWith.effects()).isNotEmpty().isEqualTo(approvedWithout.effects());
@@ -160,13 +163,13 @@ class AgentStateFactsTest {
         .isEqualTo(state.applyAll(deniedWithout.events()));
   }
 
-  private static AgentCommand.CompleteToolCall fail(ObjectNode facts) {
+  private static AgentCommand.CompleteToolCall fail(ObjectNode evidence) {
     return new AgentCommand.CompleteToolCall(
         TURN,
         REQUEST,
         CALL,
         new AgentCommand.ToolOutcome.Failed(
-            CallFailure.NOT_AUTHORISED, "the call could not be authorised: down", facts));
+            CallFailure.NOT_AUTHORISED, "the call could not be authorised: down", evidence));
   }
 
   /** A call that was running, so its failure is the tool's own. */
@@ -175,8 +178,8 @@ class AgentStateFactsTest {
   }
 
   @Test
-  void a_failed_call_is_recorded_with_the_facts_that_stood() {
-    Decision decision = awaiting().execute(fail(facts()));
+  void a_failed_call_is_recorded_with_the_evidence_that_stood() {
+    Decision decision = awaiting().execute(fail(evidence()));
 
     assertThat(decision)
         .isEqualTo(
@@ -188,13 +191,13 @@ class AgentStateFactsTest {
                         CALL,
                         CallFailure.NOT_AUTHORISED,
                         "the call could not be authorised: down",
-                        facts(),
+                        evidence(),
                         KEY)),
                 List.of(new AgentEffect.Infer(TURN))));
   }
 
   @Test
-  void a_failed_call_with_no_facts_records_an_empty_object() {
+  void a_failed_call_with_no_evidence_records_an_empty_object() {
     Decision asking = awaiting().execute(fail(none()));
     Decision running = running().execute(fail(none()));
 
@@ -221,8 +224,8 @@ class AgentStateFactsTest {
   }
 
   @Test
-  void a_failure_of_a_running_call_records_the_facts_it_was_given() {
-    Decision decision = running().execute(fail(facts()));
+  void a_failure_of_a_running_call_records_the_evidence_it_was_given() {
+    Decision decision = running().execute(fail(evidence()));
 
     assertThat(decision.events())
         .containsExactly(
@@ -232,19 +235,19 @@ class AgentStateFactsTest {
                 CALL,
                 CallFailure.NOT_AUTHORISED,
                 "the call could not be authorised: down",
-                facts(),
+                evidence(),
                 KEY));
   }
 
-  /** The facts are a record of the failure, not an input to anything that follows it. */
+  /** The evidence is a record of the failure, not an input to anything that follows it. */
   @Test
-  void the_facts_change_no_decision_for_a_failure() {
+  void the_evidence_changes_no_decision_for_a_failure() {
     AgentState asking = awaiting();
     AgentState running = running();
 
-    Decision askingWith = asking.execute(fail(facts()));
+    Decision askingWith = asking.execute(fail(evidence()));
     Decision askingWithout = asking.execute(fail(none()));
-    Decision runningWith = running.execute(fail(facts()));
+    Decision runningWith = running.execute(fail(evidence()));
     Decision runningWithout = running.execute(fail(none()));
 
     assertThat(askingWith.effects()).isNotEmpty().isEqualTo(askingWithout.effects());
@@ -256,16 +259,16 @@ class AgentStateFactsTest {
   }
 
   @Test
-  void a_deferral_is_recorded_with_the_facts_it_was_put_aside_on() {
-    Decision decision = awaiting().execute(defer(facts()));
+  void a_deferral_is_recorded_with_the_evidence_it_was_put_aside_on() {
+    Decision decision = awaiting().execute(defer(evidence()));
 
     assertThat(decision.events())
         .containsExactly(
-            new AgentEvent.ApprovalDeferred(Seq.of(3), TURN, CALL, UNTIL, facts(), KEY));
+            new AgentEvent.ApprovalDeferred(Seq.of(3), TURN, CALL, UNTIL, evidence(), KEY));
   }
 
   @Test
-  void a_deferral_with_no_facts_records_an_empty_object() {
+  void a_deferral_with_no_evidence_records_an_empty_object() {
     Decision decision = awaiting().execute(defer(none()));
 
     assertThat(decision.events())
@@ -274,10 +277,10 @@ class AgentStateFactsTest {
   }
 
   @Test
-  void the_facts_change_no_decision_for_a_deferral() {
+  void the_evidence_changes_no_decision_for_a_deferral() {
     AgentState state = awaiting();
 
-    Decision with = state.execute(defer(facts()));
+    Decision with = state.execute(defer(evidence()));
     Decision without = state.execute(defer(none()));
 
     assertThat(with.events()).isNotEmpty();

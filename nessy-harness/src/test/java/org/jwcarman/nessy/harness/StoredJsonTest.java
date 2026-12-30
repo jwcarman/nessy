@@ -115,11 +115,11 @@ class StoredJsonTest {
               1),
           new AgentState.Terminal());
 
-  private static ObjectNode facts() {
-    ObjectNode facts = Stories.facts().put("limit", 100).put("rate", 1.5).put("over", true);
-    facts.putObject("who").put("name", "dana").putNull("deputy");
-    facts.putArray("tags").add("a").add(2);
-    return facts;
+  private static ObjectNode evidence() {
+    ObjectNode evidence = Stories.evidence().put("limit", 100).put("rate", 1.5).put("over", true);
+    evidence.putObject("who").put("name", "dana").putNull("deputy");
+    evidence.putArray("tags").add("a").add(2);
+    return evidence;
   }
 
   private static List<AgentEvent> events() {
@@ -135,12 +135,12 @@ class StoredJsonTest {
             seq, TURN, new Failure.Unknown("lost"), USAGE.withReasoning(3), Optional.empty()),
         new AgentEvent.TurnStopped(seq, TURN, "enough"),
         Stories.requested(),
-        new AgentEvent.ToolApproved(seq, TURN, READ, Optional.of("dana"), facts(), READ_KEY),
-        new AgentEvent.ToolDenied(seq, TURN, PAY, "no", Optional.empty(), facts(), PAY_KEY),
+        new AgentEvent.ToolApproved(seq, TURN, READ, Optional.of("dana"), evidence(), READ_KEY),
+        new AgentEvent.ToolDenied(seq, TURN, PAY, "no", Optional.empty(), evidence(), PAY_KEY),
         new AgentEvent.ToolSucceeded(seq, TURN, READ, ANSWER, "read it", READ_KEY),
         new AgentEvent.ToolFailed(
-            seq, TURN, READ, CallFailure.PAST_DEADLINE, "gone", facts(), READ_KEY),
-        new AgentEvent.ApprovalDeferred(seq, TURN, PAY, NOW.plusNanos(1234), facts(), PAY_KEY),
+            seq, TURN, READ, CallFailure.PAST_DEADLINE, "gone", evidence(), READ_KEY),
+        new AgentEvent.ApprovalDeferred(seq, TURN, PAY, NOW.plusNanos(1234), evidence(), PAY_KEY),
         new AgentEvent.ToolDeferred(seq, TURN, PAY, NOW, PAY_KEY),
         new AgentEvent.Terminated(seq));
   }
@@ -205,14 +205,14 @@ class StoredJsonTest {
     }
 
     @Test
-    void reads_back_a_fact_that_is_a_very_long_number() {
-      var facts = Stories.facts().put("limit", BigInteger.TEN.pow(1_000));
+    void reads_back_evidence_that_is_a_very_long_number() {
+      var evidence = Stories.evidence().put("limit", BigInteger.TEN.pow(1_000));
 
       assertReadsBack(
           AgentEvent.class,
           List.of(
               new AgentEvent.ToolApproved(
-                  Seq.of(4), TURN, READ, Optional.of("dana"), facts, READ_KEY)));
+                  Seq.of(4), TURN, READ, Optional.of("dana"), evidence, READ_KEY)));
     }
 
     @Test

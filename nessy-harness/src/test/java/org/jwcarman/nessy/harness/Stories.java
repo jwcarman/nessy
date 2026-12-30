@@ -68,7 +68,7 @@ final class Stories {
 
   private Stories() {}
 
-  static ObjectNode facts() {
+  static ObjectNode evidence() {
     return JsonNodeFactory.instance.objectNode();
   }
 
@@ -105,7 +105,7 @@ final class Stories {
         TURN,
         REQUEST,
         call,
-        new AgentCommand.ApprovalOutcome.Approved(Optional.of("dana"), facts()));
+        new AgentCommand.ApprovalOutcome.Approved(Optional.of("dana"), evidence()));
   }
 
   static AgentCommand deny(CallId call) {
@@ -113,7 +113,7 @@ final class Stories {
         TURN,
         REQUEST,
         call,
-        new AgentCommand.ApprovalOutcome.Denied("too much", Optional.of("dana"), facts()));
+        new AgentCommand.ApprovalOutcome.Denied("too much", Optional.of("dana"), evidence()));
   }
 
   static AgentCommand succeed(CallId call) {

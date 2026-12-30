@@ -312,8 +312,8 @@ class DeferredApprovalTest {
   // ---- the deferral is on the record -------------------------------------------------------
 
   /**
-   * Recorded when it happens, not when the answer arrives: the story holds the facts, until when it
-   * stands, and what was asked, before anybody has said anything.
+   * Recorded when it happens, not when the answer arrives: the story holds the evidence, until when
+   * it stands, and what was asked, before anybody has said anything.
    */
   @Test
   void a_deferred_approval_is_on_the_record_when_it_happens() {
@@ -338,7 +338,7 @@ class DeferredApprovalTest {
         .as("nobody has answered yet")
         .noneMatch(AgentEvent.ToolApproved.class::isInstance);
 
-    assertThat(deferred.facts())
+    assertThat(deferred.evidence())
         .as("an approver that added nothing leaves an empty object, and the deferral is recorded")
         .isEqualTo(JsonNodeFactory.instance.objectNode());
   }

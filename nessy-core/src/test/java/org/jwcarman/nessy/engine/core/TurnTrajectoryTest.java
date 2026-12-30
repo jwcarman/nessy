@@ -245,7 +245,7 @@ class TurnTrajectoryTest {
 
   @Test
   void the_five_ways_a_call_settles_are_three_outcomes() {
-    var facts = JsonNodeFactory.instance.objectNode();
+    var evidence = JsonNodeFactory.instance.objectNode();
     assertThat(
             TurnTrajectory.outcomeOf(
                 new AgentEvent.ToolSucceeded(new Seq(3), TURN, CALL, PayloadRef.of("r"), "r", KEY)))
@@ -253,22 +253,22 @@ class TurnTrajectoryTest {
     assertThat(
             TurnTrajectory.outcomeOf(
                 new AgentEvent.ToolFailed(
-                    new Seq(3), TURN, CALL, CallFailure.FAILED, "m", facts, KEY)))
+                    new Seq(3), TURN, CALL, CallFailure.FAILED, "m", evidence, KEY)))
         .isEqualTo(CallOutcome.FAILED);
     assertThat(
             TurnTrajectory.outcomeOf(
                 new AgentEvent.ToolFailed(
-                    new Seq(3), TURN, CALL, CallFailure.PAST_DEADLINE, "m", facts, KEY)))
+                    new Seq(3), TURN, CALL, CallFailure.PAST_DEADLINE, "m", evidence, KEY)))
         .isEqualTo(CallOutcome.FAILED);
     assertThat(
             TurnTrajectory.outcomeOf(
                 new AgentEvent.ToolFailed(
-                    new Seq(3), TURN, CALL, CallFailure.NOT_AUTHORISED, "m", facts, KEY)))
+                    new Seq(3), TURN, CALL, CallFailure.NOT_AUTHORISED, "m", evidence, KEY)))
         .isEqualTo(CallOutcome.DENIED);
     assertThat(
             TurnTrajectory.outcomeOf(
                 new AgentEvent.ToolDenied(
-                    new Seq(3), TURN, CALL, "no", Optional.empty(), facts, KEY)))
+                    new Seq(3), TURN, CALL, "no", Optional.empty(), evidence, KEY)))
         .isEqualTo(CallOutcome.DENIED);
   }
 

@@ -480,7 +480,7 @@ public sealed interface AgentState {
                         turn,
                         done.callId(),
                         ok.decidedBy(),
-                        ok.facts(),
+                        ok.evidence(),
                         call.idempotencyKey())),
                 List.of(performing(turn, requestSeq, call)));
         case AgentCommand.ApprovalOutcome.Denied no ->
@@ -492,7 +492,7 @@ public sealed interface AgentState {
                     done.callId(),
                     no.reason(),
                     no.decidedBy(),
-                    no.facts(),
+                    no.evidence(),
                     call.idempotencyKey()),
                 policy,
                 now);
@@ -526,7 +526,7 @@ public sealed interface AgentState {
                     done.callId(),
                     no.kind(),
                     no.message(),
-                    no.facts(),
+                    no.evidence(),
                     call.idempotencyKey());
           };
       return continuing(at, event, policy, now);
@@ -544,7 +544,7 @@ public sealed interface AgentState {
                   turn,
                   done.callId(),
                   done.until(),
-                  done.facts(),
+                  done.evidence(),
                   call.idempotencyKey())),
           List.of());
     }

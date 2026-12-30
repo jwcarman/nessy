@@ -36,12 +36,12 @@ public sealed interface Handled {
   /**
    * The work is elsewhere and an answer will arrive later.
    *
-   * @param facts the facts the approver was shown, as they stood when it put the call aside; an
-   *     empty object for a tool that defers. The record holds its own copy.
+   * @param evidence what the approver was shown, as it stood when it put the call aside; an empty
+   *     object for a tool that defers. The record holds its own copy.
    */
-  record Deferred(ObjectNode facts) implements Handled {
+  record Deferred(ObjectNode evidence) implements Handled {
     public Deferred {
-      facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+      evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
     }
   }
 

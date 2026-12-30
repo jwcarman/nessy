@@ -32,9 +32,9 @@ class VerdictTest {
   @Test
   @DisplayName("a delegate to a blank name is refused, since routing to nobody isn't routing")
   void a_delegate_with_a_blank_name_is_refused() {
-    ObjectNode facts = JsonNodeFactory.instance.objectNode();
+    ObjectNode evidence = JsonNodeFactory.instance.objectNode();
 
-    assertThatThrownBy(() -> new Verdict.Delegate("   ", facts))
+    assertThatThrownBy(() -> new Verdict.Delegate("   ", evidence))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("a delegate must be named");
   }

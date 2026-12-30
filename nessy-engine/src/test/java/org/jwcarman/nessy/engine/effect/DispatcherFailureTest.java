@@ -501,9 +501,9 @@ class DispatcherFailureTest {
     Effects effects = new Effects();
     Attempt attempt = attempt(NOW.plusSeconds(600), 1);
     effects.due = List.of(attempt);
-    ObjectNode facts = JsonNodeFactory.instance.objectNode().put("risk", "low").put("depth", 2);
+    ObjectNode evidence = JsonNodeFactory.instance.objectNode().put("risk", "low").put("depth", 2);
 
-    dispatcherFor(effects, deferring(facts)).dispatch();
+    dispatcherFor(effects, deferring(evidence)).dispatch();
 
     await()
         .atMost(Duration.ofSeconds(5))
@@ -511,7 +511,7 @@ class DispatcherFailureTest {
     Park park = delivered.parks.getFirst();
     assertThat(park.attempt()).isSameAs(attempt);
     assertThat(park.effect()).isEqualTo(new AgentEffect.Infer(Effects.TURN));
-    assertThat(park.facts()).isEqualTo(facts);
+    assertThat(park.evidence()).isEqualTo(evidence);
     assertThat(delivered.outcomes).as("a deferral delivers nothing").isEmpty();
     assertThat(effects.retired).as("and retires nothing").isEmpty();
     assertThat(effects.rescheduled).as("and is not tried again").isEmpty();
@@ -605,17 +605,17 @@ class DispatcherFailureTest {
   }
 
   /** A handler whose work is elsewhere: it asks, and an answer will arrive later. */
-  private static Deferring deferring(ObjectNode facts) {
-    return new Deferring(facts);
+  private static Deferring deferring(ObjectNode evidence) {
+    return new Deferring(evidence);
   }
 
   private static final class Deferring implements EffectHandler<AgentEffect.Infer> {
 
-    private final ObjectNode facts;
+    private final ObjectNode evidence;
     private final AtomicInteger performed = new AtomicInteger();
 
-    private Deferring(ObjectNode facts) {
-      this.facts = facts;
+    private Deferring(ObjectNode evidence) {
+      this.evidence = evidence;
     }
 
     @Override
@@ -626,7 +626,7 @@ class DispatcherFailureTest {
     @Override
     public Handled handle(AgentId agentId, AgentEffect.Infer effect, Instant deadline) {
       performed.incrementAndGet();
-      return new Handled.Deferred(facts);
+      return new Handled.Deferred(evidence);
     }
   }
 
@@ -882,7 +882,7 @@ class DispatcherFailureTest {
   }
 
   /** One deferral, as the callback was handed it. */
-  private record Park(Attempt attempt, AgentEffect effect, ObjectNode facts) {}
+  private record Park(Attempt attempt, AgentEffect effect, ObjectNode evidence) {}
 
   /** Everything the dispatcher managed to tell an agent. */
   private static final class Deliveries implements AgentEffectCallback {
@@ -895,12 +895,12 @@ class DispatcherFailureTest {
     private RuntimeException parkFails;
 
     @Override
-    public void park(Attempt attempt, AgentEffect effect, ObjectNode facts) {
+    public void park(Attempt attempt, AgentEffect effect, ObjectNode evidence) {
       parkAttempts.incrementAndGet();
       if (parkFails != null) {
         throw parkFails;
       }
-      parks.add(new Park(attempt, effect, facts));
+      parks.add(new Park(attempt, effect, evidence));
     }
 
     @Override

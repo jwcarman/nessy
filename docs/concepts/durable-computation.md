@@ -124,8 +124,8 @@ attempt re-claimed it), the deferral stands and no row is marked. The event is t
 the narration `ApprovalDeferred` or `CallDeferred` once that step commits. See
 [Events](events.md) and [Narration](../guides/narration.md).
 
-An approval's deferral also holds the facts the approver was shown, and is recorded whether or
-not there were any.
+An approval's deferral also holds the evidence the approver was shown, and is recorded whether or
+not there was any.
 
 The row stays running and is due at its deadline, and nothing takes it before
 then. The agent moves on to whatever else its turn is waiting for. Nothing holds

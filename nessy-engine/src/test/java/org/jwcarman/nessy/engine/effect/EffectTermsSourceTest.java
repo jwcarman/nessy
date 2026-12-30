@@ -263,14 +263,14 @@ class EffectTermsSourceTest {
                   new TurnId(1), new Seq(2), new CallId("c1"), new ToolName("gone"), KEY));
     }
 
-    private static ObjectNode facts() {
+    private static ObjectNode evidence() {
       return JsonNodeFactory.instance.objectNode().put("risk", "low").put("depth", 2);
     }
 
     @Test
-    void a_failed_ask_names_the_facts_the_approver_was_shown() {
+    void a_failed_ask_names_the_evidence_the_approver_was_shown() {
       ApproverFailed failure =
-          new ApproverFailed(new IllegalStateException("approval service down"), facts());
+          new ApproverFailed(new IllegalStateException("approval service down"), evidence());
 
       EffectOutcome outcome = askingTerms().failed(failure);
 
@@ -280,11 +280,11 @@ class EffectTermsSourceTest {
                   new CallId("c1"),
                   CallFailure.NOT_AUTHORISED,
                   "the call could not be authorised: approval service down",
-                  facts()));
+                  evidence()));
     }
 
     @Test
-    void a_failed_ask_with_no_facts_records_an_empty_object() {
+    void a_failed_ask_with_no_evidence_records_an_empty_object() {
       ApproverFailed failure =
           new ApproverFailed(
               new IllegalStateException("approval service down"),
@@ -302,7 +302,7 @@ class EffectTermsSourceTest {
     }
 
     @Test
-    void any_other_exception_gives_the_same_message_and_no_facts() {
+    void any_other_exception_gives_the_same_message_and_no_evidence() {
       EffectOutcome outcome =
           askingTerms().failed(new IllegalStateException("approval service down"));
 
@@ -316,7 +316,7 @@ class EffectTermsSourceTest {
     }
 
     @Test
-    void an_approval_that_ran_past_its_deadline_names_no_facts() {
+    void an_approval_that_ran_past_its_deadline_names_no_evidence() {
       EffectOutcome outcome = askingTerms().undispatchable();
 
       assertThat(outcome)

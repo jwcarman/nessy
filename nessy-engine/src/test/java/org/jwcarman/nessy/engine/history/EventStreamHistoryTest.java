@@ -307,7 +307,7 @@ class EventStreamHistoryTest {
       PayloadRef request = payloads.put(List.of(new Block.ToolCall(id, tool, "{}")));
       PayloadRef result = payloads.put(List.of(new Block.Text("done")));
       PayloadRef answer = payloads.put(List.of(new Block.Text("a1")));
-      ObjectNode facts = none().put("ask", "ok?");
+      ObjectNode evidence = none().put("ask", "ok?");
       List<AgentEvent> story = new ArrayList<>();
       story.add(
           new AgentEvent.TurnStarted(
@@ -324,7 +324,7 @@ class EventStreamHistoryTest {
       if (deferred) {
         story.add(
             new AgentEvent.ApprovalDeferred(
-                new Seq(next++), new TurnId(1), id, Instant.EPOCH, facts, KEY));
+                new Seq(next++), new TurnId(1), id, Instant.EPOCH, evidence, KEY));
         story.add(
             new AgentEvent.ToolDeferred(new Seq(next++), new TurnId(1), id, Instant.EPOCH, KEY));
       }
@@ -340,7 +340,7 @@ class EventStreamHistoryTest {
     }
 
     @Test
-    void reads_with_the_facts_of_a_deferral_on_the_event() {
+    void reads_with_the_evidence_of_a_deferral_on_the_event() {
       List<Turn> found = turnRead(AGENT, true);
 
       assertThat(found).hasSize(1);
@@ -362,17 +362,17 @@ class EventStreamHistoryTest {
   }
 
   @Nested
-  class A_turn_with_a_failure_that_holds_its_facts {
+  class A_turn_with_a_failure_that_holds_its_evidence {
 
     private final CallId id = new CallId("call-1");
     private final ToolName tool = new ToolName("refund");
 
     @Test
-    void reads_with_the_facts_of_a_failure_on_the_event() {
+    void reads_with_the_evidence_of_a_failure_on_the_event() {
       PayloadRef input = payloads.put(List.of(new Block.Text("q1")));
       PayloadRef request = payloads.put(List.of(new Block.ToolCall(id, tool, "{}")));
       PayloadRef answer = payloads.put(List.of(new Block.Text("a1")));
-      ObjectNode facts = none().put("ask", "ok?");
+      ObjectNode evidence = none().put("ask", "ok?");
       AgentId agent = new AgentId(UUID.randomUUID());
       events.append(
           TYPE,
@@ -393,7 +393,7 @@ class EventStreamHistoryTest {
                   id,
                   CallFailure.NOT_AUTHORISED,
                   "the call could not be authorised: down",
-                  facts,
+                  evidence,
                   KEY),
               new AgentEvent.InferenceAnswered(
                   new Seq(4), new TurnId(1), answer, false, Usage.unreported(), Optional.empty())),

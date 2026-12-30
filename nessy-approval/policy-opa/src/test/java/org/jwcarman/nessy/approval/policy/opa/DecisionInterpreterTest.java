@@ -70,7 +70,7 @@ class DecisionInterpreterTest {
 
     @Test
     @DisplayName("everything the policy attached rides along, namespaced for the delegate")
-    void delegate_carries_the_rest_as_facts() {
+    void delegate_carries_the_rest_as_evidence() {
       Verdict verdict =
           interpreter.interpret(
               json(
@@ -78,10 +78,10 @@ class DecisionInterpreterTest {
 
       Verdict.Delegate delegate = (Verdict.Delegate) verdict;
       assertThat(delegate.to()).isEqualTo("humans");
-      assertThat(delegate.facts().path("policy.term").asString()).isEqualTo("PT72H");
-      assertThat(delegate.facts().path("policy.ticket").asString()).isEqualTo("OPS-1");
-      assertThat(delegate.facts().has("policy.to")).as("routing is not a fact").isFalse();
-      assertThat(delegate.facts().has("policy.effect")).isFalse();
+      assertThat(delegate.evidence().path("policy.term").asString()).isEqualTo("PT72H");
+      assertThat(delegate.evidence().path("policy.ticket").asString()).isEqualTo("OPS-1");
+      assertThat(delegate.evidence().has("policy.to")).as("routing is not evidence").isFalse();
+      assertThat(delegate.evidence().has("policy.effect")).isFalse();
     }
 
     @Test

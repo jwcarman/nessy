@@ -124,7 +124,7 @@ class AgentTasksTest {
                         Stories.TURN,
                         Stories.READ,
                         Optional.empty(),
-                        Stories.facts(),
+                        Stories.evidence(),
                         Stories.READ_KEY)));
 
     var outcome = tasks.perform(new AgentTask.Perform(Stories.APPROVE_READ), context());
@@ -203,7 +203,7 @@ class AgentTasksTest {
                       Stories.READ,
                       "no",
                       Optional.empty(),
-                      Stories.facts(),
+                      Stories.evidence(),
                       Stories.READ_KEY));
       var tasks = tasksOf(state, database());
 

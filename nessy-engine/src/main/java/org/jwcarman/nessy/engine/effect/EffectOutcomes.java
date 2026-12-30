@@ -122,24 +122,24 @@ public final class EffectOutcomes {
               request.get(),
               callId,
               new AgentCommand.ToolOutcome.Succeeded(result, rendered));
-      case EffectOutcome.ToolFailed(var callId, var kind, String message, var facts) ->
+      case EffectOutcome.ToolFailed(var callId, var kind, String message, var evidence) ->
           new AgentCommand.CompleteToolCall(
               turn,
               request.get(),
               callId,
-              new AgentCommand.ToolOutcome.Failed(kind, message, facts));
-      case EffectOutcome.ToolApproved(var callId, var decidedBy, var facts) ->
+              new AgentCommand.ToolOutcome.Failed(kind, message, evidence));
+      case EffectOutcome.ToolApproved(var callId, var decidedBy, var evidence) ->
           new AgentCommand.CompleteApproval(
               turn,
               request.get(),
               callId,
-              new AgentCommand.ApprovalOutcome.Approved(decidedBy, facts));
-      case EffectOutcome.ToolDenied(var callId, String reason, var decidedBy, var facts) ->
+              new AgentCommand.ApprovalOutcome.Approved(decidedBy, evidence));
+      case EffectOutcome.ToolDenied(var callId, String reason, var decidedBy, var evidence) ->
           new AgentCommand.CompleteApproval(
               turn,
               request.get(),
               callId,
-              new AgentCommand.ApprovalOutcome.Denied(reason, decidedBy, facts));
+              new AgentCommand.ApprovalOutcome.Denied(reason, decidedBy, evidence));
     };
   }
 }

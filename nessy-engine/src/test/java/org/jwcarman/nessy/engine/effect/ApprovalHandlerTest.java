@@ -202,11 +202,11 @@ class ApprovalHandlerTest {
     return JsonNodeFactory.instance.objectNode();
   }
 
-  /** The facts an outcome carries, whichever way the decision went. */
-  private static ObjectNode factsOf(EffectOutcome outcome) {
+  /** The evidence an outcome carries, whichever way the decision went. */
+  private static ObjectNode evidenceOf(EffectOutcome outcome) {
     return switch (outcome) {
-      case EffectOutcome.ToolApproved approved -> approved.facts();
-      case EffectOutcome.ToolDenied denied -> denied.facts();
+      case EffectOutcome.ToolApproved approved -> approved.evidence();
+      case EffectOutcome.ToolDenied denied -> denied.evidence();
       default -> throw new AssertionError("not a decision: " + outcome);
     };
   }
@@ -289,11 +289,13 @@ class ApprovalHandlerTest {
    * records the deferral.
    */
   @Test
-  void a_deferred_approval_hands_back_the_facts_it_was_shown() {
+  void a_deferred_approval_hands_back_the_evidence_it_was_shown() {
     ApprovalHandler handler =
         handler(
             bound(request -> {
-              request.fact("risk", "low").fact("depth", JsonNodeFactory.instance.numberNode(2));
+              request
+                  .evidence("risk", "low")
+                  .evidence("depth", JsonNodeFactory.instance.numberNode(2));
               return new Awaited.Deferred<>();
             }),
             story());
@@ -307,7 +309,7 @@ class ApprovalHandlerTest {
   }
 
   @Test
-  void a_deferral_with_no_facts_hands_back_an_empty_object() {
+  void a_deferral_with_no_evidence_hands_back_an_empty_object() {
     ApprovalHandler handler = handler(bound(_ -> new Awaited.Deferred<>()), story());
 
     Handled handled = asked(handler, WRITTEN_DEADLINE);
@@ -317,35 +319,35 @@ class ApprovalHandlerTest {
 
   /** The handler holds a copy: what happens to the request afterwards changes nothing it gave. */
   @Test
-  void a_fact_added_after_the_deferral_is_not_in_what_it_handed_back() {
+  void evidence_added_after_the_deferral_is_not_in_what_it_handed_back() {
     ApprovalRequest[] seen = new ApprovalRequest[1];
     ApprovalHandler handler =
         handler(
             bound(request -> {
               seen[0] = request;
-              request.fact("risk", "low");
+              request.evidence("risk", "low");
               return new Awaited.Deferred<>();
             }),
             story());
 
     Handled handled = asked(handler, WRITTEN_DEADLINE);
-    seen[0].fact("late", "yes");
+    seen[0].evidence("late", "yes");
 
     assertThat(handled)
         .isEqualTo(new Handled.Deferred(JsonNodeFactory.instance.objectNode().put("risk", "low")));
   }
 
-  // ---- a decision made at once carries the facts ------------------------------------------
+  // ---- a decision made at once carries the evidence ------------------------------------------
 
   @Test
-  void an_approval_made_at_once_carries_the_facts_the_approver_saw() {
+  void an_approval_made_at_once_carries_the_evidence_the_approver_saw() {
     ApprovalRequest[] seen = new ApprovalRequest[1];
 
     EffectOutcome outcome =
         ask(
             bound(request -> {
               seen[0] = request;
-              request.fact("risk", "low");
+              request.evidence("risk", "low");
               return Awaited.ready(new ApprovalResult.Approved(Optional.of("u_carol")));
             }));
 
@@ -354,20 +356,20 @@ class ApprovalHandlerTest {
         .satisfies(approved -> {
           assertThat(approved.callId()).isEqualTo(new CallId("c1"));
           assertThat(approved.decidedBy()).contains("u_carol");
-          assertThat(approved.facts()).isNotEmpty();
-          assertThat(approved.facts()).hasToString(seen[0].facts().toString());
+          assertThat(approved.evidence()).isNotEmpty();
+          assertThat(approved.evidence()).hasToString(seen[0].evidence().toString());
         });
   }
 
   @Test
-  void a_denial_made_at_once_carries_the_facts_the_approver_saw() {
+  void a_denial_made_at_once_carries_the_evidence_the_approver_saw() {
     ApprovalRequest[] seen = new ApprovalRequest[1];
 
     EffectOutcome outcome =
         ask(
             bound(request -> {
               seen[0] = request;
-              request.fact("risk", "high");
+              request.evidence("risk", "high");
               return Awaited.ready(
                   new ApprovalResult.Denied("out of hours", Optional.of("u_dave")));
             }));
@@ -378,68 +380,70 @@ class ApprovalHandlerTest {
           assertThat(denied.callId()).isEqualTo(new CallId("c1"));
           assertThat(denied.reason()).isEqualTo("out of hours");
           assertThat(denied.decidedBy()).contains("u_dave");
-          assertThat(denied.facts()).isNotEmpty();
-          assertThat(denied.facts()).hasToString(seen[0].facts().toString());
+          assertThat(denied.evidence()).isNotEmpty();
+          assertThat(denied.evidence()).hasToString(seen[0].evidence().toString());
         });
   }
 
   /**
-   * The facts are taken after the approver returns, so what an approver added while deciding is
+   * The evidence is taken after the approver returns, so what an approver added while deciding is
    * part of what it was shown when it said yes.
    */
   @Test
-  void a_fact_the_approver_added_while_deciding_is_in_the_facts() {
+  void what_the_approver_added_while_deciding_is_in_the_evidence() {
     EffectOutcome outcome =
         ask(
             bound(request -> {
-              request.fact("depth", JsonNodeFactory.instance.numberNode(230));
+              request.evidence("depth", JsonNodeFactory.instance.numberNode(230));
               return Awaited.ready(ApprovalResult.approved());
             }));
 
-    assertThat(factsOf(outcome)).isEqualTo(JsonNodeFactory.instance.objectNode().put("depth", 230));
+    assertThat(evidenceOf(outcome))
+        .isEqualTo(JsonNodeFactory.instance.objectNode().put("depth", 230));
   }
 
-  /** The outcome holds a copy: a fact added to the request afterwards is not in it. */
+  /** The outcome holds a copy: evidence added to the request afterwards is not in it. */
   @Test
-  void a_fact_added_after_the_handler_returned_is_not_in_the_outcome() {
+  void evidence_added_after_the_handler_returned_is_not_in_the_outcome() {
     ApprovalRequest[] seenApproving = new ApprovalRequest[1];
     ApprovalRequest[] seenDenying = new ApprovalRequest[1];
     EffectOutcome approved =
         ask(
             bound(request -> {
               seenApproving[0] = request;
-              request.fact("risk", "low");
+              request.evidence("risk", "low");
               return Awaited.ready(ApprovalResult.approved());
             }));
     EffectOutcome denied =
         ask(
             bound(request -> {
-              request.fact("risk", "low");
+              request.evidence("risk", "low");
               seenDenying[0] = request;
               return Awaited.ready(ApprovalResult.denied("no"));
             }));
 
-    seenApproving[0].fact("late", "yes");
-    seenDenying[0].fact("late", "yes");
+    seenApproving[0].evidence("late", "yes");
+    seenDenying[0].evidence("late", "yes");
 
-    assertThat(factsOf(approved))
+    assertThat(evidenceOf(approved))
         .isEqualTo(JsonNodeFactory.instance.objectNode().put("risk", "low"));
-    assertThat(factsOf(denied)).isEqualTo(JsonNodeFactory.instance.objectNode().put("risk", "low"));
+    assertThat(evidenceOf(denied))
+        .isEqualTo(JsonNodeFactory.instance.objectNode().put("risk", "low"));
   }
 
-  // ---- an approver that threw keeps the facts it was shown --------------------------------
+  // ---- an approver that threw keeps the evidence it was shown --------------------------------
 
   /**
    * The handler still throws, so the dispatcher's retry sees the same failed ask it always saw; the
    * exception it throws holds what the approver was shown, including what it added before it threw.
    */
   @Test
-  void an_approver_that_throws_leaves_its_facts_on_the_failure() {
+  void an_approver_that_throws_leaves_its_evidence_on_the_failure() {
     IllegalStateException broken = new IllegalStateException("approval service down");
     Approver throwing =
         request -> {
-          request.fact("risk", "low");
-          request.fact("depth", JsonNodeFactory.instance.numberNode(230));
+          request.evidence("risk", "low");
+          request.evidence("depth", JsonNodeFactory.instance.numberNode(230));
           throw broken;
         };
     ApprovalHandler handler = handler(bound(throwing));
@@ -449,14 +453,14 @@ class ApprovalHandlerTest {
             ApproverFailed.class,
             thrown -> {
               assertThat(thrown).hasCause(broken).hasMessage("approval service down");
-              assertThat(thrown.facts())
+              assertThat(thrown.evidence())
                   .isEqualTo(
                       JsonNodeFactory.instance.objectNode().put("risk", "low").put("depth", 230));
             });
   }
 
   @Test
-  void an_approver_that_throws_before_adding_any_fact_leaves_an_empty_object() {
+  void an_approver_that_throws_before_adding_any_evidence_leaves_an_empty_object() {
     IllegalStateException broken = new IllegalStateException("approval service down");
     Approver throwing =
         _ -> {
@@ -466,7 +470,7 @@ class ApprovalHandlerTest {
 
     assertThatThrownBy(() -> asked(handler, WRITTEN_DEADLINE))
         .isInstanceOfSatisfying(
-            ApproverFailed.class, thrown -> assertThat(thrown.facts()).isEqualTo(none()));
+            ApproverFailed.class, thrown -> assertThat(thrown.evidence()).isEqualTo(none()));
   }
 
   /** A failure before the approver is asked is not an approver's failure and is not wrapped. */

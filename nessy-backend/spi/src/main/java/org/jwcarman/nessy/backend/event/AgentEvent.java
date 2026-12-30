@@ -254,27 +254,27 @@ public sealed interface AgentEvent {
   /**
    * A call was allowed to run. {@code idempotencyKey} is the key the call was requested with.
    *
-   * <p>{@code facts} is the facts the approver was shown, as they stood when it decided; an empty
-   * object when there were none. It is empty for an answer that arrived after a deferral, whose
-   * facts are on the {@link ApprovalDeferred} before it. The record holds its own copy.
+   * <p>{@code evidence} is what the approver was shown, as it stood when it decided; an empty
+   * object when there was none. It is empty for an answer that arrived after a deferral, whose
+   * evidence is on the {@link ApprovalDeferred} before it. The record holds its own copy.
    */
   record ToolApproved(
       Seq seq,
       TurnId turn,
       CallId callId,
       Optional<String> decidedBy,
-      ObjectNode facts,
+      ObjectNode evidence,
       IdempotencyKey idempotencyKey)
       implements AgentEvent {
     public ToolApproved {
-      facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+      evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
       requireKey(idempotencyKey);
     }
   }
 
   /**
-   * A call was refused and never ran. {@code facts} is as for {@link ToolApproved}: the facts the
-   * approver was shown, as they stood when it decided; an empty object when there were none.
+   * A call was refused and never ran. {@code evidence} is as for {@link ToolApproved}: the evidence
+   * the approver was shown, as it stood when it decided; an empty object when there was none.
    */
   record ToolDenied(
       Seq seq,
@@ -282,11 +282,11 @@ public sealed interface AgentEvent {
       CallId callId,
       String reason,
       Optional<String> decidedBy,
-      ObjectNode facts,
+      ObjectNode evidence,
       IdempotencyKey idempotencyKey)
       implements AgentEvent {
     public ToolDenied {
-      facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+      evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
       requireKey(idempotencyKey);
     }
   }
@@ -327,8 +327,8 @@ public sealed interface AgentEvent {
    * and {@code ...} in the gap before it is stored, and what is stored is the text the model reads
    * back for the call.
    *
-   * <p>{@code facts} is the facts the approver was shown, as they stood, when the approver itself
-   * failed; for a retried ask they are those of the last ask. It is an empty object for every other
+   * <p>{@code evidence} is what the approver was shown, as it stood, when the approver itself
+   * failed; for a retried ask it is that of the last ask. It is an empty object for every other
    * failure.
    */
   record ToolFailed(
@@ -337,11 +337,11 @@ public sealed interface AgentEvent {
       CallId callId,
       CallFailure kind,
       String message,
-      ObjectNode facts,
+      ObjectNode evidence,
       IdempotencyKey idempotencyKey)
       implements AgentEvent {
     public ToolFailed {
-      facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+      evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
       Objects.requireNonNull(kind, "kind must not be null");
       requireKey(idempotencyKey);
     }
@@ -351,21 +351,21 @@ public sealed interface AgentEvent {
    * A call waiting on an approval was put aside: nobody has answered yet, and the request stands
    * until {@code until}.
    *
-   * <p>Carries {@code facts}, the facts the approver was shown, as they stood when it put the call
-   * aside (an empty object when there were none), and {@code idempotencyKey}, the key the call was
-   * requested with.
+   * <p>Carries {@code evidence}, the evidence the approver was shown, as it stood when it put the
+   * call aside (an empty object when there was none), and {@code idempotencyKey}, the key the call
+   * was requested with.
    */
   record ApprovalDeferred(
       Seq seq,
       TurnId turn,
       CallId callId,
       Instant until,
-      ObjectNode facts,
+      ObjectNode evidence,
       IdempotencyKey idempotencyKey)
       implements AgentEvent {
     public ApprovalDeferred {
       Objects.requireNonNull(until, "until must not be null");
-      facts = facts == null ? JsonNodeFactory.instance.objectNode() : facts.deepCopy();
+      evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
       requireKey(idempotencyKey);
     }
   }

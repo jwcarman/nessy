@@ -60,8 +60,8 @@ import tools.jackson.databind.node.ObjectNode;
  * enriched differently.
  *
  * <p>The second reader matters as much as the first. A deferred request is read by a person hours
- * later, so what an enricher writes is evidence for a human as much as input for a rule. The facts
- * are written on the event that records the decision, exactly as they stood.
+ * later, so what an enricher writes is evidence for a human as much as input for a rule. The
+ * evidence is written on the event that records the decision, exactly as it stood.
  */
 class ApprovalEnrichmentTest {
 
@@ -160,17 +160,17 @@ class ApprovalEnrichmentTest {
                                 t.action(wipe -> "delete everything under " + wipe.target())
                                     // Gathers. Says nothing about whether this should be allowed.
                                     .enrich(request ->
-                                        request.fact(
+                                        request.evidence(
                                             RISK,
                                             JsonNodeFactory.instance.numberNode(
                                                 request.arguments().contains("/prod") ? 90 : 5)))
-                                    .enrich(request -> request.fact(PRINCIPAL, "svc-deployer"))
+                                    .enrich(request -> request.evidence(PRINCIPAL, "svc-deployer"))
                                     // Judges, using what it was handed and nothing it gathered
                                     // itself.
                                     .approver(request -> {
                                       seen.add(request);
                                       int risk =
-                                          request.fact(RISK).map(JsonNode::asInt).orElse(100);
+                                          request.evidence(RISK).map(JsonNode::asInt).orElse(100);
                                       return Awaited.ready(
                                           risk >= 50
                                               ? ApprovalResult.denied(
@@ -188,8 +188,8 @@ class ApprovalEnrichmentTest {
     assertThat(seen)
         .singleElement()
         .satisfies(request -> {
-          assertThat(request.fact(RISK)).get().extracting(JsonNode::asInt).isEqualTo(90);
-          assertThat(request.fact(PRINCIPAL))
+          assertThat(request.evidence(RISK)).get().extracting(JsonNode::asInt).isEqualTo(90);
+          assertThat(request.evidence(PRINCIPAL))
               .get()
               .extracting(JsonNode::asString)
               .isEqualTo("svc-deployer");
@@ -234,13 +234,13 @@ class ApprovalEnrichmentTest {
                             t ->
                                 t.action(wipe -> "delete everything under " + wipe.target())
                                     .enrich(request ->
-                                        request.fact(
+                                        request.evidence(
                                             RISK,
                                             JsonNodeFactory.instance.numberNode(
                                                 request.arguments().contains("/prod") ? 90 : 5)))
                                     .approver(request ->
                                         Awaited.ready(
-                                            request.fact(RISK).map(JsonNode::asInt).orElse(100)
+                                            request.evidence(RISK).map(JsonNode::asInt).orElse(100)
                                                     >= 50
                                                 ? ApprovalResult.denied("too risky")
                                                 : ApprovalResult.approved())))
@@ -276,10 +276,10 @@ class ApprovalEnrichmentTest {
                             dangerous(),
                             t ->
                                 t.enrich(request ->
-                                        request.fact(
+                                        request.evidence(
                                             "first", String.valueOf(next.getAndIncrement())))
                                     .enrich(request ->
-                                        request.fact(
+                                        request.evidence(
                                             "second", String.valueOf(next.getAndIncrement())))
                                     .approver(request -> {
                                       seen.add(request);
@@ -291,16 +291,16 @@ class ApprovalEnrichmentTest {
     harness.tell(agentId, "go");
     await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(seen).isNotEmpty());
 
-    assertThat(seen.peek().fact("first")).get().extracting(JsonNode::asString).isEqualTo("0");
-    assertThat(seen.peek().fact("second")).get().extracting(JsonNode::asString).isEqualTo("1");
+    assertThat(seen.peek().evidence("first")).get().extracting(JsonNode::asString).isEqualTo("0");
+    assertThat(seen.peek().evidence("second")).get().extracting(JsonNode::asString).isEqualTo("1");
   }
 
   /**
    * A gatherer that broke is not a gatherer that found nothing.
    *
    * <p>Quietly contributing nothing is what turns a broken risk service into a silent approval: the
-   * approver reads no risk fact, falls through to its default, and lets the call run. So a throw
-   * discharges the call as one that could not be authorised, and the tool never runs.
+   * approver reads no risk evidence, falls through to its default, and lets the call run. So a
+   * throw discharges the call as one that could not be authorised, and the tool never runs.
    */
   @Test
   void anEnricherThatThrowsStopsTheCallRatherThanApprovingIt() {
@@ -341,7 +341,7 @@ class ApprovalEnrichmentTest {
     assertThat(engine.story(type, agentId)).noneMatch(AgentEvent.ToolApproved.class::isInstance);
   }
 
-  /** Nothing gathers by default, and a request with no facts is an ordinary one. */
+  /** Nothing gathers by default, and a request with no evidence is an ordinary one. */
   @Test
   void aRequestWithNoEnrichersCarriesNoFacts() {
     running(asksToWipe("/tmp/x"));
@@ -371,8 +371,8 @@ class ApprovalEnrichmentTest {
     harness.tell(agentId, "go");
     await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(seen).isNotEmpty());
 
-    assertThat(seen.peek().facts().isEmpty()).isTrue();
-    assertThat(seen.peek().fact(RISK)).isEmpty();
+    assertThat(seen.peek().evidence().isEmpty()).isTrue();
+    assertThat(seen.peek().evidence(RISK)).isEmpty();
   }
 
   /** The key the story's one request gave its first call. */

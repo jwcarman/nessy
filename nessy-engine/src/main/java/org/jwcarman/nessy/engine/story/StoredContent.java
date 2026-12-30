@@ -54,8 +54,8 @@ import tools.jackson.databind.node.ObjectNode;
  * the key says which call is meant. A call that failed or was denied has no result, and the read
  * for its key ends at that event.
  *
- * <p>The read of a call's approval facts ends at the call's first decision: nothing after it can
- * change which facts the decision was made on.
+ * <p>The read of a call's approval evidence ends at the call's first decision: nothing after it can
+ * change which evidence the decision was made on.
  */
 final class StoredContent implements StoryContent {
 
@@ -139,7 +139,7 @@ final class StoredContent implements StoryContent {
   }
 
   @Override
-  public Optional<JsonNode> approvalFacts(IdempotencyKey key) {
+  public Optional<JsonNode> approvalEvidence(IdempotencyKey key) {
     Objects.requireNonNull(key, "key must not be null");
     ObjectNode[] deferred = new ObjectNode[1];
     ObjectNode[] decided = new ObjectNode[1];
@@ -148,19 +148,19 @@ final class StoredContent implements StoryContent {
         event ->
             switch (event) {
               case AgentEvent.ApprovalDeferred asked when asked.idempotencyKey().equals(key) -> {
-                deferred[0] = asked.facts();
+                deferred[0] = asked.evidence();
                 yield true;
               }
               case AgentEvent.ToolApproved approved when approved.idempotencyKey().equals(key) -> {
-                decided[0] = approved.facts();
+                decided[0] = approved.evidence();
                 yield false;
               }
               case AgentEvent.ToolDenied denied when denied.idempotencyKey().equals(key) -> {
-                decided[0] = denied.facts();
+                decided[0] = denied.evidence();
                 yield false;
               }
               case AgentEvent.ToolFailed failed when failed.idempotencyKey().equals(key) -> {
-                decided[0] = failed.facts();
+                decided[0] = failed.evidence();
                 yield false;
               }
               case AgentEvent.ToolSucceeded done when done.idempotencyKey().equals(key) -> false;
