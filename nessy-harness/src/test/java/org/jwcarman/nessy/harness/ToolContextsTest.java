@@ -31,11 +31,11 @@ import org.jwcarman.methodical.ParameterInfo;
 import org.jwcarman.methodical.ParameterResolver.Binding;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.TurnId;
-import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
 import org.jwcarman.nessy.harness.ReturnFact.OrderConfirmed;
 import org.jwcarman.specular.TypeRef;
+import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
@@ -44,6 +44,8 @@ import org.jwcarman.varve.tool.annotation.ToolMethod;
 class ToolContextsTest {
 
   private static final ToolResult DONE = new ToolResult("a", List.of(), false);
+
+  private static final Block.ToolCall CALL = Harnesses.call("a", "act");
 
   /** Parameters as a tool method might declare them. */
   static final class Parameters {
@@ -81,17 +83,32 @@ class ToolContextsTest {
     return new ToolRun<>(
         AgentId.random(),
         TurnId.of(1),
-        CallId.of("a"),
+        CALL,
         IdempotencyKey.of(UUID.randomUUID()),
         FactFamily.of(ReturnFact.class),
         null,
         List.of(new CustomerVerified()));
   }
 
+  private static ToolRun<Object> runWithoutKnowledge() {
+    return new ToolRun<>(
+        AgentId.random(),
+        TurnId.of(1),
+        CALL,
+        IdempotencyKey.of(UUID.randomUUID()),
+        null,
+        null,
+        List.of());
+  }
+
   private static Object resolvedIn(ToolRun<?> run, Binding<Object> binding) {
+    return resolvedIn(run, binding, CALL);
+  }
+
+  private static Object resolvedIn(ToolRun<?> run, Binding<Object> binding, Object resolving) {
     var resolved = new AtomicReference<>();
     run.call(() -> {
-      resolved.set(binding.resolve(new Object()));
+      resolved.set(binding.resolve(resolving));
       return DONE;
     });
     return resolved.get();
@@ -154,17 +171,20 @@ class ToolContextsTest {
     }
 
     @Test
+    void does_not_mark_a_run_for_a_parameter_of_a_tool_that_its_tool_calls() {
+      var binding = bind("returns", ToolContext.class).orElseThrow();
+      var run = runWithoutKnowledge();
+      var another = Harnesses.call("a", "act");
+
+      assertThatThrownBy(() -> resolvedIn(run, binding, another))
+          .isInstanceOf(IllegalStateException.class);
+      assertThat(run.wrongFamily()).isFalse();
+    }
+
+    @Test
     void marks_a_run_asked_for_another_family() {
       var binding = bind("returns", ToolContext.class).orElseThrow();
-      var other =
-          new ToolRun<Object>(
-              AgentId.random(),
-              TurnId.of(1),
-              CallId.of("a"),
-              IdempotencyKey.of(UUID.randomUUID()),
-              null,
-              null,
-              List.of());
+      var other = runWithoutKnowledge();
 
       assertThatThrownBy(() -> resolvedIn(other, binding))
           .isInstanceOf(IllegalStateException.class);

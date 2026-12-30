@@ -44,7 +44,7 @@ public final class ToolContexts {
         return Optional.empty();
       }
       Optional<Class<?>> family = familyAskedBy(parameter);
-      return Optional.of(_ -> running(family));
+      return Optional.of(resolving -> running(family, resolving));
     };
   }
 
@@ -66,12 +66,12 @@ public final class ToolContexts {
         "a ToolContext parameter must name a family of facts, or ?, and not " + declared);
   }
 
-  private static ToolRun<?> running(Optional<Class<?>> family) {
+  private static ToolRun<?> running(Optional<Class<?>> family, Object resolving) {
     if (!RUNNING.isBound()) {
       throw new IllegalStateException("there is a ToolContext only while a tool is being called");
     }
     ToolRun<?> run = RUNNING.get();
-    family.ifPresent(run::requireFamily);
+    family.ifPresent(wanted -> run.requireFamily(wanted, resolving));
     return run;
   }
 }

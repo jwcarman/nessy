@@ -19,8 +19,8 @@ import java.util.List;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
-import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
+import org.jwcarman.varve.Block;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -59,8 +59,8 @@ final class AgentKnowledge<I, F> {
    *
    * @throws FactFamily.UnreadableFact if a fact that is still known cannot be read
    */
-  ToolRun<F> forTool(AgentId agentId, TurnId turn, CallId callId, IdempotencyKey key) {
-    return new ToolRun<>(agentId, turn, callId, key, family, facts, known(agentId));
+  ToolRun<F> forTool(AgentId agentId, TurnId turn, Block.ToolCall call, IdempotencyKey key) {
+    return new ToolRun<>(agentId, turn, call, key, family, facts, known(agentId));
   }
 
   /**

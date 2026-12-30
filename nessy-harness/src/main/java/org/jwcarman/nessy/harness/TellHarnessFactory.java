@@ -122,6 +122,7 @@ public final class TellHarnessFactory implements AutoCloseable {
    *
    * @throws IllegalArgumentException if this factory has no harness of the type, or its knowledge
    *     is not of these facts
+   * @throws RuntimeException if a stored fact cannot be read
    */
   public <F> Knowledge<F> knowledge(AgentType type, AgentId agentId, Class<F> factType) {
     Objects.requireNonNull(type, "type");

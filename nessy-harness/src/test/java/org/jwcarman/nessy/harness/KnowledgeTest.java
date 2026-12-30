@@ -566,6 +566,98 @@ class KnowledgeTest {
   }
 
   @Test
+  void a_tool_that_an_earlier_attempt_ran_is_not_said_to_have_done_nothing() {
+    var ran = new AtomicInteger();
+    var harness =
+        harness(
+            new Act(context -> {
+              if (ran.incrementAndGet() == 1) {
+                context.establish(ORDER);
+                return "done";
+              }
+              // Its work is done, and then the attempt fails and what is known cannot be read.
+              database()
+                  .sql("UPDATE nessy_fact SET fact_type = 'Gone' WHERE agent_id = ?")
+                  .param(agent.value())
+                  .update();
+              throw new IllegalStateException("boom");
+            }),
+            TaskPolicy.retrying(2));
+    turn(harness);
+
+    turn(harness);
+
+    assertThat(ran).hasValue(2);
+    assertThat(resultsTheModelWasShown())
+        .containsExactly(
+            ToolResult.failed(
+                ACT,
+                "Nobody knows whether this was done. It may have been. Check before trying it"
+                    + " again."));
+  }
+
+  public static final class Wrapping {
+    private final AtomicInteger worked = new AtomicInteger();
+
+    @ToolMethod("Does it")
+    public ToolResult act(ToolContext<ReturnFact> context) {
+      worked.incrementAndGet();
+      return annotated(new AsksForOthers()).tools().getFirst().call(ACT);
+    }
+  }
+
+  @Test
+  void
+      a_tool_that_worked_and_then_called_one_asking_for_other_facts_is_not_said_to_have_done_nothing() {
+    var tool = new Wrapping();
+    var harness = harness(tool);
+
+    turn(harness);
+
+    assertThat(tool.worked).hasValue(1);
+    assertThat(resultsTheModelWasShown())
+        .isNotEmpty()
+        .doesNotContain(ToolResult.failed(ACT, NOT_RUN));
+  }
+
+  @Test
+  void a_result_waits_for_whoever_holds_the_backlog() {
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var harness =
+        harness(
+            new Act(context -> {
+              started.countDown();
+              hold(release);
+              context.establish(ORDER);
+              return "done";
+            }));
+    harness.tell(agent, "one");
+    hold(started);
+
+    Harnesses.transactions()
+        .executeWithoutResult(status -> {
+          new Backlog(new JdbcTemplate(Harnesses.dataSource()), type).lock(agent);
+          int holder = database().sql("SELECT pg_backend_pid()").query(Integer.class).single();
+          release.countDown();
+          await().atMost(LIMIT).until(() -> waitingFor(holder) > 0);
+          assertThat(events(harness, AgentEvent.ToolSucceeded.class)).isEmpty();
+        });
+
+    turns.atLeast(1);
+    assertThat(known()).containsExactly(ORDER);
+  }
+
+  /** How many connections wait for a lock that this one holds. */
+  private static int waitingFor(int holder) {
+    return JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))")
+        .param(holder)
+        .query(Integer.class)
+        .single();
+  }
+
+  @Test
   void a_harness_without_knowledge_still_gives_a_tool_its_agent_turn_and_key() {
     var tool = new Looking();
     var harness =

@@ -167,7 +167,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           switch (effect) {
             case AgentEffect.Infer infer -> infer(agentId, infer);
             case AgentEffect.Approve approve -> approve(agentId, approve, context);
-            case AgentEffect.CallTool call -> call(agentId, call);
+            case AgentEffect.CallTool call -> call(agentId, call, context);
           };
       case AgentTask.ReportTurn(var turn) -> {
         config.whenTurnEnds.accept(agentId, transcript.turn(agentId, turn, events.apply(agentId)));
@@ -263,6 +263,9 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
    * Otherwise, where the agent can only be waiting on one thing, that is ended. An unreadable task
    * of a tool call leaves its turn open when other calls are outstanding too, because there is no
    * telling which call was its own.
+   *
+   * <p>It may also belong to a call whose result is already saved, if the process stopped between
+   * that commit and the end of the task. What is ended here may then be something that was well.
    */
   private Optional<AgentCommand> unreadable(AgentId agentId, String taskId) {
     var state = states.apply(agentId);
@@ -460,7 +463,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     };
   }
 
-  private TaskOutcome<AgentCommand> call(AgentId agentId, AgentEffect.CallTool effect) {
+  private TaskOutcome<AgentCommand> call(
+      AgentId agentId, AgentEffect.CallTool effect, TaskContext context) {
     if (!isDue(
         agentId,
         effect.turn(),
@@ -472,9 +476,9 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     var call = find(agentId, effect.requestSeq(), effect.callId()).call();
     ToolRun<?> run;
     try {
-      run = knowledge.forTool(agentId, effect.turn(), effect.callId(), effect.idempotencyKey());
+      run = knowledge.forTool(agentId, effect.turn(), call, effect.idempotencyKey());
     } catch (FactFamily.UnreadableFact e) {
-      return notRun(agentId, effect, e.getMessage());
+      return notRun(agentId, effect, context, e.getMessage());
     }
     ToolResult result;
     try {
@@ -487,6 +491,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       return notRun(
           agentId,
           effect,
+          context,
           "it asks for facts of "
               + run.askedFor().orElseThrow()
               + ", which this agent does not have");
@@ -512,9 +517,12 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         run::saveAt);
   }
 
-  /** The call fails without its tool having been run, for a cause that only the log names. */
+  /**
+   * The call fails without this attempt having run its tool, for a cause that only the log names.
+   * An earlier attempt may have run it, so only the first can say that nothing was done.
+   */
   private TaskOutcome<AgentCommand> notRun(
-      AgentId agentId, AgentEffect.CallTool effect, String cause) {
+      AgentId agentId, AgentEffect.CallTool effect, TaskContext context, String cause) {
     LOG.error(
         "{}/{}: {} was not run: {}",
         type.value(),
@@ -524,7 +532,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return save(
         agentId,
         failedCall(
-            effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, NOT_RUN),
+            effect.turn(),
+            effect.requestSeq(),
+            effect.callId(),
+            CallFailure.FAILED,
+            context.attempt() > 1 ? UNKNOWN : NOT_RUN),
         _ -> {});
   }
 

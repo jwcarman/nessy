@@ -24,6 +24,7 @@ import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
+import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
 
 /**
@@ -34,7 +35,7 @@ final class ToolRun<F> implements ToolContext<F> {
 
   private final AgentId agentId;
   private final TurnId turn;
-  private final CallId callId;
+  private final Block.ToolCall toolCall;
   private final IdempotencyKey key;
   private final FactFamily<F> family;
   private final Facts<F> facts;
@@ -44,6 +45,8 @@ final class ToolRun<F> implements ToolContext<F> {
   private String askedFor;
 
   /**
+   * @param toolCall the very call that the tool is given, which tells its own parameters from those
+   *     of a tool that it calls
    * @param family the harness's family of facts, or null if it has no knowledge
    * @param facts where they are saved, or null if it has no knowledge
    * @param known what was known when the call started
@@ -51,14 +54,14 @@ final class ToolRun<F> implements ToolContext<F> {
   ToolRun(
       AgentId agentId,
       TurnId turn,
-      CallId callId,
+      Block.ToolCall toolCall,
       IdempotencyKey key,
       FactFamily<F> family,
       Facts<F> facts,
       List<F> known) {
     this.agentId = agentId;
     this.turn = turn;
-    this.callId = callId;
+    this.toolCall = toolCall;
     this.key = key;
     this.family = family;
     this.facts = facts;
@@ -124,17 +127,22 @@ final class ToolRun<F> implements ToolContext<F> {
   }
 
   /**
+   * @param resolving the call whose parameter is being filled in
    * @throws IllegalStateException unless the type is this harness's family of facts, which also
-   *     marks this run
+   *     marks this run if the parameter is one of its own tool's
    */
-  synchronized void requireFamily(Class<?> wanted) {
+  synchronized void requireFamily(Class<?> wanted, Object resolving) {
     if (family == null || family.type() != wanted) {
-      askedFor = wanted.getSimpleName();
-      throw new IllegalStateException("this agent does not have facts of " + askedFor);
+      // A tool may have done its work before it calls another, which is given a call of its own.
+      if (resolving == toolCall) {
+        askedFor = wanted.getSimpleName();
+      }
+      throw new IllegalStateException(
+          "this agent does not have facts of " + wanted.getSimpleName());
     }
   }
 
-  /** Whether a parameter asked for facts this harness does not have. */
+  /** Whether a parameter of this run's tool asked for facts this harness does not have. */
   synchronized boolean wrongFamily() {
     return askedFor != null;
   }
@@ -147,7 +155,7 @@ final class ToolRun<F> implements ToolContext<F> {
   /** Saves the changes, as of the event they came with. Needs what {@link Facts#save} needs. */
   synchronized void saveAt(Seq at) {
     if (facts != null) {
-      facts.save(agentId, at, turn, Optional.of(callId), changes);
+      facts.save(agentId, at, turn, Optional.of(CallId.of(toolCall.id())), changes);
     }
   }
 
