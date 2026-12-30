@@ -61,7 +61,7 @@ class FactsTest {
   }
 
   private static Changes<ReturnFact> changes(Consumer<Changes<ReturnFact>> made) {
-    var changes = new Changes<ReturnFact>();
+    var changes = new Changes<ReturnFact>(FactFamily.of(ReturnFact.class));
     made.accept(changes);
     return changes;
   }

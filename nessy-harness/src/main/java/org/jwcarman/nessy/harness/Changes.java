@@ -16,13 +16,15 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Changes to what is known, waiting to be made. The last change of each fact counts, in the order
  * those were made.
+ *
+ * <p>Each fact is written down as it is given, and held that way. It is read back afresh each time
+ * the changes are looked at, so nothing done to a fact that was given, or to one handed out,
+ * changes what is held.
  */
 final class Changes<F> {
 
@@ -45,13 +47,49 @@ final class Changes<F> {
     }
   }
 
-  private final Map<F, Boolean> changes = new LinkedHashMap<>();
+  /** A fact as it was written down, and whether it was established. */
+  static final class Written {
+
+    private final String name;
+    private final byte[] body;
+    private final boolean established;
+
+    private Written(String name, byte[] body, boolean established) {
+      this.name = name;
+      this.body = body;
+      this.established = established;
+    }
+
+    String name() {
+      return name;
+    }
+
+    byte[] body() {
+      return body;
+    }
+  }
+
+  private final FactFamily<F> family;
+  private final List<Written> changes = new ArrayList<>();
   private boolean cleared;
 
+  /**
+   * @param family what the facts are written with, or null if there will be no changes
+   */
+  Changes(FactFamily<F> family) {
+    this.family = family;
+  }
+
+  /**
+   * @throws IllegalArgumentException if the fact does not read back equal to what is written
+   */
   void establish(F fact) {
     put(fact, true);
   }
 
+  /**
+   * @throws IllegalArgumentException if the fact does not read back equal to what is written
+   */
   void refute(F fact) {
     put(fact, false);
   }
@@ -71,9 +109,12 @@ final class Changes<F> {
   }
 
   List<Change<F>> inOrder() {
-    return changes.entrySet().stream()
-        .map(change -> new Change<>(change.getKey(), change.getValue()))
-        .toList();
+    return changes.stream().map(held -> new Change<>(read(held), held.established)).toList();
+  }
+
+  /** The held form of a fact that a change establishes. */
+  Written written(F fact) {
+    return changes.stream().filter(held -> read(held).equals(fact)).findFirst().orElseThrow();
   }
 
   /**
@@ -103,8 +144,14 @@ final class Changes<F> {
   }
 
   private void put(F fact, boolean established) {
-    changes.remove(fact);
-    changes.put(fact, established);
+    var next = new Written(family.nameOf(fact), family.write(fact), established);
+    F written = read(next);
+    changes.removeIf(held -> read(held).equals(written));
+    changes.add(next);
+  }
+
+  private F read(Written held) {
+    return family.read(held.name, held.body);
   }
 
   private static <F> Step<F> step(Change<F> change, List<F> known) {

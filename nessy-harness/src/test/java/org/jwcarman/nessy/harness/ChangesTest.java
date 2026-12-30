@@ -32,7 +32,7 @@ class ChangesTest {
   private static final ReturnFact B = new ReasonGiven("damaged");
   private static final ReturnFact C = new CustomerVerified();
 
-  private final Changes<ReturnFact> changes = new Changes<>();
+  private final Changes<ReturnFact> changes = new Changes<>(FactFamily.of(ReturnFact.class));
 
   @Nested
   class Establishing {

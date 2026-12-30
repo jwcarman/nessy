@@ -549,7 +549,7 @@ class KnowledgeTest {
                 ran.incrementAndGet();
                 return "done";
               }));
-      var changes = new Changes<ReturnFact>();
+      var changes = new Changes<ReturnFact>(FactFamily.of(ReturnFact.class));
       changes.establish(ORDER);
       var facts =
           new Facts<>(
@@ -806,6 +806,57 @@ class KnowledgeTest {
     turn(harness);
 
     assertThat(calls).hasValue(2);
+    assertThat(factory.knowledge(type, agent, PartsFact.class).all()).isEmpty();
+  }
+
+  /** Changes the list of every fact that its context says is known. */
+  private static void addAWheel(Knowledge<PartsFact> knowledge) {
+    knowledge.all().forEach(fact -> ((PartsFact.PartsFound) fact).parts().add("wheel"));
+  }
+
+  public static final class Meddling {
+    @ToolMethod("Does it")
+    public String act(ToolContext<PartsFact> context) {
+      context.establish(new PartsFact.PartsFound(List.of("axle")));
+      addAWheel(context.knowledge());
+      return "done";
+    }
+  }
+
+  @Test
+  void a_fact_handed_back_by_knowledge_and_changed_is_saved_as_it_was_established() {
+    var harness = harness(PartsFact.class, new Meddling());
+
+    turn(harness);
+
+    assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(1);
+    assertThat(factory.knowledge(type, agent, PartsFact.class).all())
+        .containsExactly(new PartsFact.PartsFound(List.of("axle")));
+  }
+
+  public static final class MeddlingWithWhatWasKnown {
+    private final AtomicInteger calls = new AtomicInteger();
+
+    @ToolMethod("Does it")
+    public String act(ToolContext<PartsFact> context) {
+      if (calls.incrementAndGet() == 1) {
+        context.establish(new PartsFact.PartsFound(List.of("axle")));
+      } else {
+        addAWheel(context.knowledge());
+        context.refute(new PartsFact.PartsFound(List.of("axle")));
+      }
+      return "done";
+    }
+  }
+
+  @Test
+  void a_known_fact_that_a_tool_changed_is_still_refuted_as_it_was_saved() {
+    var harness = harness(PartsFact.class, new MeddlingWithWhatWasKnown());
+
+    turn(harness);
+    turn(harness);
+
+    assertThat(events(harness, AgentEvent.ToolSucceeded.class)).hasSize(2);
     assertThat(factory.knowledge(type, agent, PartsFact.class).all()).isEmpty();
   }
 
@@ -1097,7 +1148,7 @@ class KnowledgeTest {
 
     /** A fact that is known, stored under a name that the family no longer has. */
     private void storeOneThatCannotBeRead() {
-      var changes = new Changes<ReturnFact>();
+      var changes = new Changes<ReturnFact>(FactFamily.of(ReturnFact.class));
       changes.establish(ORDER);
       var facts =
           new Facts<>(

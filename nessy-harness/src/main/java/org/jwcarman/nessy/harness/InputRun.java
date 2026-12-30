@@ -33,7 +33,7 @@ final class InputRun<F> implements InputContext<F> {
   private final TurnId turn;
   private final FactFamily<F> family;
   private final Facts<F> facts;
-  private final Changes<F> changes = new Changes<>();
+  private final Changes<F> changes;
   private List<F> known;
   private boolean closed;
 
@@ -45,6 +45,7 @@ final class InputRun<F> implements InputContext<F> {
     this.turn = turn;
     this.family = family;
     this.facts = facts;
+    this.changes = new Changes<>(family);
   }
 
   @Override
@@ -74,7 +75,7 @@ final class InputRun<F> implements InputContext<F> {
   public synchronized void establish(F fact) {
     Objects.requireNonNull(fact, "fact");
     requireOpen();
-    changes.establish(family.copy(fact));
+    changes.establish(fact);
   }
 
   /**
@@ -85,7 +86,7 @@ final class InputRun<F> implements InputContext<F> {
   public synchronized void refute(F fact) {
     Objects.requireNonNull(fact, "fact");
     requireOpen();
-    changes.refute(family.copy(fact));
+    changes.refute(fact);
   }
 
   /**

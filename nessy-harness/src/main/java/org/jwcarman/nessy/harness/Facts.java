@@ -83,7 +83,7 @@ final class Facts<F> {
         refute(open.get(step.fact()), at);
       }
       if (step.adds()) {
-        add(agentId, at, turn, callId, step.fact());
+        add(agentId, at, turn, callId, changes.written(step.fact()));
       }
     }
   }
@@ -133,7 +133,8 @@ final class Facts<F> {
     jdbc.sql("UPDATE nessy_fact SET refuted_at = ? WHERE id = ?").params(at.value(), id).update();
   }
 
-  private void add(AgentId agentId, Seq at, TurnId turn, Optional<CallId> callId, F fact) {
+  private void add(
+      AgentId agentId, Seq at, TurnId turn, Optional<CallId> callId, Changes.Written fact) {
     jdbc.sql(
             """
             INSERT INTO nessy_fact
@@ -143,8 +144,8 @@ final class Facts<F> {
         .params(
             type.value(),
             agentId.value(),
-            family.nameOf(fact),
-            family.write(fact),
+            fact.name(),
+            fact.body(),
             turn.value(),
             callId.map(CallId::value).orElse(null),
             at.value())

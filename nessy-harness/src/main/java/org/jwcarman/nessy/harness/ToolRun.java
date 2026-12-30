@@ -40,7 +40,7 @@ final class ToolRun<F> implements ToolContext<F> {
   private final FactFamily<F> family;
   private final Facts<F> facts;
   private final List<F> known;
-  private final Changes<F> changes = new Changes<>();
+  private final Changes<F> changes;
   private boolean closed;
   private String askedFor;
 
@@ -65,6 +65,7 @@ final class ToolRun<F> implements ToolContext<F> {
     this.key = key;
     this.family = family;
     this.facts = facts;
+    this.changes = new Changes<>(family);
     this.known = List.copyOf(known);
   }
 
@@ -99,8 +100,8 @@ final class ToolRun<F> implements ToolContext<F> {
     if (family == null) {
       throw new IllegalStateException("this agent has no knowledge");
     }
-    // Copied now, so that a fact that cannot be kept is refused while its tool can still hear it.
-    changes.establish(family.copy(fact));
+    // Written now, so that a fact that cannot be kept is refused while its tool can still hear it.
+    changes.establish(fact);
   }
 
   /**
@@ -111,8 +112,10 @@ final class ToolRun<F> implements ToolContext<F> {
   public synchronized void refute(F fact) {
     Objects.requireNonNull(fact, "fact");
     requireOpen();
-    // Without a family nothing is saved, so there is nothing to copy the fact for.
-    changes.refute(family == null ? fact : family.copy(fact));
+    // Without a family nothing is known or saved, so there is nothing to refute.
+    if (family != null) {
+      changes.refute(fact);
+    }
   }
 
   /**

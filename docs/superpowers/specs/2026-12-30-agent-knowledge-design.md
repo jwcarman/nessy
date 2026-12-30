@@ -166,8 +166,9 @@ the watchman. A database from before it is recreated, and `nessy-ap` has to foll
   nobody described. A family that isn't sealed, or has anything but records in it, or two with one name, is
   refused when the harness is made.
 - **A fact may have methods of its own,** such as `isLarge()`. Only its components are saved.
-- **A fact must be equal to what is read back.** `establish` and `refute` write and read it, keep what was
-  read, and throw `IllegalArgumentException` if the two differ, as with an array.
+- **A fact must be equal to what is read back.** `establish` and `refute` write and read it, and throw
+  `IllegalArgumentException` if the two differ, as with an array. Until it's saved, a change is held as
+  written, so nothing done to the object afterwards alters it.
 - **A stored fact is read strictly.** One with a property too many or a component too few can't be read.
 - **What was said and what was confirmed are different types.** Evidence should come from what was confirmed.
   Nessy can't check this, so the guide has to say it.

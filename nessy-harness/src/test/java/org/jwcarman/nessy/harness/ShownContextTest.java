@@ -131,7 +131,7 @@ class ShownContextTest {
   }
 
   private void save(Seq at, TurnId turn, Consumer<Changes<ReturnFact>> found) {
-    var changes = new Changes<ReturnFact>();
+    var changes = new Changes<ReturnFact>(FactFamily.of(ReturnFact.class));
     found.accept(changes);
     Harnesses.transactions()
         .executeWithoutResult(
