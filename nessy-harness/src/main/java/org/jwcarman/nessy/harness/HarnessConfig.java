@@ -193,8 +193,9 @@ public final class HarnessConfig<I, F> {
    * are not saved, and one can be told again when a model call or an approval is tried again. A
    * live signal can arrive before the event that says its turn started. Where several servers run
    * these agents, a saved event is told by one of them, whichever it is, and a live signal by the
-   * server at work. So give every server the same listeners, and use one that passes events on, as
-   * a stream of server-sent events does, if somebody must hear all of them.
+   * server at work. So give every server the same listeners. Where a reader has to see what every
+   * server does, use a listener that writes to a store all the servers share, such as Odyssey's
+   * journal.
    *
    * <p>A harness tells its listeners on a thread of its own, one event after another, so a slow
    * listener delays those behind it and never an agent. {@link NarrationListener#async()} gives a
