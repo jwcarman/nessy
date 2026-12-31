@@ -34,7 +34,8 @@ public interface PendingAnswer<O> {
    * wait that runs out changes nothing: the agent goes on, and it can be waited for again.
    *
    * <p>What {@link AskHarness#ask} returned has no answer until the transaction that asked has
-   * committed, and is {@link AskOutcome.Expired} if it rolled back.
+   * committed, and is {@link AskOutcome.Expired} if it rolled back. A question rolled back to a
+   * savepoint, in a transaction that then commits, is {@link AskOutcome.Expired} too.
    *
    * @return what came of asking, or empty if there is no answer yet
    * @throws IllegalStateException if this is called inside a transaction, if the answer cannot be

@@ -71,9 +71,13 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
 
   @Override
   public PendingAnswer<O> ask(AgentId agentId, I input) {
-    var id = agents.save(agentId, input, answers::open);
+    var saved = agents.save(agentId, input, answers::open);
+    // The thread may be in a transaction that the question never joined, such as one of another
+    // database, whose end says nothing about the question.
+    Optional<CompletableFuture<Boolean>> joined =
+        saved.joined() ? whenCommitted() : Optional.empty();
     return new Pending(
-        id, whenCommitted().orElseGet(() -> CompletableFuture.completedFuture(true)));
+        saved.slot(), joined.orElseGet(() -> CompletableFuture.completedFuture(true)));
   }
 
   @Override

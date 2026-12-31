@@ -110,13 +110,20 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   }
 
   /**
+   * How an input was saved.
+   *
+   * @param slot what {@code answerTo} gave
+   * @param joined whether it was saved in a transaction that the caller already had
+   */
+  record Saved(String slot, boolean joined) {}
+
+  /**
    * Saves an input, and starts its turn if the agent is idle.
    *
    * @param answerTo gives the slot that the input's turn has to fill, or null if it is told. It is
    *     called inside the transaction that saves the input.
-   * @return what {@code answerTo} gave
    */
-  String save(AgentId agentId, I input, Supplier<String> answerTo) {
+  Saved save(AgentId agentId, I input, Supplier<String> answerTo) {
     Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(input, "input");
     byte[] written = codec.encode(input);
@@ -141,7 +148,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
         report(agentId, e);
       }
       backlog.releaseSavepoint();
-      return slot;
+      return new Saved(slot, !status.isNewTransaction());
     });
   }
 
