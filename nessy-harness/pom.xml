@@ -32,34 +32,16 @@
   <description>A durable agent harness: Varve talks to the model, Pawl makes the work survive.</description>
 
   <properties>
-    <!-- Varve and Pawl are built against this line. The rest of Nessy has its own, so this module
-         sets it for itself, and the parent's codec-bom import follows. -->
-    <codec.version>0.12.0</codec.version>
     <varve.version>0.1.0</varve.version>
     <!-- Varve's own. The parent's is older, and Varve does not run on it. -->
     <anthropic.version>3.27.0</anthropic.version>
     <pawl.version>0.2.0</pawl.version>
     <methodical.version>0.16.1</methodical.version>
-    <substrate.version>0.13.0-SNAPSHOT</substrate.version>
     <!-- Varve's own, so an application that uses its annotated tools sees one version. -->
     <swagger-annotations.version>3.0.0</swagger-annotations.version>
     <!-- A @ToolMethod calls each argument by the name of its method parameter. -->
     <maven.compiler.parameters>true</maven.compiler.parameters>
   </properties>
-
-  <!-- For the Substrate and Odyssey snapshots. -->
-  <repositories>
-    <repository>
-      <id>central-snapshots</id>
-      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
-      <releases>
-        <enabled>false</enabled>
-      </releases>
-      <snapshots>
-        <enabled>true</enabled>
-      </snapshots>
-    </repository>
-  </repositories>
 
   <dependencies>
     <dependency>
@@ -133,7 +115,6 @@
     <dependency>
       <groupId>org.jwcarman.substrate</groupId>
       <artifactId>substrate-api</artifactId>
-      <version>${substrate.version}</version>
     </dependency>
     <dependency>
       <groupId>org.jwcarman.codec</groupId>
@@ -184,13 +165,11 @@
     <dependency>
       <groupId>org.jwcarman.substrate</groupId>
       <artifactId>substrate-core</artifactId>
-      <version>${substrate.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.jwcarman.substrate</groupId>
       <artifactId>substrate-postgresql</artifactId>
-      <version>${substrate.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

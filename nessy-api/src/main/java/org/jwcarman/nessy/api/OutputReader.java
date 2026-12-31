@@ -16,7 +16,7 @@
 package org.jwcarman.nessy.api;
 
 import java.util.Objects;
-import org.jwcarman.codec.TypeRef;
+import org.jwcarman.specular.TypeRef;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -58,7 +58,7 @@ public interface OutputReader<O> {
   static <O> OutputReader<O> json(ObjectMapper mapper, TypeRef<O> type) {
     Objects.requireNonNull(mapper, "mapper must not be null");
     Objects.requireNonNull(type, "type must not be null");
-    return answer -> mapper.readValue(answer, mapper.constructType(type.getType()));
+    return answer -> mapper.readValue(answer, mapper.constructType(type.type()));
   }
 
   /**

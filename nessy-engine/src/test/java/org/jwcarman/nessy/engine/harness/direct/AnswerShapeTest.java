@@ -23,9 +23,9 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.OutputReader;
 import org.jwcarman.nessy.engine.schema.VictoolsJsonSchemaGenerator;
+import org.jwcarman.specular.TypeRef;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -56,7 +56,7 @@ class AnswerShapeTest {
   private final VictoolsJsonSchemaGenerator schemas = new VictoolsJsonSchemaGenerator();
 
   private AnswerShape shapeOf(TypeRef<?> type) {
-    return AnswerShape.of(type.getType(), schemas, mapper);
+    return AnswerShape.of(type.type(), schemas, mapper);
   }
 
   private <T> OutputReader<T> readerFor(AnswerShape shape, TypeRef<T> type) {

@@ -23,7 +23,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.ChapterPolicy;
 import org.jwcarman.nessy.api.ContextConfig;
@@ -31,6 +30,7 @@ import org.jwcarman.nessy.api.ProviderId;
 import org.jwcarman.nessy.api.Summarizer;
 import org.jwcarman.nessy.engine.schema.VictoolsJsonSchemaGenerator;
 import org.jwcarman.nessy.inference.InferenceOptions;
+import org.jwcarman.specular.TypeRef;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("The queued door refuses chapter settings that cannot work")

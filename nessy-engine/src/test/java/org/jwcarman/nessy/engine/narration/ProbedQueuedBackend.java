@@ -15,7 +15,6 @@
  */
 package org.jwcarman.nessy.engine.narration;
 
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.backend.QueuedBackend;
@@ -28,6 +27,7 @@ import org.jwcarman.nessy.backend.lease.Leases;
 import org.jwcarman.nessy.backend.lock.Locks;
 import org.jwcarman.nessy.backend.payload.Payloads;
 import org.jwcarman.nessy.backend.turn.AgentTurns;
+import org.jwcarman.specular.TypeRef;
 
 /** A queued backend with its locks swapped for ones a test controls. */
 public record ProbedQueuedBackend(QueuedBackend backend, Locks locks) implements QueuedBackend {

@@ -18,8 +18,8 @@ package org.jwcarman.nessy.spring.boot;
 
 import org.jwcarman.codec.Codec;
 import org.jwcarman.codec.CodecFactory;
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.IdentityCodec;
+import org.jwcarman.specular.TypeRef;
 
 /**
  * The context's {@link CodecFactory}: the value codec with the storage transform appended to every

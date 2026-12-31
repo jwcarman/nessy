@@ -33,8 +33,8 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.JsonSchema;
+import org.jwcarman.specular.TypeRef;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -675,7 +675,7 @@ class VictoolsJsonSchemaGeneratorTest {
 
     @Test
     void a_list_of_records_describes_its_items() {
-      Type listOfTargets = new TypeRef<List<NestedTarget>>() {}.getType();
+      Type listOfTargets = new TypeRef<List<NestedTarget>>() {}.type();
 
       JsonNode schema = mapper.readTree(generator.generate(listOfTargets).json());
 

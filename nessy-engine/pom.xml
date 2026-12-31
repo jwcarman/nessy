@@ -135,9 +135,9 @@
       <artifactId>nessy-backend-spi</artifactId>
       <version>${project.version}</version>
     </dependency>
-    <!-- TypeRef, and nothing else from codec: this module names the types a store round-trips and
-         never encodes one itself. A CodecFactory is a backend's business, so codec-jackson is here
-         for the tests that build a backend and for nothing in main. -->
+    <!-- Specular's TypeRef, which codec-core brings: this module names the types a store
+         round-trips and never encodes one itself. A CodecFactory is a backend's business, so
+         codec-jackson is here for the tests that build a backend and for nothing in main. -->
     <dependency>
       <groupId>org.jwcarman.codec</groupId>
       <artifactId>codec-core</artifactId>

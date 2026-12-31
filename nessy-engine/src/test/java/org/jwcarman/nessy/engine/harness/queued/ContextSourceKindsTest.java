@@ -24,7 +24,6 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Ambient;
 import org.jwcarman.nessy.api.AmbientSource;
@@ -35,6 +34,7 @@ import org.jwcarman.nessy.api.State;
 import org.jwcarman.nessy.api.StateSource;
 import org.jwcarman.nessy.engine.schema.VictoolsJsonSchemaGenerator;
 import org.jwcarman.nessy.inference.InferenceOptions;
+import org.jwcarman.specular.TypeRef;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("The queued door refuses two sources of a kind within one stratum")

@@ -124,47 +124,24 @@
     <httpclient5.version>5.6.5</httpclient5.version>
     <!-- Transitive; Boot routes log4j to slf4j. -->
     <log4j.version>2.26.1</log4j.version>
-    <!-- org.jwcarman.codec: Central releases only, no snapshots. 0.10.0 is pinned for
-         TypeRef.parameterized and its typed companions (listOf, setOf, mapOf, optionalOf).
-         Without them a TypeRef for a generic container cannot be built at runtime: the
-         anonymous-subclass capture throws on a type variable — deliberately, rather than
-         silently degrading to Object — so a caller's observation type could not be composed
-         into the agent document's own type. That is a hard requirement, not a convenience.
-
-         The appendable byte[] -> byte[] set the shared codec pipeline composes (codec-transforms,
-         codec-crypto, codec-zstd, codec-lz4) has been present since 0.7.0.
-
-         The VALUE codec is codec-jackson (Jackson 3), matching the engine's own types. It was
-         codec-jackson2 until the engine transplant: Jackson 2 measured faster in James's
-         benchmarks (2026-08-28), but the engine's types are Jackson 3 trees and running the
-         storage codec on a different major than the types it serialises is a seam nobody wants to
-         debug. Annotations are unaffected either way: Jackson 3 left them on the
-         com.fasterxml.jackson.annotation coordinates. -->
-    <codec.version>0.10.0</codec.version>
-    <!-- Odyssey: clustered, resumable Server-Sent Events over a Substrate journal.
-
-         Substrate 0.10.0 is the first release built against codec 0.10.0, and it has to be: codec
-         0.10.0 dropped the `spi` package segment, so substrate 0.9.0's bytecode still names
-         org/jwcarman/codec/spi/CodecFactory, which no longer exists. Measured before the bump,
-         73 such references in substrate-core and 12 in substrate-api, and the failure is a
-         NoClassDefFoundError at class-load rather than anything a compiler would catch. The two
-         versions therefore move together; neither can lead.
-
-         Odyssey 0.11.0 is the release on that same line: its parent pins codec 0.10.0, substrate
-         0.10.0 and Boot 4.1.1. Substrate here is 0.12.0 regardless: the first release whose
-         tables are a migratory changelog, like Nessy's own, and with the slow-shutdown fix of
-         0.11.0. Odyssey builds and passes against it unchanged, and substrate-bom, imported
-         below, lifts Odyssey's substrate to 0.12.0 in this build. An application does the same
-         by importing substrate-bom itself: under Maven 3 this POM's imports do not reach its
-         dependency resolution. -->
-    <odyssey.version>0.11.0</odyssey.version>
+    <!-- org.jwcarman.codec, built on Specular, whose TypeRef names generic types. Substrate and
+         Odyssey are built on the same line, and the three versions move together: a codec split
+         across two lines compiles and then fails at run time. The value codec is codec-jackson
+         (Jackson 3), the line the engine's own types use. -->
+    <codec.version>0.12.0</codec.version>
+    <!-- Odyssey: clustered, resumable Server-Sent Events over a Substrate journal. A snapshot,
+         from the central-snapshots repository below, built on the codec and Substrate versions
+         here. A release of Nessy needs its final version first. -->
+    <odyssey.version>0.12.0-SNAPSHOT</odyssey.version>
     <!-- Migratory: every module that owns tables ships a Liquibase changelog and a
          META-INF/migratory.properties, and migratory runs them all before the application's own
          Liquibase. See docs/superpowers/specs/2026-11-27-schema-migrations-design.md. -->
     <migratory.version>0.2.0</migratory.version>
     <mimeo.version>0.1.0</mimeo.version>
     <jmustache.version>1.16</jmustache.version>
-    <substrate.version>0.12.0</substrate.version>
+    <!-- Substrate: the journals, mailboxes and notifiers under Odyssey and nessy-harness. A
+         snapshot, on the same terms as Odyssey above. -->
+    <substrate.version>0.13.0-SNAPSHOT</substrate.version>
     <!-- victools 5 returns tools.jackson ObjectNode, which is what we want now. The schema it
          produces is handed on as InputSchema, which is text, so which node type it builds
          internally never reaches an adapter. -->
@@ -195,7 +172,7 @@
     <jug.version>5.2.0</jug.version>
     <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
     <hikaricp.version>7.1.0</hikaricp.version>
-    <!-- The 2.x line, the one Boot 4.1.1 manages: module artifacts are testcontainers-<module>
+    <!-- The 2.x line, the one Boot manages: module artifacts are testcontainers-<module>
          (org.testcontainers:testcontainers-postgresql) and each container class lives in its
          module's package (org.testcontainers.postgresql.PostgreSQLContainer). Pinned
          here so mimeo's Postgres and the OPA tests' GenericContainer run on the same line. -->
@@ -211,11 +188,10 @@
          to jackson3 (com.fasterxml.jackson.core's Jackson 2 line is what the rest of this
          repo, including ToolSpec's ObjectNode, is built on). -->
     <mcp-sdk.version>2.2.0</mcp-sdk.version>
-    <!-- Spring Boot, for nessy-spring-boot-starter (watchman spec §1). Current stable line on
-         Maven Central as of this module's creation (2026-08-26); 4.2.0-M1 is a milestone, not a
-         release. The spring-boot-dependencies BOM is imported at the BOTTOM of this POM's
-         dependencyManagement; see the comment there for why it is last. -->
-    <spring-boot.version>4.2.0</spring-boot.version>
+    <!-- Spring Boot, for nessy-spring-boot-starter (watchman spec §1) and the Boot examples; the
+         line Substrate and Odyssey are built on. The spring-boot-dependencies BOM is imported near
+         the end of this POM's dependencyManagement; see the comment there. -->
+    <spring-boot.version>4.2.1</spring-boot.version>
 
     <!-- Spring Framework, taken as a LIBRARY, never as a framework: the JDBC backend uses JdbcClient
          and ResourceDatabasePopulator, both of which work from a bare
@@ -331,6 +307,20 @@
     <sonar.issue.ignore.multicriteria.e7.ruleKey>java:S1612</sonar.issue.ignore.multicriteria.e7.ruleKey>
     <sonar.issue.ignore.multicriteria.e7.resourceKey>**/PolicyApproverTest.java</sonar.issue.ignore.multicriteria.e7.resourceKey>
   </properties>
+
+  <!-- For the Substrate and Odyssey snapshots. -->
+  <repositories>
+    <repository>
+      <id>central-snapshots</id>
+      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+      <releases>
+        <enabled>false</enabled>
+      </releases>
+      <snapshots>
+        <enabled>true</enabled>
+      </snapshots>
+    </repository>
+  </repositories>
 
   <dependencyManagement>
     <dependencies>
@@ -631,10 +621,9 @@
         <version>${log4j.version}</version>
       </dependency>
       <!-- The whole codec line at one version, rather than the two artifacts this repo happens
-           to name. Substrate and Odyssey both bring codec-core in transitively at the version
-           they were built against, so anything not managed here arrives on its own version.
-           A codec split across two versions compiles and then fails at run time, looking for a
-           class one half expects the other to have. -->
+           to name. Substrate and Odyssey bring codec artifacts in transitively, so anything not
+           managed here arrives on its own version. A codec split across two versions compiles and
+           then fails at run time, looking for a class one half expects the other to have. -->
       <dependency>
         <groupId>org.jwcarman.codec</groupId>
         <artifactId>codec-bom</artifactId>
@@ -789,13 +778,9 @@
         <scope>import</scope>
       </dependency>
 
-      <!-- substrate-bom is imported AFTER Boot's, and that order is load-bearing. Unlike
-           codec-bom, substrate-bom still has a parent, and substrate-parent imports
-           spring-boot-dependencies for its own build, so importing substrate-bom re-exports every
-           version Boot 4.0.5 manages. Imported first, it silently pulled this whole reactor back
-           to Boot 4.0.5 and Spring Framework 7.0.6 (measured: spring-boot 4.1.1 -> 4.0.5). Last,
-           it supplies substrate's own artifacts and nothing else wins on. The real fix belongs in
-           substrate: make substrate-bom parentless, the way codec-bom already is. -->
+      <!-- Substrate's own artifacts at one version, Odyssey's transitive ones included. An
+           application does the same by importing substrate-bom itself: under Maven 3 this POM's
+           imports do not reach its dependency resolution. -->
       <dependency>
         <groupId>org.jwcarman.substrate</groupId>
         <artifactId>substrate-bom</artifactId>

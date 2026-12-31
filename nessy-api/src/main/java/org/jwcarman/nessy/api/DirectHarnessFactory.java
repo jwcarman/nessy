@@ -16,7 +16,7 @@
 
 package org.jwcarman.nessy.api;
 
-import org.jwcarman.codec.TypeRef;
+import org.jwcarman.specular.TypeRef;
 
 /**
  * Makes direct harnesses that share what an application owns once.

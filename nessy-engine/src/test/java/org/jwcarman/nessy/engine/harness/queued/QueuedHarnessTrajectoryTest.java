@@ -33,7 +33,6 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.NarrationListener;
@@ -59,6 +58,7 @@ import org.jwcarman.nessy.engine.EngineFixture;
 import org.jwcarman.nessy.engine.core.TurnTally;
 import org.jwcarman.nessy.inference.InferenceProvider;
 import org.jwcarman.nessy.inference.InferenceResult;
+import org.jwcarman.specular.TypeRef;
 
 /** A turn's row commits with the event that ended it, against a real PostgreSQL. */
 @Tag("container")

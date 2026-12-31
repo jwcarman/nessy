@@ -18,8 +18,8 @@ package org.jwcarman.nessy.backend.jdbc;
 
 import org.jwcarman.codec.Codec;
 import org.jwcarman.codec.CodecFactory;
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.IdentityCodec;
+import org.jwcarman.specular.TypeRef;
 
 /**
  * The value codec and the storage transform, composed the way the auto-configuration composes them:

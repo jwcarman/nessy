@@ -15,8 +15,8 @@
  */
 package org.jwcarman.nessy.api;
 
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.tool.Replies;
+import org.jwcarman.specular.TypeRef;
 
 /**
  * Makes harnesses, holding the infrastructure every agent type is built from.

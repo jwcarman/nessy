@@ -28,7 +28,6 @@ import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.jwcarman.codec.TypeRef;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.AgentWork;
 import org.jwcarman.nessy.api.Customizer;
@@ -69,6 +68,7 @@ import org.jwcarman.nessy.engine.tool.Tools;
 import org.jwcarman.nessy.engine.work.StoredAgentWork;
 import org.jwcarman.nessy.inference.InferenceOptions;
 import org.jwcarman.nessy.inference.InferenceProvider;
+import org.jwcarman.specular.TypeRef;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
@@ -186,7 +186,7 @@ public final class DefaultDirectHarnessFactory implements DirectHarnessFactory, 
     Objects.requireNonNull(answers, "answers must not be null");
     // The same generator the tools use: turning a Java type into a JSON schema is one job, and a
     // provider constrains an answer with the same kind of document it constrains an argument with.
-    AnswerShape shape = AnswerShape.of(answers.getType(), schemas, mapper);
+    AnswerShape shape = AnswerShape.of(answers.type(), schemas, mapper);
     // Only this method knows O is what answers itself carries -- inside DefaultDirectHarness O is
     // an abstract type variable, so the parse a harness will use is decided here and handed over.
     return build(
@@ -205,7 +205,7 @@ public final class DefaultDirectHarnessFactory implements DirectHarnessFactory, 
     Objects.requireNonNull(reader, "reader must not be null");
     // The shape still reaches the provider: a caller supplying its own reader is saying how the
     // answer is spelled, not that it may be anything.
-    AnswerShape shape = AnswerShape.of(answers.getType(), schemas, mapper);
+    AnswerShape shape = AnswerShape.of(answers.type(), schemas, mapper);
     return build(agentType, customizer, Optional.of(shape.schema()), shape.reading(reader));
   }
 
