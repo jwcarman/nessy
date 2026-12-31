@@ -40,6 +40,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -256,6 +257,59 @@ class AnthropicModelTest {
     everythingAskedForCameBackAsItWas();
   }
 
+  record Payable(String number, BigDecimal amount) {}
+
+  /** Straight to the vendor, since the relay does not pass on an answer piece by piece. */
+  @Test
+  void uses_a_tool_and_gives_a_typed_answer() throws InterruptedException {
+    var pieces = new AtomicInteger();
+    try (var direct =
+            AnthropicProvider.of(config -> {
+              config.fromEnv();
+              if (!ELSEWHERE.isBlank()) {
+                config.baseUrl(ELSEWHERE);
+              }
+            });
+        var server = Harnesses.server(Timing.USUAL)) {
+      var asked =
+          server.factory.createAsk(
+              type,
+              String.class,
+              Payable.class,
+              InvoiceFact.class,
+              config ->
+                  config
+                      .instructions("You look up what is owed on an invoice.")
+                      .inference(
+                          recording(direct), InferenceOptions.of(MODEL).withMaxOutputTokens(8000))
+                      .tools(
+                          AnnotatedTools.of(
+                              office, tools -> tools.resolver(ToolContexts.resolver())),
+                          Approver.allow())
+                      .listener(narrated -> {
+                        if (narrated.event() instanceof Narration.ContentDelta) {
+                          pieces.incrementAndGet();
+                        }
+                      }));
+
+      var outcome = asked.ask(agent, "What do we owe on invoice INV-1001?").await(A_TURN);
+
+      System.out.println("LIVE " + outcome);
+      assertThat(server.factory.knowledge(type, agent, InvoiceFact.class).all(InvoiceRead.class))
+          .extracting(InvoiceRead::number)
+          .contains("INV-1001");
+      assertThat(outcome)
+          .hasValueSatisfying(it ->
+              assertThat(it)
+                  .isInstanceOfSatisfying(
+                      AskOutcome.Answered.class,
+                      answered ->
+                          assertThat(((Payable) answered.value()).amount())
+                              .isEqualByComparingTo("1250.00")));
+      await().atMost(Harnesses.LIMIT).until(() -> pieces.get() > 0);
+    }
+  }
+
   /** Another run of the application. */
   private void start(Approver ofPayments, Customizer<ToolsConfig<InvoiceFact>> ofBank) {
     factory =
@@ -412,18 +466,21 @@ class AnthropicModelTest {
 
       @Override
       public InferenceResult infer(InferenceContext context, InferenceOptions options) {
-        var result = model.infer(context, options);
-        calls.add(new Call(context, result));
-        if (result instanceof InferenceResult.Failure failure) {
-          System.out.println("LIVE " + failure);
-        }
-        return result;
+        return written(context, model.infer(context, options));
       }
 
       @Override
       public InferenceResult infer(
           InferenceContext context, InferenceOptions options, InferenceNarrator narrator) {
-        return infer(context, options);
+        return written(context, model.infer(context, options, narrator));
+      }
+
+      private InferenceResult written(InferenceContext context, InferenceResult result) {
+        calls.add(new Call(context, result));
+        if (result instanceof InferenceResult.Failure failure) {
+          System.out.println("LIVE " + failure);
+        }
+        return result;
       }
     };
   }

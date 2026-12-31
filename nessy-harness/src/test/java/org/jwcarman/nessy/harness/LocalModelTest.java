@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -153,6 +155,59 @@ class LocalModelTest {
     }
   }
 
+  record Payable(String number, BigDecimal amount) {}
+
+  @Test
+  void uses_a_tool_and_gives_a_typed_answer() throws InterruptedException {
+    var model = System.getProperty("nessy.live.model", "");
+    assumeTrue(!model.isBlank(), "no -Dnessy.live.model");
+    var read =
+        tool(
+            "read_invoice",
+            "Reads an invoice: who it is from and what is owed. You cannot know these without it.",
+            reads,
+            () -> "Invoice INV-4471 from Acme Supplies. Amount due: 1250.00 EUR.");
+    var pieces = new AtomicInteger();
+    try (var provider =
+            OpenAiChatProvider.of(config ->
+                config
+                    .apiKey("none")
+                    .baseUrl(System.getProperty("nessy.live.base-url", "http://localhost:1234/v1"))
+                    .vendor("lmstudio"));
+        var server = Harnesses.server(Timing.USUAL)) {
+      var clerk =
+          server.factory.createAsk(
+              Harnesses.freshType(),
+              String.class,
+              Payable.class,
+              config ->
+                  config
+                      .instructions("You look up what is owed on an invoice.")
+                      .inference(
+                          recording(provider), InferenceOptions.of(model).withMaxOutputTokens(4000))
+                      .tools(read, Approver.allow())
+                      .listener(narrated -> {
+                        if (narrated.event() instanceof Narration.ContentDelta) {
+                          pieces.incrementAndGet();
+                        }
+                      }));
+
+      var outcome = clerk.ask(agent, "What do we owe on invoice INV-4471?").await(A_TURN);
+
+      System.out.println("LIVE " + outcome);
+      assertThat(reads.get()).as("invoices read").isPositive();
+      assertThat(outcome)
+          .hasValueSatisfying(it ->
+              assertThat(it)
+                  .isInstanceOfSatisfying(
+                      AskOutcome.Answered.class,
+                      answered ->
+                          assertThat(((Payable) answered.value()).amount())
+                              .isEqualByComparingTo("1250.00")));
+      await().atMost(Harnesses.LIMIT).until(() -> pieces.get() > 0);
+    }
+  }
+
   private static void print(Turn turn) {
     System.out.println("LIVE " + turn);
   }
@@ -196,16 +251,19 @@ class LocalModelTest {
 
       @Override
       public InferenceResult infer(InferenceContext context, InferenceOptions options) {
-        shown.add(context);
-        var result = model.infer(context, options);
-        System.out.println("LIVE model said " + result);
-        return result;
+        return written(context, model.infer(context, options));
       }
 
       @Override
       public InferenceResult infer(
           InferenceContext context, InferenceOptions options, InferenceNarrator narrator) {
-        return infer(context, options);
+        return written(context, model.infer(context, options, narrator));
+      }
+
+      private InferenceResult written(InferenceContext context, InferenceResult result) {
+        shown.add(context);
+        System.out.println("LIVE model said " + result);
+        return result;
       }
     };
   }
