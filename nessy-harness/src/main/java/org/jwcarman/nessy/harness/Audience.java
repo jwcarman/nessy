@@ -168,7 +168,14 @@ final class Audience implements AutoCloseable {
             });
     // Known before it starts, so that closing either finds it or is seen by it.
     apart.add(thread);
-    thread.start();
+    try {
+      thread.start();
+    } catch (Throwable e) {
+      // It never ran, so nothing else gives back what was taken for it.
+      apart.remove(thread);
+      room.release();
+      failed(narrated, e);
+    }
   }
 
   private void call(NarrationListener listener, Narrated narrated) {
@@ -176,17 +183,21 @@ final class Audience implements AutoCloseable {
       listener.on(narrated);
     } catch (Throwable e) {
       // All of it is caught: these threads are only for calling others' code, and what got past
-      // would end the telling and be printed. Its message may quote what was heard, so only its
-      // kind is said above DEBUG.
-      if (!closed) {
-        LOG.warn(
-            "{}/{}: a listener threw {} on {}",
-            type.value(),
-            narrated.agentId().value(),
-            e.getClass().getName(),
-            narrated.event().getClass().getSimpleName());
-      }
-      LOG.debug("{}/{}: a listener threw", type.value(), narrated.agentId().value(), e);
+      // would end the telling and be printed.
+      failed(narrated, e);
     }
+  }
+
+  /** A failure's message may quote what was heard, so only its kind is said above DEBUG. */
+  private void failed(Narrated narrated, Throwable e) {
+    if (!closed) {
+      LOG.warn(
+          "{}/{}: a listener threw {} on {}",
+          type.value(),
+          narrated.agentId().value(),
+          e.getClass().getName(),
+          narrated.event().getClass().getSimpleName());
+    }
+    LOG.debug("{}/{}: a listener threw", type.value(), narrated.agentId().value(), e);
   }
 }
