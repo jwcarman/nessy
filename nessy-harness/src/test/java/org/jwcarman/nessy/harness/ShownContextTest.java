@@ -76,16 +76,16 @@ class ShownContextTest {
     return new ToolDescriptor(name, "Does " + name, new Schema("{\"type\":\"object\"}"));
   }
 
-  private static TellHarnessConfig<String, ReturnFact> settings() {
-    return new TellHarnessConfig<>();
+  private static HarnessConfig<String, ReturnFact> settings() {
+    return new HarnessConfig<>();
   }
 
-  private static TellHarnessConfig<String, ReturnFact> shownByName() {
+  private static HarnessConfig<String, ReturnFact> shownByName() {
     return settings().knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
   }
 
   /** Both tools, offered when this says so. */
-  private static TellHarnessConfig<String, ReturnFact> offering(
+  private static HarnessConfig<String, ReturnFact> offering(
       BiPredicate<ToolDescriptor, AgentContext<ReturnFact>> when) {
     return settings()
         .tools(Harnesses.echo("look"), Approver.allow(), tools -> tools.offerWhen(when))
@@ -96,14 +96,14 @@ class ShownContextTest {
     return new Section("knowledge", String.join("\n", lines));
   }
 
-  private ShownContext showing(TellHarnessConfig<String, ReturnFact> settings) {
+  private ShownContext showing(HarnessConfig<String, ReturnFact> settings) {
     var knowledge =
         AgentKnowledge.of(
             settings, FactFamily.of(ReturnFact.class), Bindings.of(settings.tools), jdbc, type);
     return new ShownContext("Take returns.", OWN, knowledge);
   }
 
-  private ShownContext showingWithoutKnowledge(TellHarnessConfig<String, Void> settings) {
+  private ShownContext showingWithoutKnowledge(HarnessConfig<String, Void> settings) {
     return new ShownContext(
         "Take returns.",
         OWN,
@@ -378,7 +378,7 @@ class ShownContextTest {
   @Nested
   class Tools_offered {
 
-    private final TellHarnessConfig<String, ReturnFact> none = offering((tool, context) -> false);
+    private final HarnessConfig<String, ReturnFact> none = offering((tool, context) -> false);
 
     private List<String> stoodIn(InferenceContext context) {
       return context.tools().stream()
@@ -469,7 +469,7 @@ class ShownContextTest {
       var turn = turnBegins();
       var known = new ArrayList<Object>();
       var payHidden =
-          new TellHarnessConfig<String, Void>()
+          new HarnessConfig<String, Void>()
               .tools(
                   Harnesses.echo("pay"),
                   Approver.allow(),
@@ -488,7 +488,7 @@ class ShownContextTest {
       var turn = turnBegins();
       round(turn, "gone");
 
-      var request = shown(showingWithoutKnowledge(new TellHarnessConfig<>()), turn);
+      var request = shown(showingWithoutKnowledge(new HarnessConfig<>()), turn);
 
       assertThat(offered(request)).containsExactly("look", "pay", "gone");
       assertThat(request.state()).isEmpty();

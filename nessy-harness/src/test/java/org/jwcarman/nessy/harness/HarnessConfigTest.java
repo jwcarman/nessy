@@ -45,7 +45,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class TellHarnessConfigTest {
+class HarnessConfigTest {
 
   private static final AgentType TYPE = new AgentType("clerk");
 
@@ -57,9 +57,9 @@ class TellHarnessConfigTest {
   }
 
   private static void assertRefused(
-      Customizer<TellHarnessConfig<String, Void>> customizer, String message) {
+      Customizer<HarnessConfig<String, Void>> customizer, String message) {
     var source = nothing();
-    try (var factory = TellHarnessFactory.of(source, new DataSourceTransactionManager(source))) {
+    try (var factory = HarnessFactory.of(source, new DataSourceTransactionManager(source))) {
 
       assertThatThrownBy(() -> factory.create(TYPE, String.class, customizer))
           .isInstanceOf(IllegalArgumentException.class)
@@ -112,7 +112,7 @@ class TellHarnessConfigTest {
     @Test
     void of_a_family_that_is_not_sealed() {
       try (var factory = Harnesses.factory()) {
-        Customizer<TellHarnessConfig<String, Runnable>> customizer =
+        Customizer<HarnessConfig<String, Runnable>> customizer =
             config -> config.instructions("Hi.").inference(model, OPTIONS);
 
         assertThatThrownBy(() -> factory.create(TYPE, String.class, Runnable.class, customizer))
@@ -166,7 +166,7 @@ class TellHarnessConfigTest {
   @Tag("container")
   class A_factory_on_a_database {
 
-    private final TellHarnessFactory factory = Harnesses.factory();
+    private final HarnessFactory factory = Harnesses.factory();
 
     @AfterEach
     void close() {
@@ -176,7 +176,7 @@ class TellHarnessConfigTest {
     @Test
     void makes_one_harness_for_each_type() {
       var type = Harnesses.freshType();
-      Customizer<TellHarnessConfig<String, Void>> customizer =
+      Customizer<HarnessConfig<String, Void>> customizer =
           config -> config.instructions("Hi.").inference(model, OPTIONS);
       factory.create(type, String.class, customizer);
 
@@ -209,8 +209,7 @@ class TellHarnessConfigTest {
       try (var pool = Harnesses.pool()) {
         var source = new TransactionAwareDataSourceProxy(pool);
         try (var wrapped =
-            TellHarnessFactory.of(
-                source, new DataSourceTransactionManager(source), Harnesses.QUICK)) {
+            HarnessFactory.of(source, new DataSourceTransactionManager(source), Harnesses.QUICK)) {
           var harness =
               wrapped.create(
                   Harnesses.freshType(),
@@ -228,7 +227,7 @@ class TellHarnessConfigTest {
       try (var pool = Harnesses.pool()) {
         pool.setAutoCommit(false);
         try (var mismatched =
-            TellHarnessFactory.of(
+            HarnessFactory.of(
                 pool,
                 new DataSourceTransactionManager(Harnesses.anotherDataSource()),
                 Harnesses.QUICK)) {
@@ -251,7 +250,7 @@ class TellHarnessConfigTest {
     void saves_nothing_with_a_transaction_manager_for_another_data_source() {
       var agent = AgentId.random();
       try (var mismatched =
-          TellHarnessFactory.of(
+          HarnessFactory.of(
               Harnesses.dataSource(),
               new DataSourceTransactionManager(Harnesses.anotherDataSource()),
               Harnesses.QUICK)) {

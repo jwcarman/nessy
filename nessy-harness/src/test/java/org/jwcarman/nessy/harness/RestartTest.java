@@ -59,19 +59,19 @@ class RestartTest {
   private final AgentType type = Harnesses.freshType();
   private final AgentId agent = AgentId.random();
   private final Turns turns = new Turns();
-  private final List<TellHarnessFactory> started = new ArrayList<>();
+  private final List<HarnessFactory> started = new ArrayList<>();
 
   @AfterEach
   void close() {
-    started.forEach(TellHarnessFactory::close);
+    started.forEach(HarnessFactory::close);
   }
 
   /** Another run of the application. */
-  private TellHarnessFactory start() {
+  private HarnessFactory start() {
     return start(QUICK);
   }
 
-  private TellHarnessFactory start(Timing timing) {
+  private HarnessFactory start(Timing timing) {
     var factory = Harnesses.factory(timing);
     started.add(factory);
     return factory;
@@ -184,9 +184,7 @@ class RestartTest {
   }
 
   private TellHarness<String> harness(
-      TellHarnessFactory factory,
-      ScriptedModel model,
-      Customizer<TellHarnessConfig<String, Void>> more) {
+      HarnessFactory factory, ScriptedModel model, Customizer<HarnessConfig<String, Void>> more) {
     return factory.create(
         type,
         String.class,

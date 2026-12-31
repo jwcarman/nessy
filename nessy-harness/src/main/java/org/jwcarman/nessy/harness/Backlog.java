@@ -87,7 +87,7 @@ final class Backlog {
     if (!TransactionSynchronizationManager.hasResource(dataSource)
         || Boolean.TRUE.equals(operations.execute(Connection::getAutoCommit))) {
       throw new IllegalStateException(
-          "the transaction manager given to TellHarnessFactory is not the one for its DataSource");
+          "the transaction manager given to HarnessFactory is not the one for its DataSource");
     }
     // At a higher level the transaction may not see that the agent's turn has ended, and would
     // leave an input that nothing will start.

@@ -172,7 +172,7 @@ final class DoomedAgent {
           }
         };
     Runnable afterPaying = during == During.A_TOOL_CALL ? die : () -> {};
-    var factory = TellHarnessFactory.of(dataSource, transactions, SHORT);
+    var factory = HarnessFactory.of(dataSource, transactions, SHORT);
     var harness =
         factory.create(
             type,

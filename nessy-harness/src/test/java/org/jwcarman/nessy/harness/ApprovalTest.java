@@ -89,7 +89,7 @@ class ApprovalTest {
               ? callingThenAnswering(PAY).apply(context)
               : Samples.answer("done"));
 
-  private TellHarnessFactory factory;
+  private HarnessFactory factory;
 
   @AfterEach
   void close() {
@@ -443,7 +443,7 @@ class ApprovalTest {
   void a_deferred_approval_can_be_answered_on_a_pool_whose_connections_do_not_commit() {
     try (var pool = Harnesses.pool()) {
       pool.setAutoCommit(false);
-      factory = TellHarnessFactory.of(pool, new DataSourceTransactionManager(pool), QUICK);
+      factory = HarnessFactory.of(pool, new DataSourceTransactionManager(pool), QUICK);
       var harness =
           factory.create(
               type,

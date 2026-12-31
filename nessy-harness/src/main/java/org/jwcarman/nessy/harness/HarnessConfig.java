@@ -36,7 +36,7 @@ import org.jwcarman.varve.tool.ToolSource;
  * @param <I> what its agents are told
  * @param <F> its family of facts, or {@link Void} if they are told none and can learn none
  */
-public final class TellHarnessConfig<I, F> {
+public final class HarnessConfig<I, F> {
 
   String instructions;
   InferenceProvider provider;
@@ -49,21 +49,21 @@ public final class TellHarnessConfig<I, F> {
   BiConsumer<I, InputContext<F>> factsFromInput;
   KnowledgeRenderer<F> knowledgeRenderer;
 
-  TellHarnessConfig() {}
+  HarnessConfig() {}
 
-  public TellHarnessConfig<I, F> instructions(String text) {
+  public HarnessConfig<I, F> instructions(String text) {
     this.instructions = text;
     return this;
   }
 
-  public TellHarnessConfig<I, F> inference(InferenceProvider model, InferenceOptions settings) {
+  public HarnessConfig<I, F> inference(InferenceProvider model, InferenceOptions settings) {
     this.provider = Objects.requireNonNull(model, "provider");
     this.options = Objects.requireNonNull(settings, "options");
     return this;
   }
 
   /** How an input becomes content. Unless told otherwise, the model reads its string. */
-  public TellHarnessConfig<I, F> inputRenderer(InputRenderer<I> inputRenderer) {
+  public HarnessConfig<I, F> inputRenderer(InputRenderer<I> inputRenderer) {
     this.renderer = Objects.requireNonNull(inputRenderer, "inputRenderer");
     return this;
   }
@@ -72,18 +72,18 @@ public final class TellHarnessConfig<I, F> {
    * How long a turn may go on. Unless told otherwise, the model must answer after 20 calls and the
    * turn fails after 25.
    */
-  public TellHarnessConfig<I, F> turnPolicy(TurnPolicy policy) {
+  public HarnessConfig<I, F> turnPolicy(TurnPolicy policy) {
     this.turnPolicy = Objects.requireNonNull(policy, "turnPolicy");
     return this;
   }
 
   /** Tools that run once, and who says whether each call may be made. */
-  public TellHarnessConfig<I, F> tools(ToolSource source, Approver approver) {
+  public HarnessConfig<I, F> tools(ToolSource source, Approver approver) {
     return tools(source, approver, Customizer.withDefaults());
   }
 
   /** Tools with a policy of their own, as {@link ToolsConfig#taskPolicy} explains. */
-  public TellHarnessConfig<I, F> tools(ToolSource source, Approver approver, TaskPolicy policy) {
+  public HarnessConfig<I, F> tools(ToolSource source, Approver approver, TaskPolicy policy) {
     Objects.requireNonNull(policy, "policy");
     return tools(source, approver, settings -> settings.taskPolicy(policy));
   }
@@ -92,7 +92,7 @@ public final class TellHarnessConfig<I, F> {
    * Tools with settings of their own, such as when they are offered, and enrichers that only they
    * need.
    */
-  public TellHarnessConfig<I, F> tools(
+  public HarnessConfig<I, F> tools(
       ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer) {
     Objects.requireNonNull(source, "source");
     Objects.requireNonNull(approver, "approver");
@@ -115,13 +115,13 @@ public final class TellHarnessConfig<I, F> {
    * <p>The evidence is then saved and closed. The approver cannot add to it, and if the approver
    * fails it is asked again with the same evidence.
    */
-  public TellHarnessConfig<I, F> enricher(KnowledgeEnricher<F> enricher) {
+  public HarnessConfig<I, F> enricher(KnowledgeEnricher<F> enricher) {
     enrichers.add(Objects.requireNonNull(enricher, "enricher"));
     return this;
   }
 
   /** An enricher that uses no facts, in its place among the others. */
-  public TellHarnessConfig<I, F> enricher(ApprovalEnricher enricher) {
+  public HarnessConfig<I, F> enricher(ApprovalEnricher enricher) {
     Objects.requireNonNull(enricher, "enricher");
     return enricher((request, _) -> enricher.enrich(request));
   }
@@ -130,7 +130,7 @@ public final class TellHarnessConfig<I, F> {
    * Called when a turn is over. It may be called twice for one turn, and is called again if it
    * throws.
    */
-  public TellHarnessConfig<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
+  public HarnessConfig<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
     this.whenTurnEnds = Objects.requireNonNull(callback, "callback");
     return this;
   }
@@ -147,7 +147,7 @@ public final class TellHarnessConfig<I, F> {
    *
    * <p>The last one given is used.
    */
-  public TellHarnessConfig<I, F> factsFromInput(BiConsumer<I, InputContext<F>> facts) {
+  public HarnessConfig<I, F> factsFromInput(BiConsumer<I, InputContext<F>> facts) {
     this.factsFromInput = Objects.requireNonNull(facts, "facts");
     return this;
   }
@@ -160,7 +160,7 @@ public final class TellHarnessConfig<I, F> {
    * instruction. If it throws, that attempt of the model call fails. The call is made three times
    * at most before the turn fails. The last one given is used.
    */
-  public TellHarnessConfig<I, F> knowledgeRenderer(KnowledgeRenderer<F> renderer) {
+  public HarnessConfig<I, F> knowledgeRenderer(KnowledgeRenderer<F> renderer) {
     this.knowledgeRenderer = Objects.requireNonNull(renderer, "renderer");
     return this;
   }

@@ -61,7 +61,7 @@ class LoggingTest {
 
   private final Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
   private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
-  private final TellHarnessFactory factory = Harnesses.factory();
+  private final HarnessFactory factory = Harnesses.factory();
   private final Turns turns = new Turns();
 
   sealed interface HeldFact {

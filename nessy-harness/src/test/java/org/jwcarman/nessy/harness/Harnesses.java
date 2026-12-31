@@ -99,11 +99,11 @@ final class Harnesses {
         shared.getJdbcUrl(), shared.getUsername(), shared.getPassword());
   }
 
-  static TellHarnessFactory factory(Timing timing) {
-    return TellHarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, timing);
+  static HarnessFactory factory(Timing timing) {
+    return HarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, timing);
   }
 
-  static TellHarnessFactory factory() {
+  static HarnessFactory factory() {
     return factory(QUICK);
   }
 

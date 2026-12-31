@@ -104,7 +104,7 @@ final class AgentKnowledge<I, F> {
    * @param family its facts, or null if it has none
    */
   static <I, F> AgentKnowledge<I, F> of(
-      TellHarnessConfig<I, F> settings,
+      HarnessConfig<I, F> settings,
       FactFamily<F> family,
       Bindings<F> bindings,
       JdbcTemplate jdbc,

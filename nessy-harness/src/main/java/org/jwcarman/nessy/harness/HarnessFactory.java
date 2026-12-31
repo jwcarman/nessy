@@ -36,7 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>Closing it stops the work on every harness it made. What is saved stays, and is taken up again
  * by whoever makes a harness of the same type.
  */
-public final class TellHarnessFactory implements AutoCloseable {
+public final class HarnessFactory implements AutoCloseable {
 
   private final Map<AgentType, RunningTellHarness<?>> harnesses = new ConcurrentHashMap<>();
   private final Replies replies = new HarnessReplies(harnesses);
@@ -46,7 +46,7 @@ public final class TellHarnessFactory implements AutoCloseable {
   private final Timing timing;
   private boolean closed;
 
-  private TellHarnessFactory(
+  private HarnessFactory(
       DataSource dataSource, PlatformTransactionManager transactionManager, Timing timing) {
     this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource"));
     this.transactions =
@@ -65,14 +65,13 @@ public final class TellHarnessFactory implements AutoCloseable {
    *     agent can join the caller's transaction. It must bind its connection to that {@code
    *     DataSource}, as {@code DataSourceTransactionManager} and {@code JpaTransactionManager} do.
    */
-  public static TellHarnessFactory of(
-      DataSource dataSource, PlatformTransactionManager transactions) {
+  public static HarnessFactory of(DataSource dataSource, PlatformTransactionManager transactions) {
     return of(dataSource, transactions, Timing.USUAL);
   }
 
-  static TellHarnessFactory of(
+  static HarnessFactory of(
       DataSource dataSource, PlatformTransactionManager transactions, Timing timing) {
-    return new TellHarnessFactory(dataSource, transactions, timing);
+    return new HarnessFactory(dataSource, transactions, timing);
   }
 
   /**
@@ -82,7 +81,7 @@ public final class TellHarnessFactory implements AutoCloseable {
    *     and if it is told how to find or show facts
    */
   public <I> TellHarness<I> create(
-      AgentType type, Class<I> inputType, Customizer<TellHarnessConfig<I, Void>> customizer) {
+      AgentType type, Class<I> inputType, Customizer<HarnessConfig<I, Void>> customizer) {
     return make(type, inputType, null, customizer);
   }
 
@@ -102,7 +101,7 @@ public final class TellHarnessFactory implements AutoCloseable {
       AgentType type,
       Class<I> inputType,
       Class<F> factType,
-      Customizer<TellHarnessConfig<I, F>> customizer) {
+      Customizer<HarnessConfig<I, F>> customizer) {
     Objects.requireNonNull(factType, "factType");
     return make(type, inputType, FactFamily.of(factType), customizer);
   }
@@ -114,7 +113,7 @@ public final class TellHarnessFactory implements AutoCloseable {
       AgentType type,
       Class<I> inputType,
       FactFamily<F> family,
-      Customizer<TellHarnessConfig<I, F>> customizer) {
+      Customizer<HarnessConfig<I, F>> customizer) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(inputType, "inputType");
     if (closed) {
@@ -123,7 +122,7 @@ public final class TellHarnessFactory implements AutoCloseable {
     if (harnesses.containsKey(type)) {
       throw new IllegalArgumentException("there is already a harness for " + type.value());
     }
-    var config = new TellHarnessConfig<I, F>();
+    var config = new HarnessConfig<I, F>();
     customizer.customize(config);
     if (config.instructions == null || config.instructions.isBlank()) {
       throw new IllegalArgumentException(type.value() + " needs instructions");

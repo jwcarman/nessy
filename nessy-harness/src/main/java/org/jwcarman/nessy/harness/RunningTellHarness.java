@@ -61,7 +61,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   RunningTellHarness(
       AgentType type,
       Class<I> inputType,
-      TellHarnessConfig<I, ?> config,
+      HarnessConfig<I, ?> config,
       Bindings<?> bindings,
       Timing timing,
       Pawl pawl,

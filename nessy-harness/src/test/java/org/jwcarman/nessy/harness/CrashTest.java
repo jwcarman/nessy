@@ -71,7 +71,7 @@ class CrashTest {
 
   @TempDir Path directory;
 
-  private TellHarnessFactory factory;
+  private HarnessFactory factory;
 
   @BeforeEach
   void makeThePaymentsTable() {

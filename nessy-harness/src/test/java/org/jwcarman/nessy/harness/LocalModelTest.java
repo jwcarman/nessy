@@ -102,7 +102,7 @@ class LocalModelTest {
                     .baseUrl(System.getProperty("nessy.live.base-url", "http://localhost:1234/v1"))
                     .vendor("lmstudio"));
         var factory =
-            TellHarnessFactory.of(
+            HarnessFactory.of(
                 Harnesses.dataSource(), Harnesses.transactions().getTransactionManager())) {
       var recorded = recording(provider);
       var clerk =

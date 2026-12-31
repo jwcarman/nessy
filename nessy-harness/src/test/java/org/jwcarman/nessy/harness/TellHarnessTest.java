@@ -83,7 +83,7 @@ class TellHarnessTest {
   private static final String UNKNOWN =
       "Nobody knows whether this was done. It may have been. Check before trying it again.";
 
-  private final TellHarnessFactory factory = Harnesses.factory();
+  private final HarnessFactory factory = Harnesses.factory();
   private final Turns turns = new Turns();
   private final AgentId agent = AgentId.random();
 
@@ -93,7 +93,7 @@ class TellHarnessTest {
   }
 
   private TellHarness<Note> harness(
-      ScriptedModel model, Customizer<TellHarnessConfig<Note, Void>> more) {
+      ScriptedModel model, Customizer<HarnessConfig<Note, Void>> more) {
     return factory.create(
         Harnesses.freshType(),
         Note.class,
@@ -767,7 +767,7 @@ class TellHarnessTest {
       try (var pool = Harnesses.pool()) {
         pool.setTransactionIsolation("TRANSACTION_REPEATABLE_READ");
         try (var its =
-            TellHarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
+            HarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
           var harness =
               its.create(
                   Harnesses.freshType(),
@@ -796,7 +796,7 @@ class TellHarnessTest {
       try (var pool = Harnesses.pool()) {
         pool.setAutoCommit(false);
         try (var its =
-            TellHarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
+            HarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
           var harness =
               its.create(
                   Harnesses.freshType(),

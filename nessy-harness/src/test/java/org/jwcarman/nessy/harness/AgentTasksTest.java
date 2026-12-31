@@ -67,8 +67,7 @@ class AgentTasksTest {
   }
 
   private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals) {
-    var config =
-        new TellHarnessConfig<String, Void>().instructions("Hi.").inference(model, OPTIONS);
+    var config = new HarnessConfig<String, Void>().instructions("Hi.").inference(model, OPTIONS);
     config.tools(
         Harnesses.echo("pay"),
         request -> {

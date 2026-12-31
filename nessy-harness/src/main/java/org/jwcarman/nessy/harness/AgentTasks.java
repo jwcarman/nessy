@@ -84,7 +84,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private static final String NOT_RUN = "The tool could not be run. Nothing was done.";
 
   private final AgentType type;
-  private final TellHarnessConfig<?, ?> config;
+  private final HarnessConfig<?, ?> config;
   private final Bindings<?> bindings;
   private final Timing timing;
   private final Function<AgentId, AgentState> states;
@@ -99,7 +99,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   AgentTasks(
       AgentType type,
-      TellHarnessConfig<?, ?> config,
+      HarnessConfig<?, ?> config,
       Bindings<?> bindings,
       Timing timing,
       Tables tables,

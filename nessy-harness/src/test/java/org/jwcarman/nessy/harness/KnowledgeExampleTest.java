@@ -128,7 +128,7 @@ class KnowledgeExampleTest {
             default -> Samples.answer("done");
           });
 
-  private final TellHarnessFactory harnesses = Harnesses.factory();
+  private final HarnessFactory harnesses = Harnesses.factory();
 
   @AfterEach
   void close() {

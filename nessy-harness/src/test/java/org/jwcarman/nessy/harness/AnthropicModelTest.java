@@ -157,7 +157,7 @@ class AnthropicModelTest {
 
   private Relay relay;
   private AnthropicProvider provider;
-  private TellHarnessFactory factory;
+  private HarnessFactory factory;
   private TellHarness<String> clerk;
 
   @BeforeEach
@@ -259,8 +259,7 @@ class AnthropicModelTest {
   /** Another run of the application. */
   private void start(Approver ofPayments, Customizer<ToolsConfig<InvoiceFact>> ofBank) {
     factory =
-        TellHarnessFactory.of(
-            Harnesses.dataSource(), Harnesses.transactions().getTransactionManager());
+        HarnessFactory.of(Harnesses.dataSource(), Harnesses.transactions().getTransactionManager());
     clerk =
         factory.create(
             type,

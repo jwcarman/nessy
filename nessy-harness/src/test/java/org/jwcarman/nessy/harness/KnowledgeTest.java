@@ -96,7 +96,7 @@ class KnowledgeTest {
   private final AgentType type = Harnesses.freshType();
   private final AgentId agent = AgentId.random();
   private final Turns turns = new Turns();
-  private final TellHarnessFactory factory = Harnesses.factory();
+  private final HarnessFactory factory = Harnesses.factory();
   private final ScriptedModel model = new ScriptedModel(callingThenAnswering(ACT));
 
   @AfterEach
@@ -908,9 +908,9 @@ class KnowledgeTest {
     private final Block.ToolCall verify = call("v", "verify");
 
     private TellHarness<String> harness(
-        TellHarnessFactory on,
+        HarnessFactory on,
         ScriptedModel scripted,
-        Customizer<TellHarnessConfig<String, ReturnFact>> knowledge,
+        Customizer<HarnessConfig<String, ReturnFact>> knowledge,
         Customizer<ToolsConfig<ReturnFact>> offering,
         Object... tools) {
       return on.create(
@@ -929,7 +929,7 @@ class KnowledgeTest {
           });
     }
 
-    private Customizer<TellHarnessConfig<String, ReturnFact>> byName() {
+    private Customizer<HarnessConfig<String, ReturnFact>> byName() {
       return config -> config.knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
     }
 
