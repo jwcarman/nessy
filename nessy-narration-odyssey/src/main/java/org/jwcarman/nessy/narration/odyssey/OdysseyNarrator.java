@@ -23,9 +23,9 @@ import org.jwcarman.nessy.api.NarrationListener;
 /**
  * Journals every event about every agent to that agent's stream.
  *
- * <p>Narration is best-effort by the engine's contract; written to a journal it also becomes
- * <em>resumable</em>: a page that was closed asks for everything after the last event it saw and
- * gets it, which no fan-out held in memory can offer.
+ * <p>Narration of an agent's events is best-effort, whichever harness runs it; written to a journal
+ * it also becomes <em>resumable</em>: a page that was closed asks for everything after the last
+ * event it saw and gets it, which no fan-out held in memory can offer.
  *
  * <p><b>What is written.</b> The {@link Narrated} it was handed, as its JSON: {@code agentType} and
  * {@code agentId}, each an object with a {@code value}; {@code event}, with a {@code type} naming

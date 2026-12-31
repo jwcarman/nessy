@@ -28,10 +28,10 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * One Odyssey stream of {@link Narrated} events per agent instance, named {@code
  * nessy/<type>/<id>}.
  *
- * <p>The narrator publishes through it and a page subscribes or resumes through it. It carries the
- * engine's events and nothing else: an application with things of its own to say about an agent
- * says them on a stream of its own, typed for what they are, rather than smuggling them in here as
- * something they are not.
+ * <p>The narrator publishes through it and a page subscribes or resumes through it. It carries an
+ * agent's events, whichever harness runs it, and nothing else: an application with things of its
+ * own to say about an agent says them on a stream of its own, typed for what they are, rather than
+ * smuggling them in here as something they are not.
  */
 public class AgentStreams {
 

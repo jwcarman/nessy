@@ -343,10 +343,13 @@ in the agent's history.
 - The stream holds what listeners were told. From `TellHarness` and
   `AskHarness`, saved events may arrive out of order. `position.seq` sorts them,
   and a page that sorts by it is right for every harness.
-- A live signal can arrive before the event that says its turn started.
+- From `TellHarness` and `AskHarness`, a live signal can arrive before the
+  event that says its turn started.
 - A server's listeners alone do not hear what other servers do. Where several
   servers run the agents, give each the narrator and one journal that they all
-  share: the shared journal has all of it.
+  share: the journal holds what every server told. A saved event is told at
+  most once and may be dropped, so a page that sorts can meet a gap in the
+  numbers. The agent's saved history is the record.
 
 In a Boot application with an `Odyssey` bean present, `AgentStreams`
 and the `OdysseyNarrator` are auto-configured, and the narrator is attached
