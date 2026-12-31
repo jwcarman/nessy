@@ -17,7 +17,9 @@ package org.jwcarman.nessy.harness;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -34,29 +36,39 @@ import org.slf4j.LoggerFactory;
 /**
  * The listeners of one harness. A thread of its own tells them, one event after another, so that
  * whoever hands an event over goes straight on. What the listeners cannot keep up with is dropped
- * beyond {@link #CAPACITY}, with one warning. Nothing here throws to whoever hands an event over.
+ * beyond {@link #CAPACITY}, with one warning. Nothing here throws to whoever hands an event over,
+ * and nothing a listener throws goes further than the log.
  */
 final class Audience implements AutoCloseable {
 
-  /** How many events may wait to be told, and how many async listeners may be at work at once. */
+  /**
+   * How many events may wait to be told, and how many calls one async listener may have at work.
+   */
   static final int CAPACITY = 10_000;
 
   private static final Logger LOG = LoggerFactory.getLogger(Audience.class);
 
   private final AgentType type;
-  private final List<NarrationListener> listeners;
+  private final List<Listening> listeners;
+  private final Set<Thread> apart = ConcurrentHashMap.newKeySet();
   private final BlockingQueue<Narrated> waiting = new LinkedBlockingQueue<>(CAPACITY);
-  private final Semaphore apart = new Semaphore(CAPACITY);
   private final AtomicBoolean warned = new AtomicBoolean();
   private final Thread teller;
   private volatile boolean closed;
 
   Audience(AgentType type, List<NarrationListener> listeners) {
     this.type = type;
-    this.listeners = List.copyOf(listeners);
+    this.listeners = listeners.stream().map(Listening::new).toList();
     this.teller = Thread.ofVirtual().name("nessy-narration").unstarted(this::tellInTurn);
     if (listening()) {
       teller.start();
+    }
+  }
+
+  /** A listener, and for an async one the calls it may still start. */
+  private record Listening(NarrationListener listener, Semaphore room) {
+    Listening(NarrationListener listener) {
+      this(listener, new Semaphore(CAPACITY));
     }
   }
 
@@ -78,26 +90,32 @@ final class Audience implements AutoCloseable {
     hand(Narrated.story(type, agentId, StoryEvents.of(event), event.seq(), at));
   }
 
-  /** Stops telling, without waiting for a listener. What has not been told may be dropped. */
+  /**
+   * Stops telling, and interrupts the threads that are telling, without waiting for any of them.
+   * What has not been told may be dropped, and no listener is called after this returns unless its
+   * call was already on the way.
+   */
   @Override
   public void close() {
     closed = true;
     waiting.clear();
     teller.interrupt();
+    apart.forEach(Thread::interrupt);
   }
 
   private void hand(Narrated narrated) {
     if (listening() && !closed && !waiting.offer(narrated)) {
-      dropped();
+      dropped("the listeners are");
     }
   }
 
-  private void dropped() {
+  private void dropped(String behind) {
     if (warned.compareAndSet(false, true)) {
       LOG.warn(
-          "{}: the listeners are too far behind; what does not fit is dropped from now on,"
+          "{}: {} too far behind; what does not fit is dropped from now on,"
               + " and this is not said again",
-          type.value());
+          type.value(),
+          behind);
     }
   }
 
@@ -105,41 +123,61 @@ final class Audience implements AutoCloseable {
     try {
       while (!closed) {
         var next = waiting.take();
-        listeners.forEach(listener -> tell(listener, next));
+        for (var listening : listeners) {
+          // Closing may have come while the one before was being told.
+          if (closed) {
+            return;
+          }
+          tell(listening, next);
+        }
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
   }
 
-  private void tell(NarrationListener listener, Narrated narrated) {
-    if (listener instanceof NarrationListener.Async(var delegate)) {
-      if (!apart.tryAcquire()) {
-        dropped();
-        return;
-      }
-      Thread.ofVirtual()
-          .name("nessy-listener")
-          .start(() -> {
-            try {
-              call(delegate, narrated);
-            } finally {
-              apart.release();
-            }
-          });
+  private void tell(Listening listening, Narrated narrated) {
+    if (listening.listener() instanceof NarrationListener.Async(var delegate)) {
+      tellApart(delegate, listening.room(), narrated);
       return;
     }
-    call(listener, narrated);
+    call(listening.listener(), narrated);
     // Only closing interrupts, and that is seen by its flag. One a listener left behind is not
     // to end the telling.
     Thread.interrupted();
   }
 
+  private void tellApart(NarrationListener listener, Semaphore room, Narrated narrated) {
+    if (!room.tryAcquire()) {
+      dropped("an async listener is");
+      return;
+    }
+    var thread =
+        Thread.ofVirtual()
+            .name("nessy-listener")
+            .unstarted(() -> {
+              try {
+                // Closing may have missed this thread, or come before it ran.
+                if (!closed) {
+                  call(listener, narrated);
+                }
+              } finally {
+                apart.remove(Thread.currentThread());
+                room.release();
+              }
+            });
+    // Known before it starts, so that closing either finds it or is seen by it.
+    apart.add(thread);
+    thread.start();
+  }
+
   private void call(NarrationListener listener, Narrated narrated) {
     try {
       listener.on(narrated);
-    } catch (Exception | AssertionError | LinkageError | StackOverflowError e) {
-      // Its message may quote what was heard, so only its kind is said above DEBUG.
+    } catch (Throwable e) {
+      // All of it is caught: these threads are only for calling others' code, and what got past
+      // would end the telling and be printed. Its message may quote what was heard, so only its
+      // kind is said above DEBUG.
       if (!closed) {
         LOG.warn(
             "{}/{}: a listener threw {} on {}",

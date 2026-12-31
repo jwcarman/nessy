@@ -24,11 +24,14 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -214,5 +217,89 @@ class AudienceTest {
               .doesNotContain("a secret");
           assertThat(event.getThrowableProxy()).isNull();
         });
+  }
+
+  @Test
+  void review_after_closing_no_further_listener_is_called() throws InterruptedException {
+    var teller = new AtomicReference<Thread>();
+    var started = new CountDownLatch(1);
+    NarrationListener waiting =
+        narrated -> {
+          teller.set(Thread.currentThread());
+          started.countDown();
+          try {
+            gate.await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        };
+    NarrationListener next = narrated -> stick();
+    var audience = new Audience(TYPE, List.of(waiting, next));
+    tell(audience, 1);
+    await().atMost(LIMIT).until(() -> started.getCount() == 0);
+
+    audience.close();
+
+    assertThat(teller.get().join(Duration.ofSeconds(5)))
+        .as("the telling thread ends after close")
+        .isTrue();
+  }
+
+  @Test
+  void review_a_listener_that_throws_an_error_does_not_end_the_telling() {
+    List<Narrated> heard = new CopyOnWriteArrayList<>();
+    var first = new AtomicBoolean(true);
+    NarrationListener broken =
+        narrated -> {
+          if (first.getAndSet(false)) {
+            throw new Error("boom");
+          }
+        };
+    try (var audience = new Audience(TYPE, List.of(broken, heard::add))) {
+      tell(audience, 2);
+
+      await().atMost(Duration.ofSeconds(5)).until(() -> heard.size() == 2);
+    }
+  }
+
+  @Test
+  void review_closing_interrupts_an_async_listener_that_is_waiting() {
+    var started = new CountDownLatch(1);
+    var thread = new AtomicReference<Thread>();
+    NarrationListener waiting =
+        narrated -> {
+          thread.set(Thread.currentThread());
+          started.countDown();
+          try {
+            gate.await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        };
+    var audience = new Audience(TYPE, List.of(waiting.async()));
+    tell(audience, 1);
+    await().atMost(LIMIT).until(() -> started.getCount() == 0);
+
+    audience.close();
+
+    await().atMost(Duration.ofSeconds(5)).until(() -> !thread.get().isAlive());
+  }
+
+  @Test
+  void review_a_stuck_async_listener_does_not_starve_another() {
+    var healthy = new AtomicInteger();
+    NarrationListener stuck = narrated -> stick();
+    NarrationListener fine = narrated -> healthy.incrementAndGet();
+    try (var audience = new Audience(TYPE, List.of(stuck.async(), fine.async()))) {
+      for (int i = 0; i < Audience.CAPACITY; i++) {
+        tell(audience, 1);
+        int told = i + 1;
+        if (told % 1000 == 0) {
+          await().atMost(LIMIT).until(() -> healthy.get() >= Math.min(told, 4000));
+        }
+      }
+      tell(audience, 1);
+      await().atMost(Duration.ofSeconds(5)).until(() -> healthy.get() == Audience.CAPACITY + 1);
+    }
   }
 }

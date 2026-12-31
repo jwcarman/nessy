@@ -321,7 +321,8 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     // Before the machine, which an answer is given to.
     subagentCalls.close();
     machine.close();
-    // After the machine, whose last tasks may still have something to tell.
+    // After the machine, so that nothing is handed to a closed audience. What still waits to be
+    // told may be dropped.
     audience.close();
   }
 

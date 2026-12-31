@@ -188,16 +188,19 @@ public final class HarnessConfig<I, F> {
    *
    * <p>What is saved, such as a turn starting or a call finishing, is told after it commits, with
    * its number in the agent's history. Those may arrive out of order, and the numbers put them in
-   * order. Signals such as the pieces of what the model writes are heard as they happen and are not
-   * saved. An event is told once at most, and nothing is told again to a listener that was not
-   * there.
+   * order. A saved event is told at most once, and nothing saved is told again to a listener that
+   * was not there. Signals such as the pieces of what the model writes are heard as they happen and
+   * are not saved, and one can be told again when a model call or an approval is tried again. A
+   * live signal can arrive before the event that says its turn started. What a server does is told
+   * to that server's own listeners only.
    *
    * <p>A harness tells its listeners on a thread of its own, one event after another, so a slow
    * listener delays those behind it and never an agent. {@link NarrationListener#async()} gives a
-   * listener a thread for each event instead, in no order. One that throws is logged. A harness
-   * keeps {@value Audience#CAPACITY} events waiting to be told, and lets as many calls to async
-   * listeners be at work. What does not fit is dropped, and the harness warns of that once. What is
-   * still waiting when the factory closes may be dropped.
+   * listener a thread for each event instead, in no order. Whatever a listener throws is logged. A
+   * harness keeps {@value Audience#CAPACITY} events waiting to be told, and each async listener may
+   * have that many calls at work. What does not fit is dropped, and the harness warns of that once.
+   * Closing the factory interrupts the listeners that are at work, and what is still waiting may be
+   * dropped.
    */
   public HarnessConfig<I, F> listener(NarrationListener listener) {
     listeners.add(Objects.requireNonNull(listener, "listener"));
