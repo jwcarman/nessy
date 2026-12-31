@@ -184,6 +184,26 @@ class JsonShapeTest {
       Map<String, List<Pet>> pets,
       ByClass byClass) {}
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+  sealed interface Undeclared permits Bare {}
+
+  record Bare(String why) implements Undeclared {}
+
+  record HoldsUndeclared(Undeclared verdict) {}
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.SIMPLE_NAME, property = "kind")
+  sealed interface UndeclaredBySimpleName permits Plain {}
+
+  record Plain(String why) implements UndeclaredBySimpleName {}
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+  @JsonSubTypes(@JsonSubTypes.Type(value = Shown.class, name = "shown"))
+  sealed interface Declared permits Shown {}
+
+  record Shown(String why) implements Declared {}
+
+  record HoldsDeclared(Declared verdict) {}
+
   private static JsonNode schema(Class<?> type) {
     return JsonMapper.shared().readTree(JsonShape.of(type).schema().json());
   }
@@ -259,6 +279,31 @@ class JsonShapeTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining(type.getName());
       }
+    }
+
+    @Test
+    void a_sealed_type_told_apart_by_names_nobody_listed_is_refused() {
+      for (Class<?> type : List.of(Undeclared.class, HoldsUndeclared.class)) {
+        assertThatThrownBy(() -> JsonShape.of(type))
+            .as(type.getSimpleName())
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining(Undeclared.class.getName())
+            .hasMessageContaining("@JsonSubTypes");
+      }
+      assertThatThrownBy(() -> JsonShape.of(UndeclaredBySimpleName.class))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("@JsonSubTypes");
+    }
+
+    @Test
+    void the_same_type_with_its_kinds_listed_is_read_back() {
+      var alone = JsonShape.of(Declared.class).read("{\"kind\":\"shown\",\"why\":\"x\"}");
+      var held =
+          JsonShape.of(HoldsDeclared.class)
+              .read("{\"verdict\":{\"kind\":\"shown\",\"why\":\"x\"}}");
+
+      assertThat(alone).isEqualTo(new Shown("x"));
+      assertThat(held).isEqualTo(new HoldsDeclared(new Shown("x")));
     }
 
     @Test
