@@ -1,7 +1,7 @@
 # The slot and the stream
 
-Status: approved by James, 2026-12-31, names included. Not built. The slot was tried in a throwaway spike.
-The stream has not been tried on the new harness.
+Status: approved by James, 2026-12-31, names included. Built on the `next-generation` branch, and not
+released.
 
 ## Two things come out of an agent
 
@@ -153,6 +153,16 @@ With a scripted model and real Postgres. The spike did 1 to 5 once, and they are
 
 One live test, on Anthropic and on a local model: tools and a typed answer together. A local Qwen stopped
 calling tools when it was given an answer schema, so this is the known risk.
+
+# What building it showed
+
+- **LM Studio, given tools and an answer shape together, never called a tool.** `qwen4-35b-a3b` answered
+  nothing and `gemma-4-26b` made up an amount, 4 tries of 4 each, while both called the tool when given no
+  shape. So the live test on a local model fails there.
+- **Sealed types must list their kinds.** A sealed type whose kinds are told apart by name, with no
+  `@JsonSubTypes` to list them, is refused.
+- **A saved event is told by whichever server takes its task**, so every server needs the same listeners.
+- **Each subagent call leaves a whole agent in the tables for good.** Nothing removes it.
 
 # What was decided
 
