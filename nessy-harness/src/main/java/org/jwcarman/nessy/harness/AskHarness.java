@@ -26,16 +26,26 @@ import org.jwcarman.nessy.api.AgentId;
 public interface AskHarness<I, O> {
 
   /**
-   * Saves the question, which gets a turn of its own, in the order asked. Inside the caller's own
-   * transaction it joins that transaction, and the question is asked only if it commits.
+   * Saves the question, which gets a turn of its own, in the order asked. It joins the caller's
+   * transaction if there is one, and that transaction must be at the read committed isolation
+   * level. The question is asked only if it commits.
+   *
+   * <p>The input is rendered now, and if that fails, this throws and nothing is saved. Its facts
+   * ({@link HarnessConfig#factsFromInput}) are made when its turn starts. If the agent is idle with
+   * nothing waiting, that is now too: if they cannot be made, this throws that exception and
+   * nothing is saved. Otherwise the question is accepted, and if it cannot be rendered or made into
+   * facts when its turn comes, it stays at the front and those behind it wait.
    *
    * @return the answer to come, which {@link #answer} finds again
+   * @throws IllegalArgumentException if the renderer makes nothing of the input
+   * @throws IllegalStateException if the caller's transaction is at another isolation level
    */
   PendingAnswer<O> ask(AgentId agentId, I input);
 
   /**
    * The answer with this id, from any server of this kind of agent. An id that names no answer is
-   * found to be {@link AskOutcome.Expired} when it is looked at.
+   * found to be {@link AskOutcome.Expired} when it is looked at. So is an id that is looked at
+   * elsewhere before the transaction that asked has committed.
    *
    * @param id as {@link PendingAnswer#id} gave it
    */

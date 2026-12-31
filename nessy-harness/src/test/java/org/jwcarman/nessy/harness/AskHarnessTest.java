@@ -22,16 +22,23 @@ import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import static org.jwcarman.nessy.harness.Harnesses.QUICK;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -46,7 +53,11 @@ import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceResult;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Agents that are asked, and the slots their answers come back in. */
 @Tag("container")
@@ -127,6 +138,15 @@ class AskHarnessTest {
   private static <O> AskOutcome<O> get(PendingAnswer<O> pending) {
     try {
       return pending.await(LIMIT).orElseThrow();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static <O> Optional<AskOutcome<O>> waitFor(PendingAnswer<O> pending, Duration limit) {
+    try {
+      return pending.await(limit);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException(e);
@@ -336,6 +356,142 @@ class AskHarnessTest {
 
       assertThat(heard).isEmpty();
     }
+
+    @Test
+    void a_wait_on_another_thread_before_the_commit_is_empty_and_then_gets_the_answer() {
+      var harness = asked(server(), saying("fine"));
+      var early = new AtomicReference<Optional<AskOutcome<String>>>();
+
+      var pending =
+          Harnesses.transactions()
+              .execute(status -> {
+                var asked = harness.ask(agent, "well?");
+                var elsewhere =
+                    Thread.startVirtualThread(() -> early.set(waitFor(asked, Duration.ZERO)));
+                await().atMost(LIMIT).until(() -> !elsewhere.isAlive());
+                return asked;
+              });
+
+      assertThat(early.get()).isEmpty();
+      assertThat(value(get(pending))).isEqualTo("fine");
+    }
+
+    @Test
+    void a_wait_for_a_question_that_was_rolled_back_is_expired() throws InterruptedException {
+      var harness = asked(server(), saying("fine"));
+
+      var pending =
+          Harnesses.transactions()
+              .execute(status -> {
+                status.setRollbackOnly();
+                return harness.ask(agent, "well?");
+              });
+
+      assertThat(pending.await(LIMIT)).contains(new AskOutcome.Expired<>());
+    }
+  }
+
+  @Nested
+  class Listening_by_id_in_a_transaction {
+
+    private final List<AskOutcome<String>> heard = new CopyOnWriteArrayList<>();
+    private AskHarness<String, String> harness;
+    private String id;
+
+    @BeforeEach
+    void ask() {
+      harness = asked(server(), saying("fine"));
+      var pending = harness.ask(agent, "well?");
+      get(pending);
+      id = pending.id();
+    }
+
+    private void listen() {
+      harness.answer(id).whenAnswered(heard::add);
+    }
+
+    private void synchronize(TransactionSynchronization synchronization) {
+      TransactionSynchronizationManager.registerSynchronization(synchronization);
+    }
+
+    private void assertHeardTheAnswer() {
+      awaitHearing(heard);
+      assertThat(heard).hasSize(1);
+      assertThat(value(heard.getFirst())).isEqualTo("fine");
+    }
+
+    @Test
+    void starts_once_it_has_committed() {
+      Harnesses.transactions()
+          .executeWithoutResult(status -> {
+            listen();
+            await().during(Duration.ofMillis(500)).atMost(LIMIT).until(heard::isEmpty);
+          });
+
+      assertHeardTheAnswer();
+    }
+
+    @Test
+    void never_starts_if_it_rolls_back() {
+      Harnesses.transactions()
+          .executeWithoutResult(status -> {
+            listen();
+            status.setRollbackOnly();
+          });
+
+      await().during(Duration.ofMillis(500)).atMost(LIMIT).until(heard::isEmpty);
+    }
+
+    @Test
+    void starts_when_added_from_a_commit_callback() {
+      Harnesses.transactions()
+          .executeWithoutResult(status ->
+              synchronize(
+                  new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                      listen();
+                    }
+                  }));
+
+      assertHeardTheAnswer();
+    }
+
+    @Test
+    void starts_though_something_else_fails_after_the_commit() {
+      var transactions = Harnesses.transactions();
+      Consumer<TransactionStatus> failingAfterwards =
+          status -> {
+            synchronize(
+                new TransactionSynchronization() {
+                  @Override
+                  public void afterCommit() {
+                    throw new IllegalStateException("somebody else's");
+                  }
+                });
+            listen();
+          };
+
+      assertThatThrownBy(() -> transactions.executeWithoutResult(failingAfterwards))
+          .hasMessage("somebody else's");
+
+      assertHeardTheAnswer();
+    }
+
+    @Test
+    void starts_at_once_when_added_as_it_completes() {
+      Harnesses.transactions()
+          .executeWithoutResult(status ->
+              synchronize(
+                  new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int outcome) {
+                      listen();
+                    }
+                  }));
+
+      assertHeardTheAnswer();
+    }
   }
 
   @Nested
@@ -447,6 +603,49 @@ class AskHarnessTest {
   }
 
   @Nested
+  class An_answer_that_cannot_be_read {
+
+    @Test
+    void is_logged_once_and_waiting_for_it_throws() {
+      var server = server();
+      var gate = gate();
+      var harness = asked(server, held(gate, saying("fine")));
+      var pending = harness.ask(agent, "well?");
+      server
+          .mailboxes
+          .connect("nessy-answer/" + type.value() + "/" + pending.id(), String.class)
+          .deliver("not an answer");
+      gate.countDown();
+      var logger = (Logger) LoggerFactory.getLogger(RunningAskHarness.class);
+      var logged = new ListAppender<ILoggingEvent>();
+      logged.start();
+      logger.addAppender(logged);
+      try {
+        List<AskOutcome<String>> heard = listening(pending);
+        await().atMost(LIMIT).until(() -> !loud(logged).isEmpty());
+        await().during(Duration.ofMillis(500)).atMost(LIMIT).until(() -> loud(logged).size() == 1);
+
+        var said = loud(logged).getFirst();
+        assertThat(said.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(said.getFormattedMessage()).contains(type.value()).contains("Exception");
+        assertThat(said.getFormattedMessage()).doesNotContain("not an answer", pending.id());
+        assertThat(said.getThrowableProxy()).isNull();
+        assertThat(heard).isEmpty();
+        assertThatThrownBy(() -> pending.await(LIMIT)).isInstanceOf(IllegalStateException.class);
+      } finally {
+        logger.detachAppender(logged);
+      }
+    }
+
+    /** What was logged at INFO or above. */
+    private static List<ILoggingEvent> loud(ListAppender<ILoggingEvent> logged) {
+      return List.copyOf(logged.list).stream()
+          .filter(event -> event.getLevel().isGreaterOrEqual(Level.INFO))
+          .toList();
+    }
+  }
+
+  @Nested
   class An_agent_that_is_told {
 
     @Test
@@ -549,6 +748,20 @@ class AskHarnessTest {
       assertThatThrownBy(() -> factory.createAsk(type, String.class, String.class, config))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("substrate.mailbox.max-ttl");
+    }
+
+    @Test
+    void a_time_to_keep_answers_must_be_positive() {
+      var settings = new HarnessConfig<String, Void>();
+      var none = Duration.ZERO;
+      var negative = Duration.ofSeconds(-1);
+
+      assertThatThrownBy(() -> settings.keepAnswersFor(none))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("kept for some time");
+      assertThatThrownBy(() -> settings.keepAnswersFor(negative))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("kept for some time");
     }
 
     @Test

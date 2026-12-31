@@ -91,6 +91,19 @@ final class Answers {
     return id;
   }
 
+  /** How many questions of this type of agent are waiting for a turn or for their answer. */
+  int unanswered() {
+    return jdbc.sql(
+            """
+            SELECT (SELECT count(*) FROM nessy_backlog
+                    WHERE agent_type = :type AND answer_to IS NOT NULL)
+                 + (SELECT count(*) FROM nessy_asked WHERE agent_type = :type)
+            """)
+        .param("type", type.value())
+        .query(Integer.class)
+        .single();
+  }
+
   Mailbox<String> find(String id) {
     return mailboxes().connect(name(id), String.class);
   }

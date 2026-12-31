@@ -33,6 +33,9 @@ public interface PendingAnswer<O> {
    * Waits for the answer, at most this long, and always long enough to find one that is there. A
    * wait that runs out changes nothing: the agent goes on, and it can be waited for again.
    *
+   * <p>What {@link AskHarness#ask} returned has no answer until the transaction that asked has
+   * committed, and is {@link AskOutcome.Expired} if it rolled back.
+   *
    * @return what came of asking, or empty if there is no answer yet
    * @throws IllegalStateException if this is called inside a transaction, if the answer cannot be
    *     looked for, or if the application is closing
@@ -41,9 +44,13 @@ public interface PendingAnswer<O> {
   Optional<AskOutcome<O>> await(Duration limit) throws InterruptedException;
 
   /**
-   * Calls the listener once with what came of asking, on a thread of the harness's own. Inside a
-   * transaction, listening starts when it commits, and the listener is never called if it rolls
-   * back. It listens as long as the harness is open. After a restart, find the answer by its id.
+   * Calls the listener once with what came of asking, on a thread of the harness's own. It listens
+   * as long as the harness is open. After a restart, find the answer by its id.
+   *
+   * <p>On what {@link AskHarness#ask} returned, listening starts once the transaction that asked
+   * has committed, and the listener is never called if it rolls back. On an answer found by its id,
+   * inside a transaction, listening starts when that transaction commits, and never if it rolls
+   * back. A listener is not called for an answer that cannot be read; that is logged.
    */
   void whenAnswered(Consumer<AskOutcome<O>> listener);
 }

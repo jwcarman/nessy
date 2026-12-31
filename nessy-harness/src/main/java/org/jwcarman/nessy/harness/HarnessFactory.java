@@ -112,6 +112,7 @@ public final class HarnessFactory implements AutoCloseable {
    *
    * @throws IllegalArgumentException as {@link #create(AgentType, Class, Class, Customizer)} does,
    *     and if it is told how to find or show facts
+   * @throws IllegalStateException as {@link #create(AgentType, Class, Class, Customizer)} does
    */
   public <I> TellHarness<I> create(
       AgentType type, Class<I> inputType, Customizer<HarnessConfig<I, Void>> customizer) {
@@ -127,8 +128,12 @@ public final class HarnessFactory implements AutoCloseable {
    *
    * @param factType the family of facts
    * @throws IllegalArgumentException if it has no instructions or no model, if the model will not
-   *     take the options, if two tools have one name, if this factory already has the type, or if
-   *     the facts are not such a family
+   *     take the options, if two tools have one name, if this factory already has the type, if it
+   *     is told how long to keep answers, which only agents that are asked have, or if the facts
+   *     are not such a family
+   * @throws IllegalStateException if the factory is closed, or if agents of this type were asked
+   *     and questions are still to be answered. Nothing is started then. Make them with {@code
+   *     createAsk} until those are answered.
    */
   public <I, F> TellHarness<I> create(
       AgentType type,
@@ -211,6 +216,18 @@ public final class HarnessFactory implements AutoCloseable {
     return harness;
   }
 
+  /** A told harness fills no slot, so those who asked would never hear. */
+  private static void requireNothingWaiting(AgentType type, Answers answers) {
+    var waiting = answers.unanswered();
+    if (waiting > 0) {
+      throw new IllegalStateException(
+          type.value()
+              + ": its agents were asked and "
+              + waiting
+              + " questions are still to be answered: use createAsk(..)");
+    }
+  }
+
   private Answers answers(AgentType type, Duration kept) {
     return new Answers(jdbc, type, transactions, mailboxes, kept);
   }
@@ -254,6 +271,9 @@ public final class HarnessFactory implements AutoCloseable {
       Answers answers,
       Reports reports) {
     var bindings = Bindings.of(config.tools);
+    if (!reports.answer()) {
+      requireNothingWaiting(type, answers);
+    }
     var harness =
         new RunningTellHarness<>(
             type,

@@ -141,9 +141,15 @@ public final class HarnessConfig<I, F> {
    * How long the answer to a question is kept, counted from when it is asked. It has to cover the
    * backlog, the turn, its approvals and the time until somebody reads it. Unless told otherwise,
    * 14 days. Only agents that are asked keep answers.
+   *
+   * @throws IllegalArgumentException if the time is zero or negative
    */
   public HarnessConfig<I, F> keepAnswersFor(Duration kept) {
-    this.answersKept = Objects.requireNonNull(kept, "kept");
+    Objects.requireNonNull(kept, "kept");
+    if (kept.isZero() || kept.isNegative()) {
+      throw new IllegalArgumentException("answers have to be kept for some time, not " + kept);
+    }
+    this.answersKept = kept;
     return this;
   }
 

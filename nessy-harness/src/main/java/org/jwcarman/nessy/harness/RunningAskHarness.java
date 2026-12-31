@@ -19,9 +19,12 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -68,13 +71,15 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
 
   @Override
   public PendingAnswer<O> ask(AgentId agentId, I input) {
-    return answer(agents.save(agentId, input, answers::open));
+    var id = agents.save(agentId, input, answers::open);
+    return new Pending(
+        id, whenCommitted().orElseGet(() -> CompletableFuture.completedFuture(true)));
   }
 
   @Override
   public PendingAnswer<O> answer(String id) {
     Objects.requireNonNull(id, "id");
-    return new Pending(id);
+    return new Pending(id, null);
   }
 
   AskOutcome<O> outcome(StoredAnswer stored) {
@@ -91,11 +96,31 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
     listening.forEach(BlockingSubscription::cancel);
   }
 
+  /**
+   * The end of the transaction this thread is in, if it is in one that can still be followed: true
+   * once it has committed, or if nobody knows whether it did, and false once it has rolled back. An
+   * end is heard of even after a commit callback that failed.
+   */
+  private static Optional<CompletableFuture<Boolean>> whenCommitted() {
+    if (!TransactionSynchronizationManager.isSynchronizationActive()
+        || !TransactionSynchronizationManager.isActualTransactionActive()) {
+      return Optional.empty();
+    }
+    var committed = new CompletableFuture<Boolean>();
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCompletion(int status) {
+            committed.complete(status != STATUS_ROLLED_BACK);
+          }
+        });
+    return Optional.of(committed);
+  }
+
   /** Empty if nothing came in the time. */
   private Optional<AskOutcome<O>> read(NextResult<String> result) {
     return switch (result) {
-      case NextResult.Value<String>(var written) ->
-          Optional.of(outcome(StoredAnswer.read(written)));
+      case NextResult.Value<String>(var written) -> Optional.of(outcome(stored(written)));
       case NextResult.Timeout<String>() -> Optional.empty();
       case NextResult.Expired<String>() -> expired();
       case NextResult.Deleted<String>() -> expired();
@@ -106,6 +131,14 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
       case NextResult.Cancelled<String>() ->
           throw new IllegalStateException("the application is closing");
     };
+  }
+
+  private static StoredAnswer stored(String written) {
+    try {
+      return StoredAnswer.read(written);
+    } catch (RuntimeException e) {
+      throw new Unreadable(e);
+    }
   }
 
   private Optional<AskOutcome<O>> expired() {
@@ -135,6 +168,13 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
         } catch (MailboxNotFoundException | MailboxExpiredException e) {
           LOG.debug("{}: there is no answer to listen for", type.value(), e);
           found = expired();
+        } catch (Unreadable e) {
+          // Looking again would find the same. Its message may quote what is there.
+          LOG.error(
+              "{}: an answer cannot be read ({}); nobody will hear it",
+              type.value(),
+              e.getCause().getClass().getName());
+          return;
         } catch (RuntimeException e) {
           LOG.warn(
               "{}: an answer could not be looked for ({}); looking again",
@@ -164,12 +204,28 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
     }
   }
 
+  /** What is in the slot is not an answer as it is written. */
+  private static final class Unreadable extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
+
+    Unreadable(RuntimeException cause) {
+      super("the answer cannot be read", cause);
+    }
+  }
+
   private final class Pending implements PendingAnswer<O> {
 
     private final String id;
 
-    private Pending(String id) {
+    /**
+     * The end of the transaction that asked, as {@link #whenCommitted} has it, or null if this was
+     * found by its id.
+     */
+    private final CompletableFuture<Boolean> asking;
+
+    private Pending(String id, CompletableFuture<Boolean> asking) {
       this.id = id;
+      this.asking = asking;
     }
 
     @Override
@@ -188,8 +244,19 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
       if (Thread.interrupted()) {
         throw new InterruptedException();
       }
-      var shortest = limit.compareTo(SHORTEST_LOOK) < 0 ? SHORTEST_LOOK : limit;
-      var look = shortest.compareTo(LONGEST_LOOK) > 0 ? LONGEST_LOOK : shortest;
+      var left = limit.compareTo(LONGEST_LOOK) > 0 ? LONGEST_LOOK : limit;
+      if (asking != null) {
+        long started = System.nanoTime();
+        var committed = committedWithin(left);
+        if (committed.isEmpty()) {
+          return Optional.empty();
+        }
+        if (!committed.get()) {
+          return expired();
+        }
+        left = left.minusNanos(System.nanoTime() - started);
+      }
+      var look = left.compareTo(SHORTEST_LOOK) < 0 ? SHORTEST_LOOK : left;
       try (var subscription = answers.find(id).subscribe()) {
         var result = subscription.next(look);
         // An interrupted wait looks like one that ran out, with the thread still marked.
@@ -211,23 +278,32 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
       }
     }
 
+    /** Empty if the transaction that asked has not ended in the time. */
+    private Optional<Boolean> committedWithin(Duration limit) throws InterruptedException {
+      try {
+        return Optional.of(asking.get(limit.toNanos(), TimeUnit.NANOSECONDS));
+      } catch (TimeoutException e) {
+        LOG.debug("{}: the question is not committed yet", type.value(), e);
+        return Optional.empty();
+      } catch (ExecutionException e) {
+        throw new IllegalStateException("the answer could not be looked for", e);
+      }
+    }
+
     @Override
     public void whenAnswered(Consumer<AskOutcome<O>> listener) {
       Objects.requireNonNull(listener, "listener");
-      Runnable start =
-          () -> Thread.ofVirtual().name("nessy-answer-listener").start(() -> listen(id, listener));
-      if (TransactionSynchronizationManager.isActualTransactionActive()) {
-        // The slot is not there for anybody else to see until the commit.
-        TransactionSynchronizationManager.registerSynchronization(
-            new TransactionSynchronization() {
-              @Override
-              public void afterCommit() {
-                start.run();
-              }
-            });
-      } else {
-        start.run();
-      }
+      // The slot is not there for others to see until what made it has committed. An answer found
+      // by its id may have been asked for in the caller's own transaction.
+      var committed =
+          asking != null
+              ? asking
+              : whenCommitted().orElseGet(() -> CompletableFuture.completedFuture(true));
+      committed.thenAccept(happened -> {
+        if (happened) {
+          Thread.ofVirtual().name("nessy-answer-listener").start(() -> listen(id, listener));
+        }
+      });
     }
   }
 }
