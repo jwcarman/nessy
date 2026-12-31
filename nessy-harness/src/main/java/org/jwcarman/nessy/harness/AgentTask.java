@@ -25,7 +25,8 @@ import org.jwcarman.nessy.backend.effect.AgentEffect;
 @JsonSubTypes({
   @JsonSubTypes.Type(value = AgentTask.Perform.class, name = "perform"),
   @JsonSubTypes.Type(value = AgentTask.ReportTurn.class, name = "report-turn"),
-  @JsonSubTypes.Type(value = AgentTask.TakeNext.class, name = "take-next")
+  @JsonSubTypes.Type(value = AgentTask.TakeNext.class, name = "take-next"),
+  @JsonSubTypes.Type(value = AgentTask.DeliverAnswer.class, name = "deliver-answer")
 })
 sealed interface AgentTask {
 
@@ -37,4 +38,7 @@ sealed interface AgentTask {
 
   /** Start a turn on the input that has waited longest, if there is one. */
   record TakeNext() implements AgentTask {}
+
+  /** Put what a turn came to in the slot of whoever asked for it. */
+  record DeliverAnswer(TurnId turn) implements AgentTask {}
 }

@@ -39,20 +39,23 @@ import org.jwcarman.pawl.Decision;
 /**
  * Nessy's core as the rules of a Pawl state machine. A command means what {@link
  * AgentState#execute} says, an event leads where {@link AgentState#apply} says, and each effect of
- * the core is a task. A turn that ends is also reported, and the next input taken.
+ * the core is a task. A turn that ends is also reported, and the next input taken. For agents that
+ * are asked, its answer is also put in its slot.
  */
 final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, AgentTask> {
 
   private final TurnPolicy policy;
   private final List<Duration> retryPauses;
+  private final Reports reports;
 
   /**
    * @param retryPauses how long to wait before a failed model call is made again: the first pause
    *     before the first retry of a turn, and so on. The last one serves for every retry after it.
    */
-  PawlCore(TurnPolicy policy, List<Duration> retryPauses) {
+  PawlCore(TurnPolicy policy, List<Duration> retryPauses, Reports reports) {
     this.policy = Objects.requireNonNull(policy, "policy");
     this.retryPauses = List.copyOf(retryPauses);
+    this.reports = Objects.requireNonNull(reports, "reports");
     if (this.retryPauses.isEmpty()) {
       throw new IllegalArgumentException("a pause to retry after is needed");
     }
@@ -88,6 +91,10 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
     }
     for (AgentEvent event : decided.events()) {
       if (TurnTrajectory.endingOf(event).isPresent()) {
+        if (reports.answer()) {
+          // A task of its own, so that a callback that keeps failing cannot hold up an answer.
+          tasks.add(immediately(new AgentTask.DeliverAnswer(openTurn(state))));
+        }
         tasks.add(immediately(new AgentTask.ReportTurn(openTurn(state))));
         tasks.add(immediately(new AgentTask.TakeNext()));
       }

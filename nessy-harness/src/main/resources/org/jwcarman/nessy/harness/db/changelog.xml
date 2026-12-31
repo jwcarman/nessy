@@ -30,5 +30,6 @@
   <include file="changes/0001-create-tables.xml" relativeToChangelogFile="true"/>
   <include file="changes/0002-create-fact.xml" relativeToChangelogFile="true"/>
   <include file="changes/0003-add-approval-evidence.xml" relativeToChangelogFile="true"/>
+  <include file="changes/0004-create-asked.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

@@ -72,6 +72,7 @@ class CrashTest {
   @TempDir Path directory;
 
   private HarnessFactory factory;
+  private Harnesses.Server server;
 
   @BeforeEach
   void makeThePaymentsTable() {
@@ -84,6 +85,9 @@ class CrashTest {
   void close() {
     if (factory != null) {
       factory.close();
+    }
+    if (server != null) {
+      server.close();
     }
   }
 
@@ -169,6 +173,39 @@ class CrashTest {
     }
   }
 
+  @Nested
+  class An_asked_agent_killed {
+
+    @Test
+    void after_a_turn_ended_but_before_its_slot_was_filled_the_slot_is_still_filled()
+        throws InterruptedException {
+      var id = answerAskedFor(kill(During.BEFORE_THE_ANSWER));
+
+      server = Harnesses.server(SHORT);
+      var harness =
+          server.factory.createAsk(
+              type,
+              String.class,
+              String.class,
+              config -> config.instructions("You pay bills.").inference(model, OPTIONS));
+
+      assertThat(harness.answer(id).await(LIMIT))
+          .get()
+          .isInstanceOfSatisfying(
+              AskOutcome.Answered.class, it -> assertThat(it.value()).isEqualTo("paid"));
+      assertThat(model.shown).isEmpty();
+    }
+  }
+
+  private static String answerAskedFor(String output) {
+    return output
+        .lines()
+        .filter(line -> line.startsWith(DoomedAgent.ANSWER_ID))
+        .map(line -> line.substring(DoomedAgent.ANSWER_ID.length()))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("the child named no answer: " + output));
+  }
+
   private int facts() {
     return DoomedAgent.facts(JdbcClient.create(Harnesses.dataSource()), agent);
   }
@@ -201,8 +238,12 @@ class CrashTest {
                 .whenTurnEnds(turns));
   }
 
-  /** Runs the doomed process until it has halted itself. */
-  private void kill(During during) {
+  /**
+   * Runs the doomed process until it has halted itself.
+   *
+   * @return what it printed
+   */
+  private String kill(During during) {
     var database = (HikariDataSource) Harnesses.dataSource();
     var output = directory.resolve("child.log");
     var command =
@@ -226,6 +267,7 @@ class CrashTest {
           .as(() -> "the child did not end: " + read(output))
           .isTrue();
       assertThat(child.exitValue()).as(() -> read(output)).isEqualTo(DoomedAgent.HALTED);
+      return read(output);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     } catch (InterruptedException e) {

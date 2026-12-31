@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -48,6 +49,7 @@ public final class HarnessConfig<I, F> {
   final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
   BiConsumer<I, InputContext<F>> factsFromInput;
   KnowledgeRenderer<F> knowledgeRenderer;
+  Duration answersKept;
 
   HarnessConfig() {}
 
@@ -132,6 +134,16 @@ public final class HarnessConfig<I, F> {
    */
   public HarnessConfig<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
     this.whenTurnEnds = Objects.requireNonNull(callback, "callback");
+    return this;
+  }
+
+  /**
+   * How long the answer to a question is kept, counted from when it is asked. It has to cover the
+   * backlog, the turn, its approvals and the time until somebody reads it. Unless told otherwise,
+   * 14 days. Only agents that are asked keep answers.
+   */
+  public HarnessConfig<I, F> keepAnswersFor(Duration kept) {
+    this.answersKept = Objects.requireNonNull(kept, "kept");
     return this;
   }
 

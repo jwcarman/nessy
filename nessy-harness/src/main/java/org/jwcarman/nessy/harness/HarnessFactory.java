@@ -15,6 +15,9 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,6 +27,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.pawl.Pawl;
 import org.jwcarman.pawl.postgres.PostgresStorage;
+import org.jwcarman.substrate.mailbox.MailboxFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -38,16 +42,24 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public final class HarnessFactory implements AutoCloseable {
 
+  private static final Duration ANSWERS_KEPT = Duration.ofDays(14);
+
   private final Map<AgentType, RunningTellHarness<?>> harnesses = new ConcurrentHashMap<>();
+  private final List<RunningAskHarness<?, ?>> asked = new ArrayList<>();
   private final Replies replies = new HarnessReplies(harnesses);
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transactions;
   private final Pawl pawl;
   private final Timing timing;
+  private final MailboxFactory mailboxes;
   private boolean closed;
 
   private HarnessFactory(
-      DataSource dataSource, PlatformTransactionManager transactionManager, Timing timing) {
+      DataSource dataSource,
+      PlatformTransactionManager transactionManager,
+      MailboxFactory mailboxes,
+      Timing timing) {
+    this.mailboxes = mailboxes;
     this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource"));
     this.transactions =
         new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactions"));
@@ -69,9 +81,30 @@ public final class HarnessFactory implements AutoCloseable {
     return of(dataSource, transactions, Timing.USUAL);
   }
 
+  /**
+   * A factory that can also make agents that are asked.
+   *
+   * @param transactions as for {@link #of(DataSource, PlatformTransactionManager)}
+   * @param mailboxes where answers are kept. Over {@code dataSource}, a question and the slot for
+   *     its answer are saved together or not at all.
+   */
+  public static HarnessFactory of(
+      DataSource dataSource, PlatformTransactionManager transactions, MailboxFactory mailboxes) {
+    return of(dataSource, transactions, mailboxes, Timing.USUAL);
+  }
+
   static HarnessFactory of(
       DataSource dataSource, PlatformTransactionManager transactions, Timing timing) {
-    return new HarnessFactory(dataSource, transactions, timing);
+    return new HarnessFactory(dataSource, transactions, null, timing);
+  }
+
+  static HarnessFactory of(
+      DataSource dataSource,
+      PlatformTransactionManager transactions,
+      MailboxFactory mailboxes,
+      Timing timing) {
+    return new HarnessFactory(
+        dataSource, transactions, Objects.requireNonNull(mailboxes, "mailboxes"), timing);
   }
 
   /**
@@ -82,7 +115,7 @@ public final class HarnessFactory implements AutoCloseable {
    */
   public <I> TellHarness<I> create(
       AgentType type, Class<I> inputType, Customizer<HarnessConfig<I, Void>> customizer) {
-    return make(type, inputType, null, customizer);
+    return tellHarness(type, inputType, null, customizer);
   }
 
   /**
@@ -103,13 +136,89 @@ public final class HarnessFactory implements AutoCloseable {
       Class<F> factType,
       Customizer<HarnessConfig<I, F>> customizer) {
     Objects.requireNonNull(factType, "factType");
-    return make(type, inputType, FactFamily.of(factType), customizer);
+    return tellHarness(type, inputType, FactFamily.of(factType), customizer);
+  }
+
+  /**
+   * Makes the harness for one kind of agent that is asked and has no knowledge.
+   *
+   * @param outputType what it answers, which must be {@code String}
+   * @throws IllegalArgumentException as {@link #create(AgentType, Class, Class, Customizer)} does,
+   *     if the output is not a {@code String}, or if the mailboxes will not keep an answer as long
+   *     as asked
+   * @throws IllegalStateException if this factory was given no mailboxes
+   */
+  public <I, O> AskHarness<I, O> createAsk(
+      AgentType type,
+      Class<I> inputType,
+      Class<O> outputType,
+      Customizer<HarnessConfig<I, Void>> customizer) {
+    return askHarness(type, inputType, outputType, null, customizer);
+  }
+
+  /**
+   * Makes the harness for one kind of agent that is asked and has knowledge, as {@link
+   * #create(AgentType, Class, Class, Customizer)} describes it.
+   *
+   * @param outputType what it answers, which must be {@code String}
+   * @throws IllegalArgumentException as {@link #createAsk(AgentType, Class, Class, Customizer)}
+   *     does, and if the facts are not such a family
+   * @throws IllegalStateException if this factory was given no mailboxes
+   */
+  public <I, O, F> AskHarness<I, O> createAsk(
+      AgentType type,
+      Class<I> inputType,
+      Class<O> outputType,
+      Class<F> factType,
+      Customizer<HarnessConfig<I, F>> customizer) {
+    Objects.requireNonNull(factType, "factType");
+    return askHarness(type, inputType, outputType, FactFamily.of(factType), customizer);
+  }
+
+  private synchronized <I, F> TellHarness<I> tellHarness(
+      AgentType type,
+      Class<I> inputType,
+      FactFamily<F> family,
+      Customizer<HarnessConfig<I, F>> customizer) {
+    var config = configure(type, inputType, family, customizer);
+    if (config.answersKept != null) {
+      throw new IllegalArgumentException(
+          type.value() + " is told, so it has no answers to keep: use createAsk(..)");
+    }
+    return start(type, inputType, family, config, answers(type, ANSWERS_KEPT), Reports.NONE);
+  }
+
+  private synchronized <I, O, F> AskHarness<I, O> askHarness(
+      AgentType type,
+      Class<I> inputType,
+      Class<O> outputType,
+      FactFamily<F> family,
+      Customizer<HarnessConfig<I, F>> customizer) {
+    Objects.requireNonNull(outputType, "outputType");
+    if (mailboxes == null) {
+      throw new IllegalStateException(
+          "an agent that is asked needs a MailboxFactory: give one to HarnessFactory.of(..)");
+    }
+    if (outputType != String.class) {
+      throw new IllegalArgumentException("an answer can only be a String");
+    }
+    var config = configure(type, inputType, family, customizer);
+    var answers = answers(type, config.answersKept == null ? ANSWERS_KEPT : config.answersKept);
+    answers.probe();
+    var agents = start(type, inputType, family, config, answers, new Reports(true, false));
+    var harness = new RunningAskHarness<>(type, agents, outputType, answers, timing.pollEvery());
+    asked.add(harness);
+    return harness;
+  }
+
+  private Answers answers(AgentType type, Duration kept) {
+    return new Answers(jdbc, type, transactions, mailboxes, kept);
   }
 
   /**
    * @param family its facts, or null if it has no knowledge
    */
-  private synchronized <I, F> TellHarness<I> make(
+  private <I, F> HarnessConfig<I, F> configure(
       AgentType type,
       Class<I> inputType,
       FactFamily<F> family,
@@ -134,6 +243,16 @@ public final class HarnessFactory implements AutoCloseable {
       throw new IllegalArgumentException(type.value() + " uses facts but names no type of facts");
     }
     config.provider.validate(config.options);
+    return config;
+  }
+
+  private <I, F> RunningTellHarness<I> start(
+      AgentType type,
+      Class<I> inputType,
+      FactFamily<F> family,
+      HarnessConfig<I, F> config,
+      Answers answers,
+      Reports reports) {
     var bindings = Bindings.of(config.tools);
     var harness =
         new RunningTellHarness<>(
@@ -146,9 +265,11 @@ public final class HarnessFactory implements AutoCloseable {
             new Tables(
                 new Backlog(jdbc, type),
                 new Contents(jdbc, type, transactions),
-                new ApprovalTasks(jdbc, type, transactions)),
+                new ApprovalTasks(jdbc, type, transactions),
+                answers),
             AgentKnowledge.of(config, family, bindings, jdbc, type),
-            transactions);
+            transactions,
+            reports);
     harnesses.put(type, harness);
     return harness;
   }
@@ -179,11 +300,12 @@ public final class HarnessFactory implements AutoCloseable {
   /**
    * Waits for the attempts that are running to end or to be out of time, which may take 10 minutes,
    * or as long as a tool's own attempt timeout. The harnesses are closed one after another, and
-   * those not yet reached go on taking work.
+   * those not yet reached go on taking work. Then nobody listens for answers any more.
    */
   @Override
   public synchronized void close() {
     closed = true;
     harnesses.values().forEach(RunningTellHarness::close);
+    asked.forEach(RunningAskHarness::close);
   }
 }

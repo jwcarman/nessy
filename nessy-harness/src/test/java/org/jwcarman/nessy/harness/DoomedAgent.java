@@ -43,7 +43,8 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 
 /**
  * A process that is told two things and dies in the middle of the first: during a model call,
- * during a tool call, or just after a tool's result was saved. Nothing is closed or rolled back:
+ * during a tool call, or just after a tool's result was saved. Or one that is asked something and
+ * dies once its turn has ended, before the answer is in its slot. Nothing is closed or rolled back:
  * the process is halted.
  */
 final class DoomedAgent {
@@ -53,11 +54,15 @@ final class DoomedAgent {
   static final String USERNAME = "NESSY_CHILD_USERNAME";
   static final String PASSWORD = "NESSY_CHILD_PASSWORD";
 
+  /** What the child prints before the id of the answer it asked for. */
+  static final String ANSWER_ID = "ANSWER_ID=";
+
   /** Where to die. */
   enum During {
     A_MODEL_CALL,
     A_TOOL_CALL,
-    AFTER_A_RESULT
+    AFTER_A_RESULT,
+    BEFORE_THE_ANSWER
   }
 
   /** What paying establishes. */
@@ -123,6 +128,73 @@ final class DoomedAgent {
         .single();
   }
 
+  /** Asks one thing, says where the answer will be, and dies in the commit after its turn's. */
+  private static void askAndDie(AgentType type, AgentId agent, DataSource dataSource)
+      throws InterruptedException {
+    var elsewhere =
+        JdbcClient.create(
+            new DriverManagerDataSource(
+                System.getenv(URL), System.getenv(USERNAME), System.getenv(PASSWORD)));
+    var transactions =
+        new DataSourceTransactionManager(dataSource) {
+          private static final long serialVersionUID = 1L;
+
+          @Override
+          protected void doCommit(DefaultTransactionStatus status) {
+            // Before the commit, so what this one would put in the mailbox is never there.
+            if (turnEnded(elsewhere, agent)) {
+              Runtime.getRuntime().halt(HALTED);
+            }
+            super.doCommit(status);
+          }
+        };
+    var said = new CountDownLatch(1);
+    var model =
+        new ScriptedModel(context -> {
+          try {
+            said.await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+          }
+          return Samples.answer("paid");
+        });
+    var notifier = Harnesses.notifier(dataSource);
+    var mailboxes = Harnesses.mailboxes(dataSource, notifier, Duration.ofDays(30));
+    notifier.start();
+    var harness =
+        HarnessFactory.of(dataSource, transactions, mailboxes, SHORT)
+            .createAsk(
+                type,
+                String.class,
+                String.class,
+                config -> config.instructions("You pay bills.").inference(model, OPTIONS));
+    var pending = harness.ask(agent, "one");
+    System.out.println(ANSWER_ID + pending.id());
+    System.out.flush();
+    said.countDown();
+    stayAlive();
+  }
+
+  private static boolean turnEnded(JdbcClient database, AgentId agent) {
+    return database
+            .sql(
+                "SELECT count(*) FROM pawl_event WHERE instance_id = ?"
+                    + " AND position(convert_to('inference-answered', 'UTF8') IN body) > 0")
+            .param(agent.value().toString())
+            .query(Integer.class)
+            .single()
+        > 0;
+  }
+
+  /** Alive until a thread of the harness halts the process. Coming out of this is a failure. */
+  private static void stayAlive() throws InterruptedException {
+    var never = new CountDownLatch(1);
+    if (!never.await(1, TimeUnit.MINUTES)) {
+      System.exit(1);
+    }
+  }
+
   public static void main(String[] args) throws InterruptedException {
     var type = new AgentType(args[0]);
     var agent = new AgentId(UUID.fromString(args[1]));
@@ -131,6 +203,10 @@ final class DoomedAgent {
     dataSource.setJdbcUrl(System.getenv(URL));
     dataSource.setUsername(System.getenv(USERNAME));
     dataSource.setPassword(System.getenv(PASSWORD));
+    if (during == During.BEFORE_THE_ANSWER) {
+      askAndDie(type, agent, dataSource);
+      return;
+    }
     // Not before both have been told, so that one is waiting when the process dies.
     var toldBoth = new CountDownLatch(1);
     Runnable die =
@@ -186,10 +262,6 @@ final class DoomedAgent {
     harness.tell(agent, "one");
     harness.tell(agent, "two");
     toldBoth.countDown();
-    // Alive until a thread of the harness halts the process. Coming out of this is a failure.
-    var never = new CountDownLatch(1);
-    if (!never.await(1, TimeUnit.MINUTES)) {
-      System.exit(1);
-    }
+    stayAlive();
   }
 }

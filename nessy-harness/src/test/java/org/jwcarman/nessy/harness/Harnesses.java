@@ -25,9 +25,18 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import javax.sql.DataSource;
+import org.jwcarman.codec.CodecFactory;
+import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.substrate.core.lifecycle.ShutdownCoordinator;
+import org.jwcarman.substrate.core.mailbox.DefaultMailboxFactory;
+import org.jwcarman.substrate.core.notifier.DefaultNotifier;
+import org.jwcarman.substrate.core.transform.PayloadTransformer;
+import org.jwcarman.substrate.mailbox.MailboxFactory;
+import org.jwcarman.substrate.postgresql.mailbox.PostgresMailboxSpi;
+import org.jwcarman.substrate.postgresql.notifier.PostgresNotifierSpi;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceOptions;
@@ -37,10 +46,12 @@ import org.jwcarman.varve.ToolDescriptor;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
 import org.jwcarman.varve.tool.Tool;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 /** What a test needs to run an agent on a real database. */
 final class Harnesses {
@@ -105,6 +116,56 @@ final class Harnesses {
 
   static HarnessFactory factory() {
     return factory(QUICK);
+  }
+
+  /**
+   * One run of an application that asks its agents: a factory, and Substrate on the same database
+   * with a listener of its own and a codec such as an application would give it.
+   */
+  static final class Server implements AutoCloseable {
+
+    final MailboxFactory mailboxes;
+    final HarnessFactory factory;
+    private final PostgresNotifierSpi notifier;
+
+    Server(Duration longestMailbox, Timing timing) {
+      notifier = notifier(Shared.DATA_SOURCE);
+      mailboxes = mailboxes(Shared.DATA_SOURCE, notifier, longestMailbox);
+      notifier.start();
+      await().atMost(LIMIT).until(notifier::isListening);
+      factory = HarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, mailboxes, timing);
+    }
+
+    @Override
+    public void close() {
+      factory.close();
+      notifier.stop();
+    }
+  }
+
+  static PostgresNotifierSpi notifier(DataSource dataSource) {
+    return new PostgresNotifierSpi(new JdbcTemplate(dataSource), dataSource, "nessy_test");
+  }
+
+  /** Mailboxes on this database, with a codec such as an application would give them. */
+  static MailboxFactory mailboxes(
+      DataSource dataSource, PostgresNotifierSpi notifier, Duration longest) {
+    CodecFactory codecs = new JacksonCodecFactory(JsonMapper.builder().build());
+    return new DefaultMailboxFactory(
+        new PostgresMailboxSpi(new JdbcTemplate(dataSource), "test:"),
+        codecs,
+        PayloadTransformer.IDENTITY,
+        new DefaultNotifier(notifier, codecs),
+        longest,
+        new ShutdownCoordinator());
+  }
+
+  static Server server(Timing timing) {
+    return new Server(Duration.ofDays(30), timing);
+  }
+
+  static Server server() {
+    return server(QUICK);
   }
 
   static TransactionTemplate transactions() {

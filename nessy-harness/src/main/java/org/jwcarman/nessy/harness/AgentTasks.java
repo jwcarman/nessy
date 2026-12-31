@@ -64,8 +64,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
- * calls, and reports turns. Nothing it logs at INFO or above holds arguments, content, results or a
- * vendor's words.
+ * calls, reports turns and fills slots. Nothing it logs at INFO or above holds arguments, content,
+ * results or a vendor's words.
  */
 final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
@@ -92,6 +92,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final Contents contents;
   private final Transcript transcript;
   private final ApprovalTasks approvals;
+  private final Answers answers;
   private final Consumer<AgentId> takeNext;
   private final Agents.Completion completion;
   private final AgentKnowledge<?, ?> knowledge;
@@ -114,6 +115,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.contents = tables.contents();
     this.transcript = new Transcript(contents);
     this.approvals = tables.approvals();
+    this.answers = tables.answers();
     this.takeNext = agents.takeNext();
     this.completion = agents.complete();
     this.knowledge = knowledge;
@@ -124,7 +126,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   public TaskPolicy policyFor(AgentTask task) {
     return switch (task) {
       case AgentTask.Perform(var effect) -> policyFor(effect);
-      case AgentTask.ReportTurn _, AgentTask.TakeNext _ ->
+      case AgentTask.ReportTurn _, AgentTask.TakeNext _, AgentTask.DeliverAnswer _ ->
           TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
               .attemptTimeout(timing.attempt())
               .totalTimeout(AS_LONG_AS_IT_TAKES);
@@ -179,6 +181,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         takeNext.accept(agentId);
         yield TaskOutcome.done();
       }
+      case AgentTask.DeliverAnswer(var turn) -> {
+        answers.deliver(
+            agentId, turn, () -> StoredAnswer.of(agentId, turn, events.apply(agentId), contents));
+        yield TaskOutcome.done();
+      }
     };
   }
 
@@ -201,6 +208,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             case AgentTask.TakeNext() -> {
               LOG.error(
                   "{}/{}: gave up starting the next input; the next one told will try again: {}",
+                  type.value(),
+                  agentId.value(),
+                  why(abandoned));
+              yield Optional.empty();
+            }
+            case AgentTask.DeliverAnswer _ -> {
+              LOG.error(
+                  "{}/{}: gave up filling the slot of a turn: {}",
                   type.value(),
                   agentId.value(),
                   why(abandoned));

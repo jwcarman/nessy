@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -54,6 +55,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   private final Backlog backlog;
   private final Contents contents;
   private final ApprovalTasks approvals;
+  private final Answers answers;
   private final AgentKnowledge<I, ?> knowledge;
   private final TransactionTemplate transactions;
   private final StateMachine<AgentState, AgentCommand, AgentEvent> machine;
@@ -67,19 +69,22 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
       Pawl pawl,
       Tables tables,
       AgentKnowledge<I, ?> knowledge,
-      TransactionTemplate transactions) {
+      TransactionTemplate transactions,
+      Reports reports) {
     this.type = type;
     this.codec = StoredJson.CODECS.create(inputType);
     this.renderer = config.renderer;
     this.backlog = tables.backlog();
     this.contents = tables.contents();
     this.approvals = tables.approvals();
+    this.answers = tables.answers();
     this.knowledge = knowledge;
     this.transactions = transactions;
     // It may find work at once, before the machine is assigned.
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.machine =
-        pawl.stateMachine(type.value(), new PawlCore(config.turnPolicy, timing.retryPauses()))
+        pawl.stateMachine(
+                type.value(), new PawlCore(config.turnPolicy, timing.retryPauses(), reports))
             .taskHandler(
                 new AgentTasks(
                     type,
@@ -100,14 +105,27 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
 
   @Override
   public TellOutcome tell(AgentId agentId, I input) {
+    save(agentId, input, () -> null);
+    return new TellOutcome.Accepted();
+  }
+
+  /**
+   * Saves an input, and starts its turn if the agent is idle.
+   *
+   * @param answerTo gives the slot that the input's turn has to fill, or null if it is told. It is
+   *     called inside the transaction that saves the input.
+   * @return what {@code answerTo} gave
+   */
+  String save(AgentId agentId, I input, Supplier<String> answerTo) {
     Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(input, "input");
     byte[] written = codec.encode(input);
     // Tried now, so that an input that cannot be used fails for whoever sent it.
     content(codec.decode(written));
-    transactions.executeWithoutResult(status -> {
+    return transactions.execute(status -> {
       backlog.lock(agentId);
-      long place = backlog.add(agentId, written, Instant.now());
+      var slot = answerTo.get();
+      long place = backlog.add(agentId, written, Instant.now(), slot);
       // A failed statement while feeding would spoil the transaction, and the input just added
       // would be lost at the commit. Going back to here keeps it.
       backlog.savepoint();
@@ -123,8 +141,8 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
         report(agentId, e);
       }
       backlog.releaseSavepoint();
+      return slot;
     });
-    return new TellOutcome.Accepted();
   }
 
   /** Starts on the input at the front, if there is one and the agent is idle. */
@@ -215,11 +233,15 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     backlog
         .front(agentId)
         .ifPresent(front -> {
-          var start = start(agentId, idle.seq().next().opensTurn(), front);
+          var turn = idle.seq().next().opensTurn();
+          var start = start(agentId, turn, front);
           var recorded = machine.tell(agentId.value().toString(), start.command()).events();
           if (!recorded.isEmpty()) {
             start.facts().accept(recorded.getFirst().event().seq());
             backlog.remove(front);
+            if (front.answerTo() != null) {
+              answers.owe(agentId, turn, front.answerTo());
+            }
           }
         });
   }

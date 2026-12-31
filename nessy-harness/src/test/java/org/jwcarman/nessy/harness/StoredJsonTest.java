@@ -174,6 +174,7 @@ class StoredJsonTest {
     EFFECTS.forEach(effect -> tasks.add(new AgentTask.Perform(effect)));
     tasks.add(new AgentTask.ReportTurn(TURN));
     tasks.add(new AgentTask.TakeNext());
+    tasks.add(new AgentTask.DeliverAnswer(TURN));
     return tasks;
   }
 

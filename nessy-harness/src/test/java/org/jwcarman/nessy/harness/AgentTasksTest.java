@@ -83,7 +83,8 @@ class AgentTasksTest {
         new Tables(
             new Backlog(nothing, TYPE),
             new Contents(nothing, TYPE, transactions(nothing)),
-            new ApprovalTasks(approvals, TYPE, transactions(approvals))),
+            new ApprovalTasks(approvals, TYPE, transactions(approvals)),
+            new Answers(nothing, TYPE, transactions(nothing), null, Duration.ofDays(1))),
         AgentKnowledge.of(config, null, bindings, nothing, TYPE),
         new Agents(id -> state, id -> List.of(), id -> {}, (id, command, ifRecorded) -> {}));
   }

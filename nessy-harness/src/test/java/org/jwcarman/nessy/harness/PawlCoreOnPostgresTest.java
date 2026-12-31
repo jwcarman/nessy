@@ -134,7 +134,9 @@ class PawlCoreOnPostgresTest {
                     StoredJson.CODECS)
                 .pollEvery(Duration.ofMillis(50))
                 .stateMachine(
-                    "agents", new PawlCore(TurnPolicy.unbounded(), List.of(Duration.ofMillis(10))))
+                    "agents",
+                    new PawlCore(
+                        TurnPolicy.unbounded(), List.of(Duration.ofMillis(10)), Reports.NONE))
                 .taskHandler(handler)
                 .start()) {
       machine.tell(id, Stories.start());

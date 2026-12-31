@@ -40,11 +40,12 @@
     <anthropic.version>3.27.0</anthropic.version>
     <pawl.version>0.2.0</pawl.version>
     <methodical.version>0.16.1</methodical.version>
+    <substrate.version>0.13.0-SNAPSHOT</substrate.version>
     <!-- A @ToolMethod calls each argument by the name of its method parameter. -->
     <maven.compiler.parameters>true</maven.compiler.parameters>
   </properties>
 
-  <!-- For the coming Substrate and Odyssey snapshots. -->
+  <!-- For the Substrate and Odyssey snapshots. -->
   <repositories>
     <repository>
       <id>central-snapshots</id>
@@ -100,6 +101,11 @@
       <version>${pawl.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.jwcarman.substrate</groupId>
+      <artifactId>substrate-api</artifactId>
+      <version>${substrate.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.jwcarman.codec</groupId>
       <artifactId>codec-jackson</artifactId>
     </dependency>
@@ -143,6 +149,18 @@
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-tool-annotation</artifactId>
       <version>${varve.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.substrate</groupId>
+      <artifactId>substrate-core</artifactId>
+      <version>${substrate.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.substrate</groupId>
+      <artifactId>substrate-postgresql</artifactId>
+      <version>${substrate.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
