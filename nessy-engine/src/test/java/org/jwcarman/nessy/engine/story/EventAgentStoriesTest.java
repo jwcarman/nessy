@@ -57,7 +57,7 @@ import org.jwcarman.nessy.backend.lease.Leases;
 import org.jwcarman.nessy.backend.lock.Locks;
 import org.jwcarman.nessy.backend.payload.Payloads;
 import org.jwcarman.nessy.backend.turn.AgentTurns;
-import org.jwcarman.nessy.engine.narration.StoryEvents;
+import org.jwcarman.nessy.engine.core.StoryEvents;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;

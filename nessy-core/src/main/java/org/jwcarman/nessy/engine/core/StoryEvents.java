@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.nessy.engine.narration;
+package org.jwcarman.nessy.engine.core;
 
 import org.jwcarman.nessy.api.FailureKind;
 import org.jwcarman.nessy.api.Narration;

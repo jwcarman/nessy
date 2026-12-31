@@ -27,7 +27,7 @@ import org.jwcarman.nessy.api.StoryContent;
 import org.jwcarman.nessy.api.StoryProjection;
 import org.jwcarman.nessy.backend.event.AgentEvents;
 import org.jwcarman.nessy.backend.payload.Payloads;
-import org.jwcarman.nessy.engine.narration.StoryEvents;
+import org.jwcarman.nessy.engine.core.StoryEvents;
 
 /**
  * An agent's story read from its stored events.
