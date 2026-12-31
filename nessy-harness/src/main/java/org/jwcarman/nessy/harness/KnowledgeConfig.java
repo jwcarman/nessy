@@ -79,6 +79,10 @@ public final class KnowledgeConfig<I, F> {
    * model has called in a turn it is still shown is offered whatever this says. If this throws,
    * that attempt of the model call fails. The call is made three times at most before the turn
    * fails. The last one given is used.
+   *
+   * <p>A list of tools that changes has a cost. Anthropic drops the reasoning that the model wrote
+   * earlier in the turn, without an error, and the next call reads nothing from the prompt cache.
+   * So this suits a tool that appears once, and not one that comes and goes.
    */
   public KnowledgeConfig<I, F> offerToolWhen(BiPredicate<ToolDescriptor, AgentContext<F>> offered) {
     this.offered = Objects.requireNonNull(offered, "offered");
