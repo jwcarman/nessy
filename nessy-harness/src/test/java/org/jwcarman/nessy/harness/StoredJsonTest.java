@@ -32,6 +32,7 @@ import static org.jwcarman.nessy.harness.Stories.USAGE;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -261,6 +262,20 @@ class StoredJsonTest {
     private static final Block.Media MEDIA =
         Block.Media.of("image/png", new byte[] {1, 2, 3}).named("receipt.png");
     private static final Block.VendorData VENDOR = new Block.VendorData("vendor", "secret");
+
+    @Test
+    void is_saved_in_the_form_that_varve_promises_to_go_on_reading() {
+      var codec = StoredJson.CODECS.create(new TypeRef<List<Block.ToolCallContent>>() {});
+      List<Block.ToolCallContent> content =
+          List.of(new Block.Commentary("one moment"), new Block.ToolCall("a", "pay", "{}"));
+
+      var saved = new String(codec.encode(content), StandardCharsets.UTF_8);
+
+      assertThat(saved)
+          .isEqualTo(
+              "[{\"type\":\"commentary\",\"text\":\"one moment\"},"
+                  + "{\"type\":\"tool_call\",\"id\":\"a\",\"tool\":\"pay\",\"arguments\":\"{}\"}]");
+    }
 
     @Test
     void reads_back_an_input() {

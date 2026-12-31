@@ -21,7 +21,7 @@ import org.jwcarman.codec.CodecFactory;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.nessy.api.Tokens;
 import org.jwcarman.nessy.engine.core.AgentState;
-import org.jwcarman.varve.Block;
+import org.jwcarman.varve.jackson.VarveJacksonModule;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.json.JsonFactory;
@@ -36,9 +36,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 
 /**
- * How everything an agent keeps is written down. Each kind of a sealed type is saved with its name.
- * The core's states and Varve's content know nothing of how they are saved, so their types are told
- * here.
+ * How everything an agent keeps is written down. The core's states know nothing of how they are
+ * saved, so they are told here, and each kind is saved with its name. Varve says how its own
+ * content is saved.
  */
 final class StoredJson {
 
@@ -77,7 +77,7 @@ final class StoredJson {
   private static JsonMapper.Builder mapper() {
     return JsonMapper.builder(FACTORY)
         .addMixIn(AgentState.class, Named.class)
-        .addMixIn(Block.class, Named.class)
+        .addModule(new VarveJacksonModule())
         .addModule(new SimpleModule().addDeserializer(Tokens.class, new TokensReader()));
   }
 

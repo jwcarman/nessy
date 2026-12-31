@@ -79,6 +79,11 @@
       <version>${varve.version}</version>
     </dependency>
     <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-jackson</artifactId>
+      <version>${varve.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.jwcarman.methodical</groupId>
       <artifactId>methodical-core</artifactId>
       <version>${methodical.version}</version>
