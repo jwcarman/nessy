@@ -161,12 +161,7 @@ final class SubagentCalls {
     transactions.executeWithoutResult(status -> {
       backlog.lock(agentId);
       // A late attempt could otherwise ask again, once the call is finished and its row gone.
-      if (!AgentTasks.isDue(
-          states.apply(agentId),
-          effect.turn(),
-          effect.requestSeq(),
-          effect.callId(),
-          OutstandingAction.Phase.RUNNING)) {
+      if (!isWaitedFor(agentId, effect)) {
         return;
       }
       int added =
@@ -187,6 +182,12 @@ final class SubagentCalls {
                   effect.toolName().value())
               .update();
       if (added == 1) {
+        // Giving up takes no backlog lock. The insert waits for one that is removing the row, and
+        // the call may be over by now.
+        if (!isWaitedFor(agentId, effect)) {
+          status.setRollbackOnly();
+          return;
+        }
         jdbc.sql("UPDATE nessy_subagent_call SET answer_id = ? WHERE idempotency_key = ?")
             .params(ask.get(), key)
             .update();
@@ -195,11 +196,17 @@ final class SubagentCalls {
     afterBegin.run();
   }
 
+  private boolean isWaitedFor(AgentId agentId, AgentEffect.CallTool effect) {
+    return AgentTasks.isDue(
+        states.apply(agentId),
+        effect.turn(),
+        effect.requestSeq(),
+        effect.callId(),
+        OutstandingAction.Phase.RUNNING);
+  }
+
   /** Which call a task is waiting for another agent about, if it is. */
   Optional<IdempotencyKey> heldBy(AgentId agentId, String taskId) {
-    if (subagents.isEmpty()) {
-      return Optional.empty();
-    }
     return jdbc.sql(
             """
             SELECT idempotency_key FROM nessy_subagent_call
@@ -244,12 +251,13 @@ final class SubagentCalls {
   /** Stops looking and listening, and waits for any answer that is being given to its call. */
   void close() {
     closed.countDown();
+    // Before anything that an interrupt can cut short. One that subscribes later sees it is closed.
+    subscriptions.forEach(BlockingSubscription::cancel);
     try {
       if (looking != null) {
         // First, so that no more listeners are started.
         looking.join();
       }
-      subscriptions.forEach(BlockingSubscription::cancel);
       for (Thread listener : List.copyOf(listening.values())) {
         listener.join();
       }

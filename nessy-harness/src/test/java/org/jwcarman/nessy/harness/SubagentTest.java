@@ -718,4 +718,221 @@ class SubagentTest {
     assertThat(calls.listening()).isZero();
     assertThat(loggedAt(Level.WARN)).isEmpty();
   }
+
+  @Test
+  void a_quick_answer_does_not_warn_of_work_done_twice() {
+    listenToTheLog();
+    var server = start();
+    var harness = parent(server, relaying(ASK_A1), fraud(server, _ -> Samples.answer(VERDICT)));
+    running(harness).subagentCalls().afterBegin =
+        () -> await().atMost(LIMIT).until(() -> openCalls() == 0);
+
+    answerOf(harness.ask(agent, "A1"));
+    stop(server);
+
+    assertThat(loggedAt(Level.WARN)).isEmpty();
+  }
+
+  @Test
+  void a_close_that_is_interrupted_still_stops_the_listeners() {
+    var server = start();
+    var harness = parent(server, relaying(ASK_A1), fraud(server, SubagentTest::lookingUp));
+    harness.ask(agent, "A1");
+    var calls = running(harness).subagentCalls();
+    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && calls.listening() == 1);
+
+    Thread.currentThread().interrupt();
+    calls.close();
+    assertThat(Thread.interrupted()).isTrue();
+
+    await().atMost(Duration.ofSeconds(5)).until(() -> calls.listening() == 0);
+  }
+
+  @Test
+  void an_attempt_that_is_overtaken_by_giving_up_does_not_ask_again() throws Exception {
+    var hurried =
+        new Timing(QUICK.attempt(), Duration.ofSeconds(4), QUICK.retryPauses(), QUICK.pollEvery());
+    var server = start(hurried);
+    var never = gate();
+    var child =
+        fraud(
+            server,
+            _ -> {
+              pass(never);
+              return Samples.answer(VERDICT);
+            });
+    var harness = parent(server, relaying(ASK_A1), child);
+    var calls = running(harness).subagentCalls();
+    harness.ask(agent, "A1");
+    await().atMost(LIMIT).until(() -> awaitingReply() == 1);
+    var request =
+        history(harness).stream()
+            .filter(AgentEvent.ActionsRequested.class::isInstance)
+            .map(AgentEvent.ActionsRequested.class::cast)
+            .findFirst()
+            .orElseThrow();
+    var action = (ActionRequest.ToolCall) request.actions().getFirst();
+    var effect =
+        new AgentEffect.CallTool(
+            request.turn(), request.seq(), action.id(), action.name(), action.idempotencyKey());
+    var asks = new AtomicInteger();
+    var late =
+        new Thread(() ->
+            calls.begin(
+                agent,
+                effect,
+                AgentId.random().value().toString(),
+                () -> {
+                  asks.incrementAndGet();
+                  return "nobody";
+                }));
+
+    // Giving up has removed the row and is held before its commit. The late attempt still finds the
+    // call open, and waits for the row.
+    try (var connection = Harnesses.anotherDataSource().getConnection()) {
+      connection.setAutoCommit(false);
+      try (var row =
+          connection.prepareStatement(
+              "SELECT 1 FROM pawl_instance WHERE instance_id = ? FOR UPDATE")) {
+        row.setString(1, agent.value().toString());
+        row.executeQuery();
+      }
+      await().atMost(LIMIT).until(() -> waitingForALock("%UPDATE pawl_instance%") == 1);
+      late.start();
+      await().atMost(LIMIT).until(() -> waitingForALock("INSERT INTO nessy_subagent_call%") == 1);
+      connection.rollback();
+    }
+    late.join();
+
+    assertThat(asks).hasValue(0);
+  }
+
+  private int awaitingReply() {
+    return JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("SELECT count(*) FROM pawl_task WHERE instance_id = ? AND status = 'AWAITING_REPLY'")
+        .param(agent.value().toString())
+        .query(Integer.class)
+        .single();
+  }
+
+  private static int waitingForALock(String statement) {
+    return JdbcClient.create(Harnesses.anotherDataSource())
+        .sql(
+            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?")
+        .param(statement)
+        .query(Integer.class)
+        .single();
+  }
+
+  @Test
+  void a_question_that_cannot_be_asked_is_not_called_late() {
+    var server = start();
+    var child =
+        server.factory.createAsk(
+            childType,
+            String.class,
+            String.class,
+            config ->
+                config
+                    .instructions("You check.")
+                    .inference(new ScriptedModel(_ -> Samples.answer("fine")), OPTIONS)
+                    .inputRenderer(input -> {
+                      throw new IllegalArgumentException("no order named");
+                    }));
+    var model = relaying(new Block.ToolCall("f", "check_fraud", "{\"value\":\"A1\"}"));
+    var harness = parent(server, model, child);
+
+    answerOf(harness.ask(agent, "go"));
+
+    var results = resultsShown(model);
+    assertThat(results).hasSize(1).allMatch(ToolResult::failed);
+    assertThat(results.getFirst().text()).isEqualTo("The other agent could not be asked.");
+  }
+
+  @Test
+  void a_call_left_over_from_a_finished_turn_is_forgotten() {
+    var server = start();
+    var model = relaying(ASK_A1);
+    var harness = parent(server, model, fraud(server, SubagentTest::lookingUp));
+    var pending = harness.ask(agent, "A1");
+    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && openCalls() == 1);
+    var jdbc = JdbcClient.create(Harnesses.anotherDataSource());
+    var row =
+        jdbc.sql("SELECT * FROM nessy_subagent_call WHERE agent_type = ?")
+            .param(parentType.value())
+            .query()
+            .singleRow();
+    approveLookUp(server);
+    answerOf(pending);
+    await().atMost(LIMIT).until(() -> openCalls() == 0);
+
+    // As if giving up on the call had not seen it.
+    jdbc.sql("INSERT INTO nessy_subagent_call VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .params(List.copyOf(row.values()))
+        .update();
+    await().atMost(LIMIT).until(() -> openCalls() == 0);
+    assertThat(history(harness).stream().filter(AgentEvent.ToolSucceeded.class::isInstance))
+        .hasSize(1);
+  }
+
+  @Test
+  void an_answer_that_is_not_taken_is_given_again() {
+    var server = start();
+    var model = relaying(ASK_A1);
+    var harness = parent(server, model, fraud(server, SubagentTest::lookingUp));
+    var pending = harness.ask(agent, "A1");
+    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && openCalls() == 1);
+    var jdbc = JdbcClient.create(Harnesses.anotherDataSource());
+    await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 1);
+    var elsewhere = "elsewhere-" + agent.value();
+    var move = "UPDATE pawl_task SET instance_id = ? WHERE instance_id = ?";
+    // Out of reach, so that Pawl says nobody is waiting.
+    jdbc.sql(move).params(elsewhere, agent.value().toString()).update();
+    int before = contentsOf(jdbc);
+
+    approveLookUp(server);
+    childTurns.atLeast(1);
+    await()
+        .during(Duration.ofSeconds(2))
+        .atMost(LIMIT)
+        .until(() -> openCalls() == 1 && contentsOf(jdbc) == before);
+    jdbc.sql(move).params(agent.value().toString(), elsewhere).update();
+
+    assertThat(answerOf(pending)).isEqualTo(VERDICT);
+    assertThat(openCalls()).isZero();
+  }
+
+  private int contentsOf(JdbcClient jdbc) {
+    return jdbc.sql("SELECT count(*) FROM nessy_content WHERE agent_id = ?")
+        .param(agent.value())
+        .query(Integer.class)
+        .single();
+  }
+
+  @Test
+  void unreadable_calls_end_after_the_subagents_are_gone() {
+    var hurried =
+        new Timing(QUICK.attempt(), Duration.ofSeconds(5), QUICK.retryPauses(), QUICK.pollEvery());
+    var first = start(hurried);
+    var one = new Block.ToolCall("a", "check_fraud", "{\"order\":\"A1\"}");
+    var two = new Block.ToolCall("b", "check_fraud", "{\"order\":\"B2\"}");
+    var model = relaying(one, two);
+    var id = parent(first, model, fraud(first, SubagentTest::lookingUp)).ask(agent, "both").id();
+    await().atMost(LIMIT).until(() -> openCalls() == 2 && inbox.size() == 2);
+    stop(first);
+    JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("UPDATE pawl_task SET body = ? WHERE instance_id = ?")
+        .params(new byte[] {1, 2, 3}, agent.value().toString())
+        .update();
+
+    var second = start(hurried);
+    var harness =
+        second.factory.createAsk(
+            parentType,
+            String.class,
+            String.class,
+            config -> config.instructions("You handle returns.").inference(model, OPTIONS));
+
+    answerOf(harness.answer(id));
+  }
 }

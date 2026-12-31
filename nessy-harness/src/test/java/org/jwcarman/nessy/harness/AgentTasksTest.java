@@ -88,9 +88,9 @@ class AgentTasksTest {
             new Answers(nothing, TYPE, transactions(nothing), null, Duration.ofDays(1))),
         AgentKnowledge.of(config, null, bindings, nothing, TYPE),
         new SubagentCalls(
-            nothing,
+            approvals,
             TYPE,
-            transactions(nothing),
+            transactions(approvals),
             new Backlog(nothing, TYPE),
             Map.of(),
             id -> state),

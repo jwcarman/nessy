@@ -82,6 +82,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       "Nobody knows whether this was done. It may have been. Check before trying it again.";
   private static final String NO_MESSAGE = "The tool failed and gave no message.";
   static final String NO_SUBAGENT_ANSWER = "The other agent gave no answer in time.";
+  private static final String NOT_ASKED = "The other agent could not be asked.";
   private static final String BAD_ARGUMENTS = "The arguments did not fit: ";
   private static final String NOT_RUN = "The tool could not be run. Nothing was done.";
 
@@ -271,7 +272,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     };
   }
 
-  /** The other agent did not answer in the time there was, or could not be asked. */
+  /**
+   * Every attempt threw, so the other agent could not be asked. Otherwise no answer came in the
+   * time there was, whether or not an attempt that never reported back had asked.
+   */
   private Optional<AgentCommand> unanswered(
       AgentId agentId, AgentEffect.CallTool call, AbandonedTask<AgentTask> abandoned) {
     if (!isDue(
@@ -284,13 +288,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         agentId.value(),
         call.toolName().value(),
         why(abandoned));
+    var threw = abandoned instanceof AbandonedTask.Failed<AgentTask>;
     return Optional.of(
         failedCall(
             call.turn(),
             call.requestSeq(),
             call.callId(),
-            CallFailure.PAST_DEADLINE,
-            NO_SUBAGENT_ANSWER));
+            threw ? CallFailure.FAILED : CallFailure.PAST_DEADLINE,
+            threw ? NOT_ASKED : NO_SUBAGENT_ANSWER));
   }
 
   /**
@@ -658,15 +663,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         effect,
         context.taskId(),
         () -> question.apply(new AgentId(effect.idempotencyKey().value())));
-    // The answer may be here already.
-    if (!isDue(
-        agentId,
-        effect.turn(),
-        effect.requestSeq(),
-        effect.callId(),
-        OutstandingAction.Phase.RUNNING)) {
-      return TaskOutcome.done();
-    }
+    // If the answer is here already, Pawl has dropped the task and this.
     return TaskOutcome.tellAndAwaitReply(
         new AgentCommand.DeferToolCall(
             effect.turn(), effect.requestSeq(), effect.callId(), context.deadline()));
