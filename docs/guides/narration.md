@@ -43,6 +43,13 @@ attached to the engine once the context has started.
 
 ## After the commit, off the fold, in order
 
+This section is about the direct and queued harnesses. `TellHarness` and
+`AskHarness`, in `nessy-harness`, also tell a saved event only after it
+commits, but two saved events of one agent may arrive out of order.
+`position().seq()` puts them in order. A live signal can arrive before the
+event that says its turn started. Where several servers run these agents, a
+server's listeners hear only what that server tells.
+
 A listener hears an event only after the step that wrote it has committed.
 The doors write an agent's events in short locked steps, which on a database
 are transactions, and what a step narrates is held until the step returns.
@@ -300,9 +307,9 @@ projection: it adds the `Usage` of every event that records a model call.
 
 ## Streams for a browser
 
-`nessy-narration-odyssey` is a listener that publishes every event to an
+`nessy-narration-odyssey` is a listener that publishes every `Narrated` to an
 [Odyssey](https://github.com/jwcarman/odyssey) stream named
-`nessy/<type>/<id>`, one per agent, typed as `OdysseyStream<Narration>`. A
+`nessy/<type>/<id>`, one per agent, typed as `OdysseyStream<Narrated>`. A
 stream outlives the process and remembers its entries, so a browser that
 reconnects picks up where it left off:
 
@@ -315,8 +322,33 @@ public SseEmitter events(@PathVariable String id,
 ```
 
 The browser sends `Last-Event-ID` on reconnect by itself, so resuming is one
-line. The stream holds what listeners were told, so it holds only steps that
-committed, in the order they committed. In a Boot application with an `Odyssey` bean present, `AgentStreams`
+line.
+
+The data of each entry is the whole `Narrated`, as JSON. The SSE event name is
+the kind, the same as `event.type`:
+
+```json
+{
+  "agentType": {"value": "reporter"},
+  "agentId": {"value": "7b815739-8b1f-4c2a-b323-5d2ff8611258"},
+  "event": {"type": "call-finished", "callId": "a",
+            "idempotencyKey": "fd94d069-2afe-456e-9182-1992dbf7e3c6"},
+  "position": {"seq": 4, "at": "2026-12-31T18:20:57.123Z"}
+}
+```
+
+`position` is `null` for a live signal. A saved event has one, with its `seq`
+in the agent's history.
+
+- The stream holds what listeners were told. From `TellHarness` and
+  `AskHarness`, saved events may arrive out of order. `position.seq` sorts them,
+  and a page that sorts by it is right for every harness.
+- A live signal can arrive before the event that says its turn started.
+- A server's listeners alone do not hear what other servers do. Where several
+  servers run the agents, give each the narrator and one journal that they all
+  share: the shared journal has all of it.
+
+In a Boot application with an `Odyssey` bean present, `AgentStreams`
 and the `OdysseyNarrator` are auto-configured, and the narrator is attached
 as a listener like any other bean. Retention is `nessy.narration.odyssey.*`:
 a day of inactivity and a day per entry by default, an hour once a stream

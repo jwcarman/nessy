@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- **The Odyssey stream carries `Narrated`, not `Narration`.** `AgentStreams.stream` returns
+  `OdysseyStream<Narrated>`. The JSON of each entry holds `agentType`, `agentId`, `event` and
+  `position`, so a page reads the event from `event`, and a saved event's number from
+  `position.seq`. Entries journaled before cannot be read back.
 - **An approval request's facts are now its evidence.** `ApprovalRequest.facts()` and `fact(...)` are
   `evidence()` and `evidence(...)`, and `StoryContent.approvalFacts` is `approvalEvidence`. The same
   goes for the `facts` of `ToolApproved`, `ToolDenied`, `ToolFailed`, `ApprovalDeferred` and

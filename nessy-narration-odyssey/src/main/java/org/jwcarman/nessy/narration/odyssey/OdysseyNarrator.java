@@ -27,10 +27,13 @@ import org.jwcarman.nessy.api.NarrationListener;
  * <em>resumable</em>: a page that was closed asks for everything after the last event it saw and
  * gets it, which no fan-out held in memory can offer.
  *
- * <p><b>What is written.</b> The event itself, as its JSON: a {@code type} naming the kind, then
- * its fields as Jackson sees the record -- a {@code CallId} is its string, a {@code TurnId} its
- * number. The SSE event name is that same kind, so a browser can listen for {@code content-delta}
- * and a subscriber with a mapper of its own gets the event back typed.
+ * <p><b>What is written.</b> The {@link Narrated} it was handed, as its JSON: {@code agentType} and
+ * {@code agentId}, each an object with a {@code value}; {@code event}, with a {@code type} naming
+ * the kind and then its fields; and {@code position}, with the {@code seq} of a saved event in the
+ * agent's history and the time {@code at} which it was saved, or null for a live signal. Saved
+ * events may arrive out of order, and {@code position.seq} puts them in order. The SSE event name
+ * is the kind, so a browser can listen for {@code content-delta}, and a subscriber with a mapper of
+ * its own reads the whole back as a {@link Narrated}.
  */
 public class OdysseyNarrator implements NarrationListener {
 
@@ -42,8 +45,8 @@ public class OdysseyNarrator implements NarrationListener {
 
   @Override
   public void on(Narrated narrated) {
-    Narration event = narrated.event();
-    streams.stream(narrated.agentType(), narrated.agentId()).publish(nameOf(event), event);
+    streams.stream(narrated.agentType(), narrated.agentId())
+        .publish(nameOf(narrated.event()), narrated);
   }
 
   /**

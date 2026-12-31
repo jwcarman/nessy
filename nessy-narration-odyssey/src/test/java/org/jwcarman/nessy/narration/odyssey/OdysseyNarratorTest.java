@@ -17,6 +17,7 @@ package org.jwcarman.nessy.narration.odyssey;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -30,6 +31,8 @@ import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.FailureKind;
 import org.jwcarman.nessy.api.Narrated;
 import org.jwcarman.nessy.api.Narration;
+import org.jwcarman.nessy.api.Seq;
+import org.jwcarman.nessy.api.Tokens;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.api.tool.CallId;
@@ -92,18 +95,95 @@ class OdysseyNarratorTest {
   void an_event_lands_on_the_stream_named_for_the_agent() {
     narrator.on(Narrated.live(CHAT, ONE, new Narration.Thinking()));
     assertThat(only().stream()).isEqualTo("nessy/chat/" + ONE.value());
-    assertThat(only().type()).isEqualTo(Narration.class);
-    assertThat(only().data()).isEqualTo(new Narration.Thinking());
+    assertThat(only().type()).isEqualTo(Narrated.class);
+    assertThat(only().data()).isEqualTo(Narrated.live(CHAT, ONE, new Narration.Thinking()));
     assertThat(odyssey.lastTtl).isEqualTo(A_DAY);
   }
 
   @Test
-  @DisplayName("the event name is the kind, and the event goes as it is")
+  @DisplayName("a live signal is published under its kind, as it came, with no position")
   void a_delta_is_published_under_its_kind() {
-    Narration.ContentDelta delta = new Narration.ContentDelta("hel");
-    narrator.on(Narrated.live(CHAT, ONE, delta));
+    Narrated delta = Narrated.live(CHAT, ONE, new Narration.ContentDelta("hel"));
+    narrator.on(delta);
     assertThat(only().eventName()).isEqualTo("content-delta");
-    assertThat(only().data()).isEqualTo(delta);
+    assertThat(only().data()).isSameAs(delta);
+    assertThat(((Narrated) only().data()).position()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("a story event is published as it came, with its position")
+  void a_story_event_is_published_with_its_position() {
+    Narrated answered =
+        Narrated.story(
+            CHAT,
+            ONE,
+            new Narration.Answered(new TurnId(1), false, Usage.unreported()),
+            Seq.of(7),
+            Instant.EPOCH);
+    narrator.on(answered);
+    assertThat(only().eventName()).isEqualTo("answered");
+    assertThat(only().data()).isSameAs(answered);
+    assertThat(((Narrated) only().data()).position())
+        .contains(new Narrated.Position(Seq.of(7), Instant.EPOCH));
+  }
+
+  @Test
+  @DisplayName("on the wire the event is inside its envelope, and the position beside it")
+  void the_json_of_a_story_event_holds_the_event_and_its_position() {
+    JsonNode json = mapper.valueToTree(wrapped(new Narration.Terminated()));
+    assertThat(json.path("agentType").path("value").asString()).isEqualTo("chat");
+    assertThat(json.path("agentId").path("value").asString()).isEqualTo(ONE.value().toString());
+    assertThat(json.path("event").path("type").asString()).isEqualTo("terminated");
+    assertThat(json.path("position").path("seq").asLong()).isEqualTo(3);
+    assertThat(json.path("position").path("at").asString()).isEqualTo("1970-01-01T00:00:00Z");
+    assertThat(mapper.valueToTree(wrapped(new Narration.Thinking())).path("position").isNull())
+        .isTrue();
+  }
+
+  @Test
+  @DisplayName("every kind reads back as it was published, position or none")
+  void every_kind_round_trips_as_narrated() {
+    for (Narration event : EVERY_KIND) {
+      Narrated narrated = wrapped(event);
+      String json = mapper.writeValueAsString(narrated);
+      assertThat(mapper.readValue(json, Narrated.class)).as(json).isEqualTo(narrated);
+    }
+  }
+
+  @Test
+  @DisplayName("what a model call cost and who decided read back too")
+  void counted_usage_and_a_named_decider_round_trip() {
+    Usage counted =
+        new Usage("m", Tokens.of(1), Tokens.of(2), Tokens.none(), Tokens.none(), Tokens.of(5));
+    for (Narration event :
+        List.of(
+            new Narration.Answered(new TurnId(1), true, counted),
+            new Narration.CallApproved(new CallId("c"), KEY, Optional.of("ann")))) {
+      Narrated narrated = wrapped(event);
+      String json = mapper.writeValueAsString(narrated);
+      assertThat(mapper.readValue(json, Narrated.class)).as(json).isEqualTo(narrated);
+    }
+  }
+
+  @Test
+  @DisplayName("a live signal reads back with no position when a mapper leaves empty values out")
+  void a_missing_position_reads_back_as_none() {
+    Narrated live = wrapped(new Narration.Thinking());
+    JsonMapper sparse =
+        JsonMapper.builder()
+            .changeDefaultPropertyInclusion(
+                include -> include.withValueInclusion(JsonInclude.Include.NON_ABSENT))
+            .build();
+    String json = sparse.writeValueAsString(live);
+    assertThat(json).doesNotContain("position");
+    assertThat(sparse.readValue(json, Narrated.class)).isEqualTo(live);
+  }
+
+  private static Narrated wrapped(Narration event) {
+    return switch (event) {
+      case Narration.Story story -> Narrated.story(CHAT, ONE, story, Seq.of(3), Instant.EPOCH);
+      case Narration.Live live -> Narrated.live(CHAT, ONE, live);
+    };
   }
 
   @Test

@@ -105,7 +105,9 @@ class OdysseyNarrationAutoConfigurationTest {
       narrator.on(Narrated.live(new AgentType("chat"), agentId, new Narration.ContentDelta("hi")));
       assertThat(
               context.getBean(AgentStreams.class).stream(new AgentType("chat"), agentId)
-                  .publish("terminated", new Narration.Terminated()))
+                  .publish(
+                      "thinking",
+                      Narrated.live(new AgentType("chat"), agentId, new Narration.Thinking())))
           .isNotBlank();
     });
   }

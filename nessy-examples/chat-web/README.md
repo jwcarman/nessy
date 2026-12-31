@@ -33,7 +33,10 @@ turn has answered. A streaming provider's words arrive on it as
 `content-delta` events while they are written; the `answered` event carries
 no words, and the page reads the finished answer from the agent's state. The
 stream is `GET /api/agents/{id}/events`. It is journaled. A browser that reconnects with `Last-Event-ID`
-catches up on what it missed.
+catches up on what it missed. The data of each entry is a `Narrated` as JSON:
+the agent's type and id, the `event`, and for a saved event a `position` with
+its `seq` in the agent's history. Saved events may arrive out of order, and
+`position.seq` sorts them.
 
 **Messages sent while the agent is working are batched.** They wait in the
 agent's queue and are given to it together, as one message: joined with a

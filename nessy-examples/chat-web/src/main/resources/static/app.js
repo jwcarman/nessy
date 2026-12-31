@@ -1036,7 +1036,7 @@ function listen() {
     source.addEventListener(name, (e) => {
       heard = true;
       const handler = handlers[name];
-      if (handler) queue(() => handler(JSON.parse(e.data)));
+      if (handler) queue(() => handler(JSON.parse(e.data).event));
     });
   }
   source.onerror = () => {
