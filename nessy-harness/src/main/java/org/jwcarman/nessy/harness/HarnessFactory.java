@@ -20,7 +20,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -28,6 +30,7 @@ import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.pawl.Pawl;
 import org.jwcarman.pawl.postgres.PostgresStorage;
 import org.jwcarman.substrate.mailbox.MailboxFactory;
+import org.jwcarman.varve.Schema;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -147,9 +150,11 @@ public final class HarnessFactory implements AutoCloseable {
   /**
    * Makes the harness for one kind of agent that is asked and has no knowledge.
    *
-   * @param outputType what it answers, which must be {@code String}
+   * @param outputType what it answers. For {@code String} the model writes plain text. For any
+   *     other type the model is given its schema, in place of any in the options, and an answer
+   *     that does not fit is {@link AskOutcome.Failed}.
    * @throws IllegalArgumentException as {@link #create(AgentType, Class, Class, Customizer)} does,
-   *     if the output is not a {@code String}, or if the mailboxes will not keep an answer as long
+   *     if the output type cannot be described, or if the mailboxes will not keep an answer as long
    *     as asked
    * @throws IllegalStateException if this factory was given no mailboxes
    */
@@ -165,7 +170,8 @@ public final class HarnessFactory implements AutoCloseable {
    * Makes the harness for one kind of agent that is asked and has knowledge, as {@link
    * #create(AgentType, Class, Class, Customizer)} describes it.
    *
-   * @param outputType what it answers, which must be {@code String}
+   * @param outputType what it answers, as for {@link #createAsk(AgentType, Class, Class,
+   *     Customizer)}
    * @throws IllegalArgumentException as {@link #createAsk(AgentType, Class, Class, Customizer)}
    *     does, and if the facts are not such a family
    * @throws IllegalStateException if this factory was given no mailboxes
@@ -185,7 +191,7 @@ public final class HarnessFactory implements AutoCloseable {
       Class<I> inputType,
       FactFamily<F> family,
       Customizer<HarnessConfig<I, F>> customizer) {
-    var config = configure(type, inputType, family, customizer);
+    var config = configure(type, inputType, family, customizer, Optional.empty());
     if (config.answersKept != null) {
       throw new IllegalArgumentException(
           type.value() + " is told, so it has no answers to keep: use createAsk(..)");
@@ -204,14 +210,18 @@ public final class HarnessFactory implements AutoCloseable {
       throw new IllegalStateException(
           "an agent that is asked needs a MailboxFactory: give one to HarnessFactory.of(..)");
     }
+    Optional<Schema> schema = Optional.empty();
+    Function<String, O> reading = outputType::cast;
     if (outputType != String.class) {
-      throw new IllegalArgumentException("an answer can only be a String");
+      var shape = JsonShape.of(outputType);
+      schema = Optional.of(shape.schema());
+      reading = shape::read;
     }
-    var config = configure(type, inputType, family, customizer);
+    var config = configure(type, inputType, family, customizer, schema);
     var answers = answers(type, config.answersKept == null ? ANSWERS_KEPT : config.answersKept);
     answers.probe();
     var agents = start(type, inputType, family, config, answers, new Reports(true, false));
-    var harness = new RunningAskHarness<>(type, agents, outputType, answers, timing.pollEvery());
+    var harness = new RunningAskHarness<>(type, agents, reading, answers, timing.pollEvery());
     asked.add(harness);
     return harness;
   }
@@ -234,12 +244,14 @@ public final class HarnessFactory implements AutoCloseable {
 
   /**
    * @param family its facts, or null if it has no knowledge
+   * @param answerSchema the shape its answers must have, if they are not plain text
    */
   private <I, F> HarnessConfig<I, F> configure(
       AgentType type,
       Class<I> inputType,
       FactFamily<F> family,
-      Customizer<HarnessConfig<I, F>> customizer) {
+      Customizer<HarnessConfig<I, F>> customizer,
+      Optional<Schema> answerSchema) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(inputType, "inputType");
     if (closed) {
@@ -259,6 +271,7 @@ public final class HarnessFactory implements AutoCloseable {
     if (family == null && (config.factsFromInput != null || config.knowledgeRenderer != null)) {
       throw new IllegalArgumentException(type.value() + " uses facts but names no type of facts");
     }
+    answerSchema.ifPresent(shape -> config.options = config.options.withAnswerSchema(shape));
     config.provider.validate(config.options);
     return config;
   }

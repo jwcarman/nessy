@@ -48,11 +48,13 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnStats;
+import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.harness.Harnesses.Server;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceResult;
+import org.jwcarman.varve.Schema;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.TransactionStatus;
@@ -63,6 +65,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AskHarnessTest {
+
+  record Verdict(boolean fraud, String why, Optional<String> note) {}
 
   private final AgentType type = Harnesses.freshType();
   private final AgentId agent = AgentId.random();
@@ -765,11 +769,105 @@ class AskHarnessTest {
     }
 
     @Test
-    void an_answer_can_only_be_a_string_so_far() {
+    void an_answer_of_a_type_with_no_value_is_refused() {
       var factory = server().factory;
 
-      assertThatThrownBy(() -> factory.createAsk(type, String.class, Integer.class, config))
+      assertThatThrownBy(() -> factory.createAsk(type, String.class, Void.class, config))
           .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Nested
+  class A_typed_answer {
+
+    private static final String FITS = "{\"fraud\":true,\"why\":\"twice\",\"note\":null}";
+
+    private final Verdict verdict = new Verdict(true, "twice", Optional.empty());
+
+    private AskHarness<String, Verdict> judged(
+        ScriptedModel model, Customizer<HarnessConfig<String, Void>> more) {
+      return server()
+          .factory
+          .createAsk(
+              type,
+              String.class,
+              Verdict.class,
+              config -> {
+                config.instructions("You judge.").inference(model, OPTIONS);
+                more.customize(config);
+              });
+    }
+
+    private AskHarness<String, Verdict> judged(ScriptedModel model) {
+      return judged(model, Customizer.withDefaults());
+    }
+
+    private Optional<Schema> verdictSchema() {
+      return Optional.of(JsonShape.of(Verdict.class).schema());
+    }
+
+    @Test
+    void a_typed_answer_comes_back() {
+      var model = new ScriptedModel(saying(FITS));
+
+      var outcome = get(judged(model).ask(agent, "well?"));
+
+      assertThat(value(outcome)).isEqualTo(verdict);
+      assertThat(model.asked)
+          .isNotEmpty()
+          .allSatisfy(options -> assertThat(options.answerSchema()).isEqualTo(verdictSchema()));
+    }
+
+    @Test
+    void plain_text_is_asked_for_without_a_schema() {
+      var model = new ScriptedModel(saying("fine"));
+
+      get(asked(server(), model).ask(agent, "well?"));
+
+      assertThat(model.asked)
+          .isNotEmpty()
+          .allSatisfy(options -> assertThat(options.answerSchema()).isEmpty());
+    }
+
+    @Test
+    void an_answer_that_does_not_fit_is_failed_and_not_asked_for_again() {
+      var model = new ScriptedModel(saying("{\"fraud\":true}"));
+      var pending = judged(model).ask(agent, "well?");
+
+      var outcome = get(pending);
+      var heard = listening(pending);
+      awaitHearing(heard);
+
+      assertThat(outcome)
+          .isInstanceOfSatisfying(
+              AskOutcome.Failed.class,
+              failed -> {
+                assertThat(failed.reason()).startsWith("the answer did not fit: ").contains("why");
+                assertThat(failed.stats().modelCalls()).isEqualTo(1);
+              });
+      assertThat(heard).containsExactly(outcome);
+      await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
+      assertThat(model.shown).hasSize(1);
+    }
+
+    @Test
+    void the_schema_is_given_with_tools_too() {
+      var calls = new AtomicBoolean();
+      var model =
+          new ScriptedModel(context -> {
+            if (calls.compareAndSet(false, true)) {
+              return Samples.calls(Harnesses.call("a", "read"));
+            }
+            return Samples.answer(FITS);
+          });
+      var harness = judged(model, config -> config.tools(Harnesses.echo("read"), Approver.allow()));
+
+      var outcome = get(harness.ask(agent, "well?"));
+
+      assertThat(value(outcome)).isEqualTo(verdict);
+      assertThat(model.asked)
+          .hasSize(2)
+          .allSatisfy(options -> assertThat(options.answerSchema()).isEqualTo(verdictSchema()));
     }
   }
 }

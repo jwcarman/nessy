@@ -41,6 +41,8 @@
     <pawl.version>0.2.0</pawl.version>
     <methodical.version>0.16.1</methodical.version>
     <substrate.version>0.13.0-SNAPSHOT</substrate.version>
+    <!-- Varve's own, so an application that uses its annotated tools sees one version. -->
+    <swagger-annotations.version>3.0.0</swagger-annotations.version>
     <!-- A @ToolMethod calls each argument by the name of its method parameter. -->
     <maven.compiler.parameters>true</maven.compiler.parameters>
   </properties>
@@ -89,6 +91,34 @@
       <groupId>org.jwcarman.methodical</groupId>
       <artifactId>methodical-core</artifactId>
       <version>${methodical.version}</version>
+    </dependency>
+    <!-- The schema of a typed answer, and the check of what a model wrote against it. -->
+    <dependency>
+      <groupId>org.jwcarman.methodical</groupId>
+      <artifactId>methodical-schema</artifactId>
+      <version>${methodical.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.methodical</groupId>
+      <artifactId>methodical-schema-validation</artifactId>
+      <version>${methodical.version}</version>
+    </dependency>
+    <!-- What an application describes and limits the parts of an answer with, and what reads them.
+         Methodical leaves these to whoever uses them. -->
+    <dependency>
+      <groupId>io.swagger.core.v3</groupId>
+      <artifactId>swagger-annotations</artifactId>
+      <version>${swagger-annotations.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.validation</groupId>
+      <artifactId>jakarta.validation-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.github.victools</groupId>
+      <artifactId>jsonschema-module-swagger-2</artifactId>
+      <version>${victools.version}</version>
+      <scope>runtime</scope>
     </dependency>
     <dependency>
       <groupId>org.jwcarman.pawl</groupId>

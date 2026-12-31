@@ -26,6 +26,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.substrate.BlockingSubscription;
@@ -47,24 +48,26 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
 
   private final AgentType type;
   private final RunningTellHarness<I> agents;
-  private final Class<O> outputType;
+  private final Function<String, O> reading;
   private final Answers answers;
   private final Duration pause;
   private final CountDownLatch closed = new CountDownLatch(1);
   private final Set<BlockingSubscription<String>> listening = ConcurrentHashMap.newKeySet();
 
   /**
+   * @param reading makes the answer of what the model wrote, and throws {@link
+   *     IllegalArgumentException} if that does not fit, saying why
    * @param pause how long a listener waits before it looks again, when looking failed
    */
   RunningAskHarness(
       AgentType type,
       RunningTellHarness<I> agents,
-      Class<O> outputType,
+      Function<String, O> reading,
       Answers answers,
       Duration pause) {
     this.type = type;
     this.agents = agents;
-    this.outputType = outputType;
+    this.reading = reading;
     this.answers = answers;
     this.pause = pause;
   }
@@ -88,10 +91,19 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
 
   AskOutcome<O> outcome(StoredAnswer stored) {
     return switch (stored.kind()) {
-      case ANSWERED -> new AskOutcome.Answered<>(outputType.cast(stored.body()), stored.stats());
+      case ANSWERED -> answered(stored);
       case REFUSED -> new AskOutcome.Refused<>(stored.body(), stored.stats());
       case FAILED -> new AskOutcome.Failed<>(stored.body(), stored.stats());
     };
+  }
+
+  /** The answer is read each time it is looked at, from what the model wrote. */
+  private AskOutcome<O> answered(StoredAnswer stored) {
+    try {
+      return new AskOutcome.Answered<>(reading.apply(stored.body()), stored.stats());
+    } catch (IllegalArgumentException e) {
+      return new AskOutcome.Failed<>("the answer did not fit: " + e.getMessage(), stored.stats());
+    }
   }
 
   @Override
