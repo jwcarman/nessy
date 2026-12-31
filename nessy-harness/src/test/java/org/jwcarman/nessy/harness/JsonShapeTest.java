@@ -16,20 +16,28 @@
 package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The schema of a type, and reading what a model wrote for it. */
@@ -68,6 +76,114 @@ class JsonShapeTest {
     }
   }
 
+  record Asserting(int count) {
+    Asserting {
+      if (count > 3) {
+        throw new AssertionError("too many");
+      }
+    }
+  }
+
+  record Labels(Map<String, Optional<String>> labels) {}
+
+  record Anything(Object found) {}
+
+  sealed interface Untagged permits Yes, No {}
+
+  record Yes(String why) implements Untagged {}
+
+  record No(String why) implements Untagged {}
+
+  record Holds(Untagged verdict) {}
+
+  record InOptional(Optional<Untagged> verdict) {}
+
+  record InList(List<Untagged> verdicts) {}
+
+  record InMap(Map<String, Untagged> verdicts) {}
+
+  abstract static class Base {
+    public String why;
+  }
+
+  /** Its one subtype is itself an interface, so there is no class to make. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+  sealed interface Hollow permits Middle {}
+
+  non-sealed interface Middle extends Hollow {}
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+  abstract static class Unregistered {}
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+  @JsonSubTypes(@JsonSubTypes.Type(value = Wraps.class, name = "wraps"))
+  sealed interface Outer {}
+
+  record Wraps(Untagged inner) implements Outer {}
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS)
+  @JsonSubTypes(@JsonSubTypes.Type(Classed.class))
+  sealed interface ByClass permits Classed {}
+
+  record Classed(String why) implements ByClass {}
+
+  record TaggedWhereHeld(
+      @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+          @JsonSubTypes(@JsonSubTypes.Type(value = Yes.class, name = "yes"))
+          Untagged verdict,
+      @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+          @JsonSubTypes(@JsonSubTypes.Type(value = Yes.class, name = "yes"))
+          List<Untagged> others) {}
+
+  static final class Made {
+    final String why;
+
+    private Made(String why) {
+      this.why = why;
+    }
+
+    @JsonCreator
+    static Made of(String why) {
+      return new Made(why);
+    }
+  }
+
+  interface Factory {
+    @JsonCreator
+    static Factory of(String why) {
+      return new Factory() {};
+    }
+  }
+
+  @JsonDeserialize(using = OwnReader.class)
+  interface SelfRead {}
+
+  static final class OwnReader extends ValueDeserializer<SelfRead> {
+    @Override
+    public SelfRead deserialize(JsonParser parser, DeserializationContext context) {
+      return new SelfRead() {};
+    }
+  }
+
+  record AsGiven(@JsonDeserialize(as = Yes.class) Untagged verdict) {}
+
+  record Everything(
+      Object anything,
+      JsonNode node,
+      Map<String, Object> map,
+      List<String> list,
+      Collection<Integer> collection,
+      Number number,
+      CharSequence text,
+      Made made,
+      Factory factory,
+      SelfRead own,
+      AsGiven asGiven,
+      Node tree,
+      Optional<Pet> pet,
+      Map<String, List<Pet>> pets,
+      ByClass byClass) {}
+
   private static JsonNode schema(Class<?> type) {
     return JsonMapper.shared().readTree(JsonShape.of(type).schema().json());
   }
@@ -101,6 +217,73 @@ class JsonShapeTest {
         assertThat(schema.get("properties").get("value").has("$defs"))
             .as(type.getSimpleName())
             .isFalse();
+      }
+    }
+
+    @Test
+    void a_type_that_could_never_be_read_is_refused() {
+      assertThatThrownBy(() -> JsonShape.of(Untagged.class))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> JsonShape.of(Holds.class))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void the_refusal_names_the_type_that_cannot_be_read() {
+      assertThatThrownBy(() -> JsonShape.of(Holds.class))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining(Untagged.class.getName());
+    }
+
+    @Test
+    void such_a_type_is_found_wherever_it_is_held() {
+      for (Class<?> type :
+          List.of(
+              InOptional.class,
+              InList.class,
+              InMap.class,
+              Untagged[].class,
+              Outer.class,
+              Base.class,
+              Runnable.class)) {
+        assertThatThrownBy(() -> JsonShape.of(type))
+            .as(type.getSimpleName())
+            .isInstanceOf(IllegalArgumentException.class);
+      }
+    }
+
+    @Test
+    void a_tagged_type_with_no_class_that_jackson_knows_is_refused() {
+      for (Class<?> type : List.of(Hollow.class, Unregistered.class)) {
+        assertThatThrownBy(() -> JsonShape.of(type))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining(type.getName());
+      }
+    }
+
+    @Test
+    void what_jackson_can_read_is_accepted() {
+      for (Class<?> type :
+          List.of(
+              Object.class,
+              JsonNode.class,
+              Map.class,
+              List.class,
+              Collection.class,
+              Number.class,
+              CharSequence.class,
+              Made.class,
+              Factory.class,
+              SelfRead.class,
+              AsGiven.class,
+              TaggedWhereHeld.class,
+              ByClass.class,
+              Node.class,
+              Pet.class,
+              Everything.class)) {
+        assertThatCode(() -> JsonShape.of(type))
+            .as(type.getSimpleName())
+            .doesNotThrowAnyException();
       }
     }
 
@@ -171,6 +354,29 @@ class JsonShapeTest {
       var described = JsonShape.of(Described.class).read("{\"price\":0.10000000000000000001}");
 
       assertThat(described.price()).isEqualTo(new BigDecimal("0.10000000000000000001"));
+    }
+
+    @Test
+    void an_error_the_type_itself_throws_is_not_fitting() {
+      var shape = JsonShape.of(Asserting.class);
+
+      assertThatThrownBy(() -> shape.read("{\"count\":4}"))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void a_map_entry_whose_value_is_null_is_kept() {
+      var read = JsonShape.of(Labels.class).read("{\"labels\":{\"a\":null,\"b\":\"x\"}}");
+
+      assertThat(read.labels())
+          .containsOnly(Map.entry("a", Optional.empty()), Map.entry("b", Optional.of("x")));
+    }
+
+    @Test
+    void a_null_the_schema_allows_in_a_required_property_fits() {
+      var read = JsonShape.of(Anything.class).read("{\"found\":null}");
+
+      assertThat(read).isEqualTo(new Anything(null));
     }
 
     @Test

@@ -26,7 +26,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -37,9 +36,8 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code {"value": …}}, with the schema's {@code $defs} at the root so that its references still
  * resolve.
  *
- * <p>A property that is {@code null} is taken as absent, since some vendors make every optional
- * property one that must be written and may be {@code null}. A {@code null} item of an array is
- * kept.
+ * <p>The schema of an {@code Optional} or {@code @Nullable} property also allows {@code null},
+ * since some vendors make every optional property one that must be written.
  *
  * @param <T> the type
  */
@@ -76,10 +74,12 @@ final class JsonShape<T> {
   }
 
   /**
-   * @throws IllegalArgumentException if the type cannot be described
+   * @throws IllegalArgumentException if the type cannot be described, or is or holds one that could
+   *     never be read
    */
   static <T> JsonShape<T> of(Class<T> type) {
     ObjectNode described = SCHEMAS.forReading(type);
+    ReadableTypes.require(MAPPER, type);
     boolean object = OBJECT.equals(described.path(TYPE).asString(""));
     return new JsonShape<>(type, object ? described : wrap(described), !object);
   }
@@ -113,7 +113,6 @@ final class JsonShape<T> {
   T read(String json) {
     try {
       JsonNode written = MAPPER.readTree(json);
-      removeNulls(written);
       List<SchemaViolation> violations = validator.validate(written);
       if (!violations.isEmpty()) {
         throw new IllegalArgumentException(SchemaValidator.describe(violations));
@@ -123,18 +122,9 @@ final class JsonShape<T> {
       throw e;
     } catch (JacksonException e) {
       throw new IllegalArgumentException(e.getOriginalMessage(), e);
-    } catch (RuntimeException e) {
+    } catch (RuntimeException | AssertionError e) {
       // Whatever the type throws while it is made is one more way of not fitting.
       throw new IllegalArgumentException(String.valueOf(e.getMessage()), e);
-    }
-  }
-
-  private static void removeNulls(JsonNode node) {
-    if (node instanceof ObjectNode object) {
-      object.properties().removeIf(property -> property.getValue().isNull());
-      object.forEach(JsonShape::removeNulls);
-    } else if (node instanceof ArrayNode array) {
-      array.forEach(JsonShape::removeNulls);
     }
   }
 }

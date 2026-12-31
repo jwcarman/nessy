@@ -53,6 +53,9 @@ import org.jwcarman.nessy.harness.Harnesses.Server;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
+import org.jwcarman.varve.InferenceNarrator;
+import org.jwcarman.varve.InferenceOptions;
+import org.jwcarman.varve.InferenceProvider;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.Schema;
 import org.slf4j.LoggerFactory;
@@ -804,6 +807,42 @@ class AskHarnessTest {
 
     private Optional<Schema> verdictSchema() {
       return Optional.of(JsonShape.of(Verdict.class).schema());
+    }
+
+    @Test
+    void a_model_that_will_not_take_the_schema_refuses_the_harness() {
+      var factory = server().factory;
+      var model =
+          new InferenceProvider() {
+            @Override
+            public String vendor() {
+              return "plain";
+            }
+
+            @Override
+            public void validate(InferenceOptions options) {
+              if (options.answerSchema().isPresent()) {
+                throw new IllegalArgumentException("no schemas here");
+              }
+            }
+
+            @Override
+            public InferenceResult infer(InferenceContext context, InferenceOptions options) {
+              throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public InferenceResult infer(
+                InferenceContext context, InferenceOptions options, InferenceNarrator narrator) {
+              throw new UnsupportedOperationException();
+            }
+          };
+      Customizer<HarnessConfig<String, Void>> plain =
+          config -> config.instructions("You judge.").inference(model, OPTIONS);
+
+      assertThatThrownBy(() -> factory.createAsk(type, String.class, Verdict.class, plain))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage("no schemas here");
     }
 
     @Test
