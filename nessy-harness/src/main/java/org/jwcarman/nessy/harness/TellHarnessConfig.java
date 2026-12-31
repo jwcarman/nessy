@@ -34,8 +34,9 @@ import org.jwcarman.varve.tool.ToolSource;
  * What one kind of agent is made of. Instructions and a model are needed.
  *
  * @param <I> what its agents are told
+ * @param <F> its family of facts, or {@link Void} if they are told none and can learn none
  */
-public final class TellHarnessConfig<I> {
+public final class TellHarnessConfig<I, F> {
 
   String instructions;
   InferenceProvider provider;
@@ -43,25 +44,26 @@ public final class TellHarnessConfig<I> {
   InputRenderer<I> renderer = InputRenderer.asString();
   TurnPolicy turnPolicy = TurnPolicy.calls(20, 25);
   BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
-  final List<Bindings.Offer> tools = new ArrayList<>();
-  final List<ApprovalEnricher> enrichers = new ArrayList<>();
-  KnowledgeConfig<I, ?> knowledge;
+  final List<Bindings.Offer<F>> tools = new ArrayList<>();
+  final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
+  BiConsumer<I, InputContext<F>> factsFromInput;
+  KnowledgeRenderer<F> knowledgeRenderer;
 
   TellHarnessConfig() {}
 
-  public TellHarnessConfig<I> instructions(String text) {
+  public TellHarnessConfig<I, F> instructions(String text) {
     this.instructions = text;
     return this;
   }
 
-  public TellHarnessConfig<I> inference(InferenceProvider model, InferenceOptions settings) {
+  public TellHarnessConfig<I, F> inference(InferenceProvider model, InferenceOptions settings) {
     this.provider = Objects.requireNonNull(model, "provider");
     this.options = Objects.requireNonNull(settings, "options");
     return this;
   }
 
   /** How an input becomes content. Unless told otherwise, the model reads its string. */
-  public TellHarnessConfig<I> inputRenderer(InputRenderer<I> inputRenderer) {
+  public TellHarnessConfig<I, F> inputRenderer(InputRenderer<I> inputRenderer) {
     this.renderer = Objects.requireNonNull(inputRenderer, "inputRenderer");
     return this;
   }
@@ -70,78 +72,96 @@ public final class TellHarnessConfig<I> {
    * How long a turn may go on. Unless told otherwise, the model must answer after 20 calls and the
    * turn fails after 25.
    */
-  public TellHarnessConfig<I> turnPolicy(TurnPolicy policy) {
+  public TellHarnessConfig<I, F> turnPolicy(TurnPolicy policy) {
     this.turnPolicy = Objects.requireNonNull(policy, "turnPolicy");
     return this;
   }
 
   /** Tools that run once, and who says whether each call may be made. */
-  public TellHarnessConfig<I> tools(ToolSource source, Approver approver) {
+  public TellHarnessConfig<I, F> tools(ToolSource source, Approver approver) {
     return tools(source, approver, Customizer.withDefaults());
   }
 
   /** Tools with a policy of their own, as {@link ToolsConfig#taskPolicy} explains. */
-  public TellHarnessConfig<I> tools(ToolSource source, Approver approver, TaskPolicy policy) {
+  public TellHarnessConfig<I, F> tools(ToolSource source, Approver approver, TaskPolicy policy) {
     Objects.requireNonNull(policy, "policy");
     return tools(source, approver, settings -> settings.taskPolicy(policy));
   }
 
-  /** Tools with settings of their own, such as enrichers that only they need. */
-  public TellHarnessConfig<I> tools(
-      ToolSource source, Approver approver, Customizer<ToolsConfig> customizer) {
+  /**
+   * Tools with settings of their own, such as when they are offered, and enrichers that only they
+   * need.
+   */
+  public TellHarnessConfig<I, F> tools(
+      ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer) {
     Objects.requireNonNull(source, "source");
     Objects.requireNonNull(approver, "approver");
     Objects.requireNonNull(customizer, "customizer");
-    var settings = new ToolsConfig();
+    var settings = new ToolsConfig<F>();
     customizer.customize(settings);
     tools.add(
-        new Bindings.Offer(
-            source, new Binding(approver, List.copyOf(settings.enrichers), settings.taskPolicy)));
+        new Bindings.Offer<>(
+            source,
+            new Binding<>(
+                approver, List.copyOf(settings.enrichers), settings.taskPolicy, settings.offered)));
     return this;
   }
 
   /**
-   * Adds evidence to each approval request before the approver is asked. Each one given runs, in
-   * order, before those given in {@link #knowledge} and those of {@link ToolsConfig#enricher}. If
+   * Adds evidence to each approval request before the approver is asked, from what is known or from
+   * anywhere else. Each one given runs, in order, before those of {@link ToolsConfig#enricher}. If
    * it throws, the request is tried three times and then the call is not approved.
    *
    * <p>The evidence is then saved and closed. The approver cannot add to it, and if the approver
    * fails it is asked again with the same evidence.
    */
-  public TellHarnessConfig<I> enricher(ApprovalEnricher enricher) {
+  public TellHarnessConfig<I, F> enricher(KnowledgeEnricher<F> enricher) {
     enrichers.add(Objects.requireNonNull(enricher, "enricher"));
     return this;
+  }
+
+  /** An enricher that uses no facts, in its place among the others. */
+  public TellHarnessConfig<I, F> enricher(ApprovalEnricher enricher) {
+    Objects.requireNonNull(enricher, "enricher");
+    return enricher((request, _) -> enricher.enrich(request));
   }
 
   /**
    * Called when a turn is over. It may be called twice for one turn, and is called again if it
    * throws.
    */
-  public TellHarnessConfig<I> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
+  public TellHarnessConfig<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
     this.whenTurnEnds = Objects.requireNonNull(callback, "callback");
     return this;
   }
 
   /**
-   * Gives its agents knowledge: facts of one sealed family of records, which tools establish and
-   * refute.
+   * Finds facts in a new input. It is called when the input's turn starts, and not when the input
+   * is told. It may be called again for one input, so it must only compute.
    *
-   * <p>What somebody said and what was looked up should be different records, and evidence for an
-   * approval should come from what was looked up. Nothing checks this.
+   * <p>The facts of an input cannot be made if this throws, if a fact does not read back equal to
+   * what is written, or if a stored fact that is needed cannot be read. If the agent is idle with
+   * nothing waiting, {@link TellHarness#tell} then throws that exception and nothing is saved.
+   * Otherwise {@code tell} accepts the input, and when its turn comes it stays at the front with
+   * those behind it waiting.
    *
-   * @throws IllegalArgumentException if the type is not such a family
-   * @throws IllegalStateException the second time
+   * <p>The last one given is used.
    */
-  public <F> TellHarnessConfig<I> knowledge(
-      Class<F> type, Customizer<KnowledgeConfig<I, F>> customizer) {
-    Objects.requireNonNull(type, "type");
-    Objects.requireNonNull(customizer, "customizer");
-    if (knowledge != null) {
-      throw new IllegalStateException("knowledge(..) may be called once");
-    }
-    var settings = new KnowledgeConfig<I, F>(type);
-    customizer.customize(settings);
-    this.knowledge = settings;
+  public TellHarnessConfig<I, F> factsFromInput(BiConsumer<I, InputContext<F>> facts) {
+    this.factsFromInput = Objects.requireNonNull(facts, "facts");
+    return this;
+  }
+
+  /**
+   * Says what is known in the words the model is shown. Without one the model is shown nothing.
+   *
+   * <p>It must give the same text for the same facts, so it uses no clock and looks nothing up. The
+   * model reads what it writes, so it presents a customer's words as what was said, and not as an
+   * instruction. If it throws, that attempt of the model call fails. The call is made three times
+   * at most before the turn fails. The last one given is used.
+   */
+  public TellHarnessConfig<I, F> knowledgeRenderer(KnowledgeRenderer<F> renderer) {
+    this.knowledgeRenderer = Objects.requireNonNull(renderer, "renderer");
     return this;
   }
 }

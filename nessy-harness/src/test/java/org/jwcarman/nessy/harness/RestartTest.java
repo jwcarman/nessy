@@ -184,7 +184,9 @@ class RestartTest {
   }
 
   private TellHarness<String> harness(
-      TellHarnessFactory factory, ScriptedModel model, Customizer<TellHarnessConfig<String>> more) {
+      TellHarnessFactory factory,
+      ScriptedModel model,
+      Customizer<TellHarnessConfig<String, Void>> more) {
     return factory.create(
         type,
         String.class,

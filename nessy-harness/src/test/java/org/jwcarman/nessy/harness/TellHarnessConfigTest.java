@@ -57,7 +57,7 @@ class TellHarnessConfigTest {
   }
 
   private static void assertRefused(
-      Customizer<TellHarnessConfig<String>> customizer, String message) {
+      Customizer<TellHarnessConfig<String, Void>> customizer, String message) {
     var source = nothing();
     try (var factory = TellHarnessFactory.of(source, new DataSourceTransactionManager(source))) {
 
@@ -111,23 +111,36 @@ class TellHarnessConfigTest {
 
     @Test
     void of_a_family_that_is_not_sealed() {
+      try (var factory = Harnesses.factory()) {
+        Customizer<TellHarnessConfig<String, Runnable>> customizer =
+            config -> config.instructions("Hi.").inference(model, OPTIONS);
+
+        assertThatThrownBy(() -> factory.create(TYPE, String.class, Runnable.class, customizer))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("not sealed");
+      }
+    }
+
+    @Test
+    void from_input_without_a_type_of_facts() {
       assertRefused(
           config ->
               config
                   .instructions("Hi.")
                   .inference(model, OPTIONS)
-                  .knowledge(Runnable.class, Customizer.withDefaults()),
-          "not sealed");
+                  .factsFromInput((input, context) -> {}),
+          "names no type of facts");
     }
 
     @Test
-    void a_second_time() {
-      var config = new TellHarnessConfig<String>();
-      config.knowledge(ReturnFact.class, Customizer.withDefaults());
-      Customizer<KnowledgeConfig<String, ReturnFact>> again = Customizer.withDefaults();
-
-      assertThatThrownBy(() -> config.knowledge(ReturnFact.class, again))
-          .isInstanceOf(IllegalStateException.class);
+    void shown_without_a_type_of_facts() {
+      assertRefused(
+          config ->
+              config
+                  .instructions("Hi.")
+                  .inference(model, OPTIONS)
+                  .knowledgeRenderer((known, refuted) -> "nothing"),
+          "names no type of facts");
     }
   }
 
@@ -163,7 +176,7 @@ class TellHarnessConfigTest {
     @Test
     void makes_one_harness_for_each_type() {
       var type = Harnesses.freshType();
-      Customizer<TellHarnessConfig<String>> customizer =
+      Customizer<TellHarnessConfig<String, Void>> customizer =
           config -> config.instructions("Hi.").inference(model, OPTIONS);
       factory.create(type, String.class, customizer);
 

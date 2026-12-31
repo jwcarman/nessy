@@ -23,6 +23,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -34,6 +35,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.backend.event.AgentEvent;
@@ -74,17 +76,38 @@ class ShownContextTest {
     return new ToolDescriptor(name, "Does " + name, new Schema("{\"type\":\"object\"}"));
   }
 
-  private static KnowledgeConfig<String, ReturnFact> shownByName() {
-    return new KnowledgeConfig<String, ReturnFact>(ReturnFact.class)
-        .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
+  private static TellHarnessConfig<String, ReturnFact> settings() {
+    return new TellHarnessConfig<>();
+  }
+
+  private static TellHarnessConfig<String, ReturnFact> shownByName() {
+    return settings().knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
+  }
+
+  /** Both tools, offered when this says so. */
+  private static TellHarnessConfig<String, ReturnFact> offering(
+      BiPredicate<ToolDescriptor, AgentContext<ReturnFact>> when) {
+    return settings()
+        .tools(Harnesses.echo("look"), Approver.allow(), tools -> tools.offerWhen(when))
+        .tools(Harnesses.echo("pay"), Approver.allow(), tools -> tools.offerWhen(when));
   }
 
   private static Section knowledge(String... lines) {
     return new Section("knowledge", String.join("\n", lines));
   }
 
-  private ShownContext showing(KnowledgeConfig<String, ReturnFact> settings) {
-    return new ShownContext("Take returns.", OWN, AgentKnowledge.of(settings, jdbc, type));
+  private ShownContext showing(TellHarnessConfig<String, ReturnFact> settings) {
+    var knowledge =
+        AgentKnowledge.of(
+            settings, FactFamily.of(ReturnFact.class), Bindings.of(settings.tools), jdbc, type);
+    return new ShownContext("Take returns.", OWN, knowledge);
+  }
+
+  private ShownContext showingWithoutKnowledge(TellHarnessConfig<String, Void> settings) {
+    return new ShownContext(
+        "Take returns.",
+        OWN,
+        AgentKnowledge.of(settings, null, Bindings.of(settings.tools), jdbc, type));
   }
 
   private Seq next() {
@@ -293,9 +316,7 @@ class ShownContextTest {
       var turn = turnBegins();
       round(turn, "look");
       succeeds(turn, found -> found.establish(ORDER));
-      var blank =
-          new KnowledgeConfig<String, ReturnFact>(ReturnFact.class)
-              .knowledgeRenderer((known, refuted) -> " \n");
+      var blank = settings().knowledgeRenderer((known, refuted) -> " \n");
 
       var context = shown(showing(blank), turn);
 
@@ -346,7 +367,7 @@ class ShownContextTest {
       round(turn, "look");
       succeeds(turn, found -> found.establish(VERIFIED));
 
-      var context = shown(showing(new KnowledgeConfig<String, ReturnFact>(ReturnFact.class)), turn);
+      var context = shown(showing(settings()), turn);
 
       assertThat(context.state()).isEmpty();
       assertThat(ambients(context)).containsExactly(List.of());
@@ -357,9 +378,7 @@ class ShownContextTest {
   @Nested
   class Tools_offered {
 
-    private final KnowledgeConfig<String, ReturnFact> none =
-        new KnowledgeConfig<String, ReturnFact>(ReturnFact.class)
-            .offerToolWhen((tool, context) -> false);
+    private final TellHarnessConfig<String, ReturnFact> none = offering((tool, context) -> false);
 
     private List<String> stoodIn(InferenceContext context) {
       return context.tools().stream()
@@ -371,9 +390,7 @@ class ShownContextTest {
     @Test
     void are_those_said_yes_to_and_those_called_in_their_own_order() {
       var turn = turnBegins();
-      var onlyPay =
-          new KnowledgeConfig<String, ReturnFact>(ReturnFact.class)
-              .offerToolWhen((tool, context) -> tool.name().equals("pay"));
+      var onlyPay = offering((tool, context) -> tool.name().equals("pay"));
       assertThat(offered(shown(showing(onlyPay), turn))).containsExactly("pay");
 
       round(turn, "look");
@@ -386,8 +403,7 @@ class ShownContextTest {
     void are_chosen_by_what_is_known_now() {
       var turn = turnBegins();
       var whenConfirmed =
-          new KnowledgeConfig<String, ReturnFact>(ReturnFact.class)
-              .offerToolWhen((tool, context) -> context.knowledge().has(OrderConfirmed.class));
+          offering((tool, context) -> context.knowledge().has(OrderConfirmed.class));
       assertThat(offered(shown(showing(whenConfirmed), turn))).isEmpty();
 
       save(Seq.of(1), turn, found -> found.establish(ORDER));
@@ -435,12 +451,44 @@ class ShownContextTest {
     }
 
     @Test
+    void are_hidden_only_by_the_settings_they_were_given_with() {
+      var turn = turnBegins();
+      var payHidden =
+          settings()
+              .tools(Harnesses.echo("look"), Approver.allow())
+              .tools(
+                  Harnesses.echo("pay"),
+                  Approver.allow(),
+                  tools -> tools.offerWhen((tool, context) -> false));
+
+      assertThat(offered(shown(showing(payHidden), turn))).containsExactly("look");
+    }
+
+    @Test
+    void may_be_chosen_without_any_knowledge() {
+      var turn = turnBegins();
+      var known = new ArrayList<Object>();
+      var payHidden =
+          new TellHarnessConfig<String, Void>()
+              .tools(
+                  Harnesses.echo("pay"),
+                  Approver.allow(),
+                  tools ->
+                      tools.offerWhen((tool, context) -> {
+                        known.add(context.knowledge().all());
+                        return false;
+                      }));
+
+      assertThat(offered(shown(showingWithoutKnowledge(payHidden), turn))).containsExactly("look");
+      assertThat(known).containsExactly(List.of());
+    }
+
+    @Test
     void are_all_offered_without_knowledge_and_stand_ins_still_are() {
       var turn = turnBegins();
       round(turn, "gone");
-      var context = new ShownContext("Take returns.", OWN, AgentKnowledge.of(null, jdbc, type));
 
-      var request = shown(context, turn);
+      var request = shown(showingWithoutKnowledge(new TellHarnessConfig<>()), turn);
 
       assertThat(offered(request)).containsExactly("look", "pay", "gone");
       assertThat(request.state()).isEmpty();

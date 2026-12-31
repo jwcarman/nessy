@@ -244,9 +244,7 @@ class AnthropicModelTest {
   void a_tool_may_appear_in_the_middle_of_a_turn() {
     start(
         Approver.allow(),
-        facts ->
-            facts.offerToolWhen((tool, context) ->
-                !tool.name().equals("pay_invoice") || context.knowledge().has(InvoiceRead.class)));
+        tools -> tools.offerWhen((tool, context) -> context.knowledge().has(InvoiceRead.class)));
 
     told(
         PUZZLE
@@ -259,8 +257,7 @@ class AnthropicModelTest {
   }
 
   /** Another run of the application. */
-  private void start(
-      Approver ofPayments, Customizer<KnowledgeConfig<String, InvoiceFact>> knowledge) {
+  private void start(Approver ofPayments, Customizer<ToolsConfig<InvoiceFact>> ofBank) {
     factory =
         TellHarnessFactory.of(
             Harnesses.dataSource(), Harnesses.transactions().getTransactionManager());
@@ -268,6 +265,7 @@ class AnthropicModelTest {
         factory.create(
             type,
             String.class,
+            InvoiceFact.class,
             config ->
                 config
                     .instructions(
@@ -285,27 +283,21 @@ class AnthropicModelTest {
                     .tools(
                         AnnotatedTools.of(office, tools -> tools.resolver(ToolContexts.resolver())),
                         Approver.allow())
-                    .tools(AnnotatedTools.of(new Bank(office)), ofPayments)
+                    .tools(AnnotatedTools.of(new Bank(office)), ofPayments, ofBank)
                     .whenTurnEnds(turns)
-                    .knowledge(
-                        InvoiceFact.class,
-                        facts -> {
-                          facts
-                              .knowledgeRenderer(
-                                  KnowledgeRenderer.eachFact(fact ->
-                                      switch (fact) {
-                                        case InvoiceRead(var number, var supplier, var amount) ->
-                                            "Invoice %s from %s is for %s EUR."
-                                                .formatted(number, supplier, amount);
-                                      }))
-                              .enricher((request, context) ->
-                                  context.knowledge().all(InvoiceRead.class).stream()
-                                      .filter(read -> request.arguments().contains(read.number()))
-                                      .forEach(read ->
-                                          request.evidence(
-                                              "invoice.amount", read.amount().toPlainString())));
-                          knowledge.customize(facts);
-                        }));
+                    .knowledgeRenderer(
+                        KnowledgeRenderer.eachFact(fact ->
+                            switch (fact) {
+                              case InvoiceRead(var number, var supplier, var amount) ->
+                                  "Invoice %s from %s is for %s EUR."
+                                      .formatted(number, supplier, amount);
+                            }))
+                    .enricher((request, context) ->
+                        context.knowledge().all(InvoiceRead.class).stream()
+                            .filter(read -> request.arguments().contains(read.number()))
+                            .forEach(read ->
+                                request.evidence(
+                                    "invoice.amount", read.amount().toPlainString()))));
   }
 
   private Turn told(String input) {

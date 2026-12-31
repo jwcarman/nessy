@@ -76,13 +76,45 @@ public final class TellHarnessFactory implements AutoCloseable {
   }
 
   /**
+   * Makes the harness for one kind of agent that has no knowledge.
+   *
+   * @throws IllegalArgumentException as {@link #create(AgentType, Class, Class, Customizer)} does,
+   *     and if it is told how to find or show facts
+   */
+  public <I> TellHarness<I> create(
+      AgentType type, Class<I> inputType, Customizer<TellHarnessConfig<I, Void>> customizer) {
+    return make(type, inputType, null, customizer);
+  }
+
+  /**
    * Makes the harness for one kind of agent, which starts at once on any work saved for it.
    *
+   * <p>Its agents have knowledge: facts of one sealed family of records, which tools establish and
+   * refute. What somebody said and what was looked up should be different records, and evidence for
+   * an approval should come from what was looked up. Nothing checks this.
+   *
+   * @param factType the family of facts
    * @throws IllegalArgumentException if it has no instructions or no model, if the model will not
-   *     take the options, if two tools have one name, or if this factory already has the type
+   *     take the options, if two tools have one name, if this factory already has the type, or if
+   *     the facts are not such a family
    */
-  public synchronized <I> TellHarness<I> create(
-      AgentType type, Class<I> inputType, Customizer<TellHarnessConfig<I>> customizer) {
+  public <I, F> TellHarness<I> create(
+      AgentType type,
+      Class<I> inputType,
+      Class<F> factType,
+      Customizer<TellHarnessConfig<I, F>> customizer) {
+    Objects.requireNonNull(factType, "factType");
+    return make(type, inputType, FactFamily.of(factType), customizer);
+  }
+
+  /**
+   * @param family its facts, or null if it has no knowledge
+   */
+  private synchronized <I, F> TellHarness<I> make(
+      AgentType type,
+      Class<I> inputType,
+      FactFamily<F> family,
+      Customizer<TellHarnessConfig<I, F>> customizer) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(inputType, "inputType");
     if (closed) {
@@ -91,7 +123,7 @@ public final class TellHarnessFactory implements AutoCloseable {
     if (harnesses.containsKey(type)) {
       throw new IllegalArgumentException("there is already a harness for " + type.value());
     }
-    var config = new TellHarnessConfig<I>();
+    var config = new TellHarnessConfig<I, F>();
     customizer.customize(config);
     if (config.instructions == null || config.instructions.isBlank()) {
       throw new IllegalArgumentException(type.value() + " needs instructions");
@@ -99,19 +131,24 @@ public final class TellHarnessFactory implements AutoCloseable {
     if (config.provider == null) {
       throw new IllegalArgumentException(type.value() + " needs a model: call inference(..)");
     }
+    if (family == null && (config.factsFromInput != null || config.knowledgeRenderer != null)) {
+      throw new IllegalArgumentException(type.value() + " uses facts but names no type of facts");
+    }
     config.provider.validate(config.options);
+    var bindings = Bindings.of(config.tools);
     var harness =
         new RunningTellHarness<>(
             type,
             inputType,
             config,
+            bindings,
             timing,
             pawl,
             new Tables(
                 new Backlog(jdbc, type),
                 new Contents(jdbc, type, transactions),
                 new ApprovalTasks(jdbc, type, transactions)),
-            AgentKnowledge.of(config.knowledge, jdbc, type),
+            AgentKnowledge.of(config, family, bindings, jdbc, type),
             transactions);
     harnesses.put(type, harness);
     return harness;

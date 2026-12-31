@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
-import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -31,10 +30,11 @@ import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Section;
 import org.jwcarman.varve.ToolDescriptor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
- * What the agents of one harness know. Without {@code knowledge(..)} they know nothing, and nothing
- * is read.
+ * What the agents of one harness know, and what the harness does with it. Without a family of facts
+ * they know nothing, and nothing is read.
  */
 final class AgentKnowledge<I, F> {
 
@@ -81,7 +81,7 @@ final class AgentKnowledge<I, F> {
   private final BiConsumer<I, InputContext<F>> factsFromInput;
   private final List<KnowledgeEnricher<F>> enrichers;
   private final KnowledgeRenderer<F> renderer;
-  private final BiPredicate<ToolDescriptor, AgentContext<F>> offered;
+  private final Bindings<F> bindings;
 
   private AgentKnowledge(
       AgentType type,
@@ -90,36 +90,33 @@ final class AgentKnowledge<I, F> {
       BiConsumer<I, InputContext<F>> factsFromInput,
       List<KnowledgeEnricher<F>> enrichers,
       KnowledgeRenderer<F> renderer,
-      BiPredicate<ToolDescriptor, AgentContext<F>> offered) {
+      Bindings<F> bindings) {
     this.type = type;
     this.family = family;
     this.facts = facts;
     this.factsFromInput = factsFromInput;
     this.enrichers = List.copyOf(enrichers);
     this.renderer = renderer;
-    this.offered = offered;
+    this.bindings = bindings;
   }
 
   /**
-   * @param settings what the harness was told of its knowledge, or null if it has none
+   * @param family its facts, or null if it has none
    */
-  static <I> AgentKnowledge<I, ?> of(
-      KnowledgeConfig<I, ?> settings, JdbcTemplate jdbc, AgentType type) {
-    return settings == null
-        ? new AgentKnowledge<I, Object>(type, null, null, null, List.of(), null, null)
-        : having(settings, jdbc, type);
-  }
-
-  private static <I, F> AgentKnowledge<I, F> having(
-      KnowledgeConfig<I, F> settings, JdbcTemplate jdbc, AgentType type) {
+  static <I, F> AgentKnowledge<I, F> of(
+      TellHarnessConfig<I, F> settings,
+      FactFamily<F> family,
+      Bindings<F> bindings,
+      JdbcTemplate jdbc,
+      AgentType type) {
     return new AgentKnowledge<>(
         type,
-        settings.family,
-        new Facts<>(jdbc, type, settings.family),
+        family,
+        family == null ? null : new Facts<>(jdbc, type, family),
         settings.factsFromInput,
         settings.enrichers,
-        settings.renderer,
-        settings.offered);
+        settings.knowledgeRenderer,
+        bindings);
   }
 
   /**
@@ -147,12 +144,13 @@ final class AgentKnowledge<I, F> {
    *     cannot be read
    */
   Reading reading(AgentId agentId, TurnId turn, Seq turnBegan, Set<TurnId> inContext) {
-    if (renderer == null && offered == null) {
+    boolean choosing = bindings.anyHidden();
+    if (renderer == null && !choosing) {
       return NOTHING;
     }
-    FactLog<F> log = facts.read(agentId);
+    var log = facts == null ? new FactLog<F>(List.of()) : facts.read(agentId);
     AgentContext<F> now =
-        offered == null ? null : new ReadOnly<>(agentId, turn, new Known<>(log.knownNow()));
+        choosing ? new ReadOnly<>(agentId, turn, new Known<>(log.knownNow())) : null;
     return new Reading() {
       @Override
       public Optional<Section> asOf(Seq event) {
@@ -172,23 +170,31 @@ final class AgentKnowledge<I, F> {
 
       @Override
       public boolean offers(ToolDescriptor tool) {
-        return offered == null || offered.test(tool, now);
+        return bindings
+            .find(tool.name())
+            .flatMap(Binding::offered)
+            .map(offered -> offered.test(tool, now))
+            .orElse(true);
       }
     };
   }
 
   /**
-   * Runs the enrichers that use facts. What is known is read only if there are any.
+   * Runs the harness's enrichers and then those of the tool, and gives the evidence. What is known
+   * is read only if there are any.
    *
    * @throws FactFamily.UnreadableFact if a fact that is still known cannot be read
    */
-  void enrich(ApprovalRequest request) {
-    if (enrichers.isEmpty()) {
-      return;
+  ObjectNode gather(ApprovalRequest request) {
+    var ofTheTool =
+        bindings.find(request.toolName().value()).map(Binding::enrichers).orElse(List.of());
+    if (!enrichers.isEmpty() || !ofTheTool.isEmpty()) {
+      var context =
+          new ReadOnly<F>(request.agentId(), request.turn(), new Known<>(known(request.agentId())));
+      enrichers.forEach(enricher -> enricher.enrich(request, context));
+      ofTheTool.forEach(enricher -> enricher.enrich(request, context));
     }
-    var context =
-        new ReadOnly<F>(request.agentId(), request.turn(), new Known<>(known(request.agentId())));
-    enrichers.forEach(enricher -> enricher.enrich(request, context));
+    return request.evidence();
   }
 
   /**

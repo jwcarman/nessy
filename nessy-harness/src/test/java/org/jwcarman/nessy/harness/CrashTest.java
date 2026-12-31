@@ -44,7 +44,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.CallFailure;
-import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentState;
@@ -193,11 +192,11 @@ class CrashTest {
     return factory.create(
         type,
         String.class,
+        PaymentFact.class,
         config ->
             config
                 .instructions("You pay bills.")
                 .inference(model, OPTIONS)
-                .knowledge(PaymentFact.class, Customizer.withDefaults())
                 .tools(payments, Approver.allow())
                 .whenTurnEnds(turns));
   }

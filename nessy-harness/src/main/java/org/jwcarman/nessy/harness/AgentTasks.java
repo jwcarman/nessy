@@ -34,7 +34,6 @@ import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
-import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.CallId;
@@ -85,9 +84,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private static final String NOT_RUN = "The tool could not be run. Nothing was done.";
 
   private final AgentType type;
-  private final TellHarnessConfig<?> config;
-  private final List<ApprovalEnricher> enrichers;
-  private final Bindings bindings;
+  private final TellHarnessConfig<?, ?> config;
+  private final Bindings<?> bindings;
   private final Timing timing;
   private final Function<AgentId, AgentState> states;
   private final Function<AgentId, List<AgentEvent>> events;
@@ -101,15 +99,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   AgentTasks(
       AgentType type,
-      TellHarnessConfig<?> config,
-      Bindings bindings,
+      TellHarnessConfig<?, ?> config,
+      Bindings<?> bindings,
       Timing timing,
       Tables tables,
       AgentKnowledge<?, ?> knowledge,
       Agents agents) {
     this.type = type;
     this.config = config;
-    this.enrichers = List.copyOf(config.enrichers);
     this.bindings = bindings;
     this.timing = timing;
     this.states = agents.states();
@@ -463,10 +460,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         approvals
             .find(agentId, key)
             .map(ApprovalTasks.Asking::evidence)
-            .orElseGet(() ->
-                gather(
-                    requestWith.apply(JsonNodeFactory.instance.objectNode()),
-                    binding.get().enrichers()));
+            .orElseGet(
+                () -> knowledge.gather(requestWith.apply(JsonNodeFactory.instance.objectNode())));
     // Before the approver is asked, because the answer may come before it returns.
     var evidence = approvals.save(agentId, key, context.taskId(), gathered);
     // An answer to an earlier attempt may have come while this one was gathering evidence. Looked
@@ -500,13 +495,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                   context.deadline(),
                   evidence));
     };
-  }
-
-  private ObjectNode gather(ApprovalRequest request, List<ApprovalEnricher> ofTheTool) {
-    enrichers.forEach(enricher -> enricher.enrich(request));
-    knowledge.enrich(request);
-    ofTheTool.forEach(enricher -> enricher.enrich(request));
-    return request.evidence();
   }
 
   private TaskOutcome<AgentCommand> call(

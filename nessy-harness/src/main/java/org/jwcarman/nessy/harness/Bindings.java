@@ -28,15 +28,15 @@ import org.jwcarman.varve.tool.ToolSource;
 import org.jwcarman.varve.tool.Toolbox;
 
 /** The tools of one kind of agent, and how each is used. */
-final class Bindings {
+final class Bindings<F> {
 
   /** A source of tools as it was offered. */
-  record Offer(ToolSource source, Binding binding) {}
+  record Offer<F>(ToolSource source, Binding<F> binding) {}
 
   private final Toolbox toolbox;
-  private final Map<String, Binding> byName;
+  private final Map<String, Binding<F>> byName;
 
-  private Bindings(Toolbox toolbox, Map<String, Binding> byName) {
+  private Bindings(Toolbox toolbox, Map<String, Binding<F>> byName) {
     this.toolbox = toolbox;
     this.byName = Map.copyOf(byName);
   }
@@ -46,29 +46,34 @@ final class Bindings {
    *
    * @throws IllegalArgumentException if two tools have one name
    */
-  static Bindings of(List<Offer> offers) {
+  static <F> Bindings<F> of(List<Offer<F>> offers) {
     List<Tool> tools = new ArrayList<>();
-    List<Binding> bindings = new ArrayList<>();
-    for (Offer offer : offers) {
+    List<Binding<F>> bindings = new ArrayList<>();
+    for (Offer<F> offer : offers) {
       for (Tool tool : offer.source().tools()) {
         tools.add(tool);
         bindings.add(offer.binding());
       }
     }
     var toolbox = Toolbox.of(tools);
-    Map<String, Binding> byName = new HashMap<>();
+    Map<String, Binding<F>> byName = new HashMap<>();
     for (int i = 0; i < bindings.size(); i++) {
       byName.put(toolbox.descriptors().get(i).name(), bindings.get(i));
     }
-    return new Bindings(toolbox, byName);
+    return new Bindings<>(toolbox, byName);
   }
 
   List<ToolDescriptor> descriptors() {
     return toolbox.descriptors();
   }
 
-  Optional<Binding> find(String tool) {
+  Optional<Binding<F>> find(String tool) {
     return Optional.ofNullable(byName.get(tool));
+  }
+
+  /** Whether any tool is offered only at times. */
+  boolean anyHidden() {
+    return byName.values().stream().anyMatch(binding -> binding.offered().isPresent());
   }
 
   ToolResult call(Block.ToolCall call) {

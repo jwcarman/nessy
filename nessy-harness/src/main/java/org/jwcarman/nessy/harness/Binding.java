@@ -17,9 +17,17 @@ package org.jwcarman.nessy.harness;
 
 import java.util.List;
 import java.util.Optional;
-import org.jwcarman.nessy.api.tool.ApprovalEnricher;
+import java.util.function.BiPredicate;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.pawl.TaskPolicy;
+import org.jwcarman.varve.ToolDescriptor;
 
-/** How one tool is used: who approves its calls, on what evidence, and how hard to try them. */
-record Binding(Approver approver, List<ApprovalEnricher> enrichers, Optional<TaskPolicy> policy) {}
+/**
+ * How one tool is used: who approves its calls, on what evidence, how hard to try them, and when
+ * the model is offered it, which is always if nothing says.
+ */
+record Binding<F>(
+    Approver approver,
+    List<KnowledgeEnricher<F>> enrichers,
+    Optional<TaskPolicy> policy,
+    Optional<BiPredicate<ToolDescriptor, AgentContext<F>>> offered) {}

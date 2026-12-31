@@ -78,7 +78,7 @@ class KnowledgeExampleTest {
     }
   }
 
-  static final class ReturnTools {
+  static final class Lookups {
 
     private final OrderBook orders = new OrderBook();
 
@@ -95,7 +95,9 @@ class KnowledgeExampleTest {
       context.establish(new CustomerVerified());
       return "verified";
     }
+  }
 
+  private static final class Returns {
     @ToolMethod(value = "Creates a return", name = "create_return")
     String createReturn() {
       return "return created";
@@ -138,53 +140,48 @@ class KnowledgeExampleTest {
         request -> {
           approvals.add(request);
           return Awaited.ready(
-              !request.toolName().value().equals("create_return")
-                      || request.evidence("order.confirmed").isPresent()
+              request.evidence("order.confirmed").isPresent()
                   ? ApprovalResult.approved()
                   : ApprovalResult.denied("The order is not confirmed."));
         };
     return harnesses.create(
         type,
         ReturnRequest.class,
+        ReturnFact.class,
         config ->
             config
                 .instructions("You take returns.")
                 .inference(model, OPTIONS)
                 .tools(
                     AnnotatedTools.of(
-                        new ReturnTools(), tools -> tools.resolver(ToolContexts.resolver())),
-                    onConfirmedOrders)
-                .whenTurnEnds(turns)
-                .knowledge(
-                    ReturnFact.class,
-                    facts ->
-                        facts
-                            .knowledgeRenderer(
-                                KnowledgeRenderer.eachFact(fact ->
-                                    switch (fact) {
-                                      case ReasonGiven(var reason) ->
-                                          "The customer says the reason is: " + reason;
-                                      case OrderConfirmed(var order) ->
-                                          "Order " + order + " is confirmed.";
-                                      case CustomerVerified() ->
-                                          "The customer's identity is verified.";
-                                    }))
-                            .factsFromInput((input, context) ->
-                                context.establish(new ReasonGiven(input.reason())))
-                            .offerToolWhen((tool, context) ->
-                                switch (tool.name()) {
-                                  case "create_return" ->
-                                      context.knowledge().has(OrderConfirmed.class)
-                                          && context.knowledge().has(CustomerVerified.class);
-                                  default -> true;
-                                })
+                        new Lookups(), tools -> tools.resolver(ToolContexts.resolver())),
+                    Approver.allow())
+                .tools(
+                    AnnotatedTools.of(new Returns()),
+                    onConfirmedOrders,
+                    tools ->
+                        tools
+                            .offerWhen((tool, context) ->
+                                context.knowledge().has(OrderConfirmed.class)
+                                    && context.knowledge().has(CustomerVerified.class))
                             .enricher((request, context) ->
                                 context
                                     .knowledge()
                                     .latest(OrderConfirmed.class)
                                     .ifPresent(fact ->
                                         request.evidence(
-                                            "order.confirmed", fact.order().toString())))));
+                                            "order.confirmed", fact.order().toString()))))
+                .whenTurnEnds(turns)
+                .knowledgeRenderer(
+                    KnowledgeRenderer.eachFact(fact ->
+                        switch (fact) {
+                          case ReasonGiven(var reason) ->
+                              "The customer says the reason is: " + reason;
+                          case OrderConfirmed(var order) -> "Order " + order + " is confirmed.";
+                          case CustomerVerified() -> "The customer's identity is verified.";
+                        }))
+                .factsFromInput(
+                    (input, context) -> context.establish(new ReasonGiven(input.reason()))));
   }
 
   private static List<String> offered(InferenceContext context) {
@@ -236,7 +233,7 @@ class KnowledgeExampleTest {
         .containsExactly(ToolResult.of(CREATE, "return created"));
     assertThat(approvals)
         .extracting(request -> request.toolName().value())
-        .containsExactly("findOrder", "verify_customer", "create_return");
+        .containsExactly("create_return");
 
     Knowledge<ReturnFact> known = harnesses.knowledge(type, agentId, ReturnFact.class);
 

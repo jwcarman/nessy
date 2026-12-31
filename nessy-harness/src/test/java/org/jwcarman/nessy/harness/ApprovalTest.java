@@ -500,7 +500,7 @@ class ApprovalTest {
   }
 
   @Test
-  void plain_enrichers_run_before_typed_ones() {
+  void enrichers_run_in_the_order_given() {
     var ran = new CopyOnWriteArrayList<String>();
     var enriched = new CopyOnWriteArrayList<ApprovalRequest>();
     var seen = new CopyOnWriteArrayList<AgentContext<ReturnFact>>();
@@ -509,6 +509,7 @@ class ApprovalTest {
         factory.create(
             type,
             String.class,
+            ReturnFact.class,
             config ->
                 config
                     .instructions("You pay bills.")
@@ -516,24 +517,19 @@ class ApprovalTest {
                     .tools(Harnesses.echo("pay"), askingAPerson())
                     .whenTurnEnds(turns)
                     .enricher(request -> ran.add("first plain"))
-                    .knowledge(
-                        ReturnFact.class,
-                        facts ->
-                            facts
-                                .factsFromInput(
-                                    (input, context) -> context.establish(new CustomerVerified()))
-                                .enricher((request, context) -> {
-                                  ran.add("first typed");
-                                  enriched.add(request);
-                                  seen.add(context);
-                                })
-                                .enricher((request, context) -> ran.add("second typed")))
+                    .factsFromInput((input, context) -> context.establish(new CustomerVerified()))
+                    .enricher((request, context) -> {
+                      ran.add("first typed");
+                      enriched.add(request);
+                      seen.add(context);
+                    })
+                    .enricher((request, context) -> ran.add("second typed"))
                     .enricher(request -> ran.add("second plain")));
 
     harness.tell(agent, "pay it");
     var request = theRequest();
 
-    assertThat(ran).containsExactly("first plain", "second plain", "first typed", "second typed");
+    assertThat(ran).containsExactly("first plain", "first typed", "second typed", "second plain");
     assertThat(enriched).hasSize(1);
     assertThat(enriched.getFirst().idempotencyKey()).isEqualTo(request.idempotencyKey());
     var context = seen.getFirst();
@@ -551,6 +547,7 @@ class ApprovalTest {
         factory.create(
             type,
             String.class,
+            ReturnFact.class,
             config ->
                 config
                     .instructions("You pay bills.")
@@ -560,27 +557,28 @@ class ApprovalTest {
                         Approver.allow(),
                         tools ->
                             tools
-                                .enricher(request -> ran.add(request.toolName() + " first of pay"))
+                                .enricher((request, context) ->
+                                    ran.add(
+                                        request.toolName()
+                                            + " first of pay "
+                                            + context.knowledge().has(CustomerVerified.class)))
                                 .enricher(
                                     request -> ran.add(request.toolName() + " second of pay")))
                     .tools(Harnesses.echo("read"), Approver.allow())
                     .whenTurnEnds(turns)
-                    .knowledge(
-                        ReturnFact.class,
-                        facts ->
-                            facts.enricher(
-                                (request, context) -> ran.add(request.toolName() + " typed")))
-                    .enricher(request -> ran.add(request.toolName() + " plain")));
+                    .enricher((request, context) -> ran.add(request.toolName() + " typed"))
+                    .enricher(request -> ran.add(request.toolName() + " plain"))
+                    .factsFromInput((input, context) -> context.establish(new CustomerVerified())));
 
     harness.tell(agent, "pay it");
     turns.atLeast(1);
 
     assertThat(ran)
         .filteredOn(line -> line.startsWith("pay"))
-        .containsExactly("pay plain", "pay typed", "pay first of pay", "pay second of pay");
+        .containsExactly("pay typed", "pay plain", "pay first of pay true", "pay second of pay");
     assertThat(ran)
         .filteredOn(line -> line.startsWith("read"))
-        .containsExactly("read plain", "read typed");
+        .containsExactly("read typed", "read plain");
   }
 
   /** Works out a verdict from the evidence, and then acts on it, as a policy does. */
@@ -666,22 +664,21 @@ class ApprovalTest {
   }
 
   @Test
-  void a_typed_enricher_is_not_run_on_facts_that_cannot_be_read() {
+  void an_enricher_is_not_run_on_facts_that_cannot_be_read() {
     var enriched = new AtomicInteger();
     factory = Harnesses.factory();
     var harness =
         factory.create(
             type,
             String.class,
+            ReturnFact.class,
             config ->
                 config
                     .instructions("You pay bills.")
                     .inference(model, OPTIONS)
                     .tools(Harnesses.echo("pay"), askingAPerson())
                     .whenTurnEnds(turns)
-                    .knowledge(
-                        ReturnFact.class,
-                        facts -> facts.enricher((request, context) -> enriched.incrementAndGet())));
+                    .enricher((request, context) -> enriched.incrementAndGet()));
     JdbcClient.create(Harnesses.dataSource())
         .sql(
             "INSERT INTO nessy_fact (agent_type, agent_id, fact_type, body, turn,"
@@ -736,6 +733,7 @@ class ApprovalTest {
         factory.create(
             type,
             String.class,
+            OrderFact.class,
             config ->
                 config
                     .instructions("You take returns.")
@@ -746,28 +744,21 @@ class ApprovalTest {
                         AnnotatedTools.of(
                             new Orders(), tools -> tools.resolver(ToolContexts.resolver())),
                         Approver.allow())
-                    .knowledge(
-                        OrderFact.class,
-                        facts ->
-                            facts
-                                .factsFromInput((input, context) -> {
-                                  if (input.startsWith("return ")) {
-                                    context.establish(
-                                        new OrderFact.OrderClaimed(input.substring(7)));
-                                  }
-                                })
-                                .enricher((request, context) -> {
-                                  context
-                                      .knowledge()
-                                      .latest(OrderFact.OrderClaimed.class)
-                                      .ifPresent(
-                                          fact -> request.evidence("order.claimed", fact.order()));
-                                  context
-                                      .knowledge()
-                                      .latest(OrderFact.OrderConfirmed.class)
-                                      .ifPresent(fact ->
-                                          request.evidence("order.confirmed", fact.order()));
-                                })));
+                    .factsFromInput((input, context) -> {
+                      if (input.startsWith("return ")) {
+                        context.establish(new OrderFact.OrderClaimed(input.substring(7)));
+                      }
+                    })
+                    .enricher((request, context) -> {
+                      context
+                          .knowledge()
+                          .latest(OrderFact.OrderClaimed.class)
+                          .ifPresent(fact -> request.evidence("order.claimed", fact.order()));
+                      context
+                          .knowledge()
+                          .latest(OrderFact.OrderConfirmed.class)
+                          .ifPresent(fact -> request.evidence("order.confirmed", fact.order()));
+                    }));
 
     harness.tell(agent, "return A-1");
     turns.atLeast(1);

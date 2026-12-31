@@ -45,30 +45,31 @@ The tools are made with Nessy's resolver, which supplies the context. An argumen
 goes by the name of its parameter, so the tools are compiled with `-parameters`:
 
 ```java
-AnnotatedTools.of(new ReturnTools(), tools -> tools.resolver(ToolContexts.resolver()))
+AnnotatedTools.of(new Lookups(), tools -> tools.resolver(ToolContexts.resolver()))
 ```
 
-The harness is told what the facts are, and everything that depends on them:
+The harness is given the type of the facts when it is made, and everything it is told is typed by it:
 
 ```java
-config -> config
-    .knowledge(ReturnFact.class, facts -> facts
-        .knowledgeRenderer(KnowledgeRenderer.eachFact(fact -> switch (fact) {
-          case ReasonGiven(var reason) -> "The customer says the reason is: " + reason;
-          case OrderConfirmed(var order) -> "Order " + order + " is confirmed.";
-          case CustomerVerified() -> "The customer's identity is verified.";
-        }))
-        .factsFromInput((input, context) -> context.establish(new ReasonGiven(input.reason())))
-        .offerToolWhen((tool, context) -> switch (tool.name()) {
-          case "create_return" ->
-              context.knowledge().has(OrderConfirmed.class)
-                  && context.knowledge().has(CustomerVerified.class);
-          default -> true;
-        })
+harnesses.create(type, ReturnRequest.class, ReturnFact.class, config -> config
+    .factsFromInput((input, context) -> context.establish(new ReasonGiven(input.reason())))
+    .knowledgeRenderer(KnowledgeRenderer.eachFact(fact -> switch (fact) {
+      case ReasonGiven(var reason) -> "The customer says the reason is: " + reason;
+      case OrderConfirmed(var order) -> "Order " + order + " is confirmed.";
+      case CustomerVerified() -> "The customer's identity is verified.";
+    }))
+    .tools(lookups, Approver.allow())
+    .tools(returns, onConfirmedOrders, tools -> tools
+        .offerWhen((tool, context) ->
+            context.knowledge().has(OrderConfirmed.class)
+                && context.knowledge().has(CustomerVerified.class))
         .enricher((request, context) ->
             context.knowledge().latest(OrderConfirmed.class)
-                .ifPresent(fact -> request.evidence("order.confirmed", fact.order().toString()))))
+                .ifPresent(fact -> request.evidence("order.confirmed", fact.order().toString())))))
 ```
+
+The harness that comes out is a `TellHarness<ReturnRequest>`. Whoever sends it work doesn't see the type of its
+facts (James, 2026-12-30). An agent without knowledge is made with `create(type, inputType, config)`.
 
 A web page reads knowledge through the factory:
 
@@ -97,23 +98,27 @@ interface ToolContext<F> extends AgentContext<F> {   // for tools
 | `Knowledge<F>` | What is established now, oldest first: `all()`, `all(Class)`, `latest(Class)`, `has(Class)`. Read only, always |
 | `InputContext<F>` | For `factsFromInput`: an `AgentContext` with `establish`, `refute` and `clearKnowledge` |
 | `KnowledgeRenderer<F>` | `String render(Knowledge<F> known, List<F> refuted)`. `eachFact(...)` makes one from a line for each fact |
-| `knowledge(...)` | On `TellHarnessConfig`, once at most |
-| `knowledgeRenderer`, `factsFromInput`, `offerToolWhen`, `enricher` | Inside `knowledge(...)`, where the type of the facts is known |
+| `create(type, inputType, factType, config)` | On the factory, for an agent with knowledge |
+| `knowledgeRenderer`, `factsFromInput`, `enricher` | On `TellHarnessConfig<I, F>` |
+| `offerWhen`, `enricher` | On `ToolsConfig<F>`, for the tools of one source |
 | `harnesses.knowledge(type, agentId, factType)` | For everybody outside a harness |
 
-`TellHarnessConfig` also gets today's `enricher(ApprovalEnricher)`, unchanged, for those that use no facts, like
-the risk module's. They run first.
+An `ApprovalEnricher`, which uses no facts, like the risk module's, can be given wherever a
+`KnowledgeEnricher<F>` can.
 
 James approved these names on 2026-12-30. "Knowledge" often means a library of documents that an agent searches;
 here it never does.
 
-Three more came out of Fable's review, and James approved them the same day:
+Two more came out of Fable's review, and James approved them the same day:
 
-- `KnowledgeConfig<I, F>`: what `knowledge(...)` configures.
 - `KnowledgeEnricher<F>`: an enricher that is also given an `AgentContext<F>`.
 - `ToolContexts.resolver()`: the Varve resolver that hands a method its `ToolContext`.
 
-`offerToolWhen` takes a `BiPredicate<ToolDescriptor, AgentContext<F>>` and needs no type of its own.
+Later that day James moved what is about tools to the tools: `offerWhen` was `offerToolWhen` in a
+`knowledge(...)` block, which is gone, and its `KnowledgeConfig` with it.
+
+`offerWhen` takes a `BiPredicate<ToolDescriptor, AgentContext<F>>` and needs no type of its own. It is given the
+tool because one source may hold many.
 
 ## Who sees knowledge
 
@@ -172,9 +177,8 @@ it. An approver that finds no verdict denies the call.
     .enricher(policy))
 ```
 
-The harness's enrichers run first, then those that use facts, then the tool's own, so a policy reads all that was
-gathered before it. A tool's own enrichers are given no facts, because `tools` doesn't know their type. An
-enricher that needs both is given in `knowledge(...)` and asks the request for its `toolName()`.
+The harness's enrichers run first, in the order given, and then the tool's own, so a policy reads all that was
+gathered before it. All of them may use facts.
 
 An enricher that throws is treated like an approver that throws: asking for the approval is tried three times,
 and then the call isn't approved.
@@ -280,7 +284,7 @@ The renderer must give the same text for the same facts. No clocks and no lookup
 
 ## Which tools are offered
 
-`offerToolWhen` is asked before every model call, and answers yes or no for each tool. The tools offered are:
+`offerWhen` is asked before every model call, and answers yes or no for each tool. The tools offered are:
 
 - those it says yes to, **and**
 - those called in any turn of the context, whatever it says. Models and vendors do badly when a past call
@@ -292,7 +296,7 @@ compaction, that is for good, even after `clearKnowledge`. This is another reaso
 Nessy works this out itself and hands Varve the list, so Varve needs no change. If it proves out, a builder
 that does it can go into Varve.
 
-Without `offerToolWhen`, all tools are offered, which is right for an agent with few.
+Without `offerWhen`, tools are always offered, which is right for an agent with few.
 
 - **It says what is useful, not what is allowed.** A call to a tool that wasn't offered goes to its approver
   like any other. Anything that must not happen has to be denied there, on the evidence.
@@ -352,7 +356,7 @@ On Postgres, with a scripted model:
    and the tool isn't run again.
 5. A slow attempt that ends after its call was given up on changes nothing.
 6. Two attempts at a repeatable tool save the facts of one of them.
-7. A tool called earlier is offered though `offerToolWhen` says no, also after `clearKnowledge`, and one that
+7. A tool called earlier is offered though `offerWhen` says no, also after `clearKnowledge`, and one that
    no longer exists is offered as a stand-in.
 8. An approver denies a call because the evidence lacks a confirmed fact, though the customer claimed it. The
    evidence is in the saved decision.

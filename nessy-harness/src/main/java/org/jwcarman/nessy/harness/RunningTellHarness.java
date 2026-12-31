@@ -61,7 +61,8 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   RunningTellHarness(
       AgentType type,
       Class<I> inputType,
-      TellHarnessConfig<I> config,
+      TellHarnessConfig<I, ?> config,
+      Bindings<?> bindings,
       Timing timing,
       Pawl pawl,
       Tables tables,
@@ -75,7 +76,6 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     this.approvals = tables.approvals();
     this.knowledge = knowledge;
     this.transactions = transactions;
-    var bindings = Bindings.of(config.tools);
     // It may find work at once, before the machine is assigned.
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.machine =

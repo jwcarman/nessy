@@ -92,7 +92,8 @@ class TellHarnessTest {
     factory.close();
   }
 
-  private TellHarness<Note> harness(ScriptedModel model, Customizer<TellHarnessConfig<Note>> more) {
+  private TellHarness<Note> harness(
+      ScriptedModel model, Customizer<TellHarnessConfig<Note, Void>> more) {
     return factory.create(
         Harnesses.freshType(),
         Note.class,

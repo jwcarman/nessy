@@ -19,29 +19,60 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiPredicate;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.pawl.TaskPolicy;
+import org.jwcarman.varve.ToolDescriptor;
 
-/** How the tools of one source are used, besides who approves their calls. */
-public final class ToolsConfig {
+/**
+ * How the tools of one source are used, besides who approves their calls.
+ *
+ * @param <F> the agent's family of facts
+ */
+public final class ToolsConfig<F> {
 
-  final List<ApprovalEnricher> enrichers = new ArrayList<>();
+  final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
+  Optional<BiPredicate<ToolDescriptor, AgentContext<F>>> offered = Optional.empty();
   Optional<TaskPolicy> taskPolicy = Optional.empty();
 
   ToolsConfig() {}
 
   /**
+   * Hides one of these tools from the model when it answers no. It is asked before each model call,
+   * and sees the knowledge as it is now.
+   *
+   * <p>It says what is useful, not what is allowed: a call to a hidden tool is approved and made
+   * like any other, so what must not happen has to be denied by the tool's approver. A tool the
+   * model has called in a turn it is still shown is offered whatever this says. If this throws,
+   * that attempt of the model call fails. The call is made three times at most before the turn
+   * fails. The last one given is used.
+   *
+   * <p>A list of tools that changes has a cost. Anthropic drops the reasoning that the model wrote
+   * earlier in the turn, without an error, and the next call reads nothing from the prompt cache.
+   * So this suits a tool that appears once, and not one that comes and goes.
+   */
+  public ToolsConfig<F> offerWhen(BiPredicate<ToolDescriptor, AgentContext<F>> offered) {
+    this.offered = Optional.of(Objects.requireNonNull(offered, "offered"));
+    return this;
+  }
+
+  /**
    * Adds evidence to the approval requests of these tools alone, before the approver is asked. Each
-   * one given runs, in order, after every enricher of the harness, those given in {@link
-   * TellHarnessConfig#knowledge} included, so it can read what they added. If it throws, the
-   * request is tried three times and then the call is not approved.
+   * one given runs, in order, after every enricher of the harness, so it can read what they added.
+   * If it throws, the request is tried three times and then the call is not approved.
    *
    * <p>An approver that needs something worked out first, such as the verdict of a policy, can be
    * an enricher too and be given here as well. It cannot add evidence once it is asked.
    */
-  public ToolsConfig enricher(ApprovalEnricher enricher) {
+  public ToolsConfig<F> enricher(KnowledgeEnricher<F> enricher) {
     enrichers.add(Objects.requireNonNull(enricher, "enricher"));
     return this;
+  }
+
+  /** An enricher that uses no facts, in its place among the others. */
+  public ToolsConfig<F> enricher(ApprovalEnricher enricher) {
+    Objects.requireNonNull(enricher, "enricher");
+    return enricher((request, _) -> enricher.enrich(request));
   }
 
   /**
@@ -52,7 +83,7 @@ public final class ToolsConfig {
    * attemptTimeout} says otherwise. An attempt that outlives it is presumed lost and nothing stops
    * it, so a tool that takes longer may be running several times at once.
    */
-  public ToolsConfig taskPolicy(TaskPolicy policy) {
+  public ToolsConfig<F> taskPolicy(TaskPolicy policy) {
     this.taskPolicy = Optional.of(Objects.requireNonNull(policy, "taskPolicy"));
     return this;
   }

@@ -251,12 +251,12 @@ class KnowledgeTest {
     return factory.create(
         type,
         String.class,
+        facts,
         config ->
             config
                 .instructions("You take returns.")
                 .inference(model, OPTIONS)
                 .whenTurnEnds(turns)
-                .knowledge(facts, Customizer.withDefaults())
                 .tools(annotated(tools), Approver.allow()));
   }
 
@@ -268,12 +268,12 @@ class KnowledgeTest {
     return factory.create(
         type,
         String.class,
+        ReturnFact.class,
         config ->
             config
                 .instructions("You take returns.")
                 .inference(model, OPTIONS)
                 .whenTurnEnds(turns)
-                .knowledge(ReturnFact.class, Customizer.withDefaults())
                 .tools(annotated(tools), Approver.allow(), policy));
   }
 
@@ -440,12 +440,12 @@ class KnowledgeTest {
         factory.create(
             type,
             String.class,
+            ReturnFact.class,
             config ->
                 config
                     .instructions("You take returns.")
                     .inference(both, OPTIONS)
                     .whenTurnEnds(turns)
-                    .knowledge(ReturnFact.class, Customizer.withDefaults())
                     .tools(annotated(new Two()), Approver.allow()));
 
     turn(harness);
@@ -790,12 +790,13 @@ class KnowledgeTest {
     return factory.create(
         type,
         String.class,
+        PartsFact.class,
         config ->
             config
                 .instructions("You take returns.")
                 .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
                 .whenTurnEnds(turns)
-                .knowledge(PartsFact.class, facts -> facts.factsFromInput(fromInput)));
+                .factsFromInput(fromInput));
   }
 
   @Test
@@ -909,29 +910,33 @@ class KnowledgeTest {
     private TellHarness<String> harness(
         TellHarnessFactory on,
         ScriptedModel scripted,
-        Customizer<KnowledgeConfig<String, ReturnFact>> knowledge,
+        Customizer<TellHarnessConfig<String, ReturnFact>> knowledge,
+        Customizer<ToolsConfig<ReturnFact>> offering,
         Object... tools) {
       return on.create(
           type,
           String.class,
+          ReturnFact.class,
           config -> {
             config
                 .instructions("You take returns.")
                 .inference(scripted, OPTIONS)
-                .whenTurnEnds(turns)
-                .knowledge(ReturnFact.class, knowledge);
+                .whenTurnEnds(turns);
+            knowledge.customize(config);
             for (Object tool : tools) {
-              config.tools(annotated(tool), Approver.allow());
+              config.tools(annotated(tool), Approver.allow(), offering);
             }
           });
     }
 
-    private Customizer<KnowledgeConfig<String, ReturnFact>> byName() {
-      return facts ->
-          facts
-              .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString))
-              .offerToolWhen((tool, context) ->
-                  !tool.name().equals("sendBack") || context.knowledge().has(OrderConfirmed.class));
+    private Customizer<TellHarnessConfig<String, ReturnFact>> byName() {
+      return config -> config.knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
+    }
+
+    private Customizer<ToolsConfig<ReturnFact>> sendingBackConfirmedOrders() {
+      return tools ->
+          tools.offerWhen((tool, context) ->
+              !tool.name().equals("sendBack") || context.knowledge().has(OrderConfirmed.class));
     }
 
     /** Calls what it has been given, one round at a time, and then answers. */
@@ -960,7 +965,14 @@ class KnowledgeTest {
     @Test
     void includes_what_a_tool_established_and_offers_the_tool_that_needs_it() {
       var scripted = inRounds(find);
-      var harness = harness(factory, scripted, byName(), new Finding(), new Returning());
+      var harness =
+          harness(
+              factory,
+              scripted,
+              byName(),
+              sendingBackConfirmedOrders(),
+              new Finding(),
+              new Returning());
 
       say(harness);
 
@@ -985,9 +997,14 @@ class KnowledgeTest {
                 ? Samples.answer("done")
                 : Samples.calls(calls.get(done));
           });
-      Customizer<KnowledgeConfig<String, ReturnFact>> shown =
-          facts -> facts.knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
-      var harness = harness(factory, scripted, shown, new Finding(), new Verifying());
+      var harness =
+          harness(
+              factory,
+              scripted,
+              byName(),
+              Customizer.withDefaults(),
+              new Finding(),
+              new Verifying());
       say(harness);
       scripted.shown.clear();
 
@@ -1021,14 +1038,13 @@ class KnowledgeTest {
           harness(
               factory,
               scripted,
-              facts ->
-                  facts
-                      .factsFromInput((input, context) -> {
-                        if (no.get()) {
-                          context.clearKnowledge();
-                        }
-                      })
-                      .offerToolWhen((tool, context) -> !no.get()),
+              config ->
+                  config.factsFromInput((input, context) -> {
+                    if (no.get()) {
+                      context.clearKnowledge();
+                    }
+                  }),
+              tools -> tools.offerWhen((tool, context) -> !no.get()),
               new Finding(),
               new Returning());
       say(harness);
@@ -1045,12 +1061,13 @@ class KnowledgeTest {
     @Test
     void offers_a_stand_in_for_a_tool_that_is_gone_and_a_call_to_it_fails() {
       var scripted = inRounds(find);
-      say(harness(factory, scripted, byName(), new Finding()));
+      say(harness(factory, scripted, byName(), sendingBackConfirmedOrders(), new Finding()));
       factory.close();
 
       try (var again = Harnesses.factory()) {
         var scriptedAgain = inRounds(find);
-        var harness = harness(again, scriptedAgain, byName(), new Returning());
+        var harness =
+            harness(again, scriptedAgain, byName(), sendingBackConfirmedOrders(), new Returning());
         say(harness);
 
         var first = scriptedAgain.shown.getFirst();
@@ -1070,8 +1087,9 @@ class KnowledgeTest {
           harness(
               factory,
               scripted,
-              facts ->
-                  facts.offerToolWhen((tool, context) -> {
+              Customizer.withDefaults(),
+              tools ->
+                  tools.offerWhen((tool, context) -> {
                     if (asked.incrementAndGet() == 1) {
                       throw new IllegalStateException("not yet");
                     }
@@ -1094,8 +1112,9 @@ class KnowledgeTest {
           harness(
               factory,
               scripted,
-              facts ->
-                  facts.offerToolWhen((tool, context) -> {
+              Customizer.withDefaults(),
+              tools ->
+                  tools.offerWhen((tool, context) -> {
                     asked.incrementAndGet();
                     throw new IllegalStateException("never");
                   }),
@@ -1143,12 +1162,13 @@ class KnowledgeTest {
       return factory.create(
           type,
           String.class,
+          ReturnFact.class,
           config ->
               config
                   .instructions("You take returns.")
                   .inference(scripted, OPTIONS)
                   .whenTurnEnds(turns)
-                  .knowledge(ReturnFact.class, facts -> facts.factsFromInput(fromInput)));
+                  .factsFromInput(fromInput));
     }
 
     private TellHarness<String> harness(BiConsumer<String, InputContext<ReturnFact>> fromInput) {
@@ -1284,12 +1304,12 @@ class KnowledgeTest {
           factory.create(
               type,
               String.class,
+              ReturnFact.class,
               config ->
                   config
                       .instructions("You take returns.")
                       .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
-                      .whenTurnEnds(turns)
-                      .knowledge(ReturnFact.class, Customizer.withDefaults()));
+                      .whenTurnEnds(turns));
 
       say(harness, "one");
 

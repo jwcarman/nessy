@@ -43,7 +43,6 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
-import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
@@ -276,12 +275,12 @@ class LoggingTest {
         factory.create(
             Harnesses.freshType(),
             String.class,
+            HeldFact.class,
             config ->
                 config
                     .instructions("You keep things.")
                     .inference(model, OPTIONS)
                     .whenTurnEnds(turns)
-                    .knowledge(HeldFact.class, Customizer.withDefaults())
                     .tools(
                         AnnotatedTools.of(tool, c -> c.resolver(ToolContexts.resolver())),
                         Approver.allow()));
@@ -330,15 +329,13 @@ class LoggingTest {
         factory.create(
             type,
             String.class,
+            HeldFact.class,
             config ->
                 config
                     .instructions("You keep things.")
                     .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
                     .whenTurnEnds(turns)
-                    .knowledge(
-                        HeldFact.class,
-                        facts ->
-                            facts.knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString))));
+                    .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString)));
     storeOneThatCannotBeRead(type, agent);
 
     var said =
@@ -362,6 +359,7 @@ class LoggingTest {
         factory.create(
             type,
             String.class,
+            HeldFact.class,
             config ->
                 config
                     .instructions("You pay bills.")
@@ -369,7 +367,7 @@ class LoggingTest {
                         new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))),
                         OPTIONS)
                     .whenTurnEnds(turns)
-                    .knowledge(HeldFact.class, facts -> facts.enricher((request, context) -> {}))
+                    .enricher((request, context) -> {})
                     .tools(tool("pay", it -> ToolResult.of(it, "paid")), Approver.allow()));
     storeOneThatCannotBeRead(type, agent);
 
