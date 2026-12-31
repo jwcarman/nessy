@@ -217,11 +217,13 @@ final class SubagentCalls {
         .optional();
   }
 
-  void remove(IdempotencyKey key) {
-    transactions.executeWithoutResult(status ->
+  /** Forgets a call, and says whether there was anything to forget. */
+  boolean remove(IdempotencyKey key) {
+    return transactions.execute(status ->
         jdbc.sql("DELETE FROM nessy_subagent_call WHERE idempotency_key = ?")
-            .param(key.value())
-            .update());
+                .param(key.value())
+                .update()
+            > 0);
   }
 
   /** What an answer means, as the agent that gave it would tell whoever asked. */
@@ -275,7 +277,8 @@ final class SubagentCalls {
       do {
         try {
           open().forEach(call -> listenTo(call, finish));
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
+          // Nothing else looks, so nothing may end the looking.
           failed("open calls could not be looked for", e);
         }
       } while (!closed.await(every.toNanos(), TimeUnit.NANOSECONDS));
@@ -363,7 +366,7 @@ final class SubagentCalls {
   }
 
   /** It is tried again at the next look. */
-  private void failed(String what, RuntimeException e) {
+  private void failed(String what, Throwable e) {
     if (isClosed()) {
       LOG.debug("{}: {} while closing", type.value(), what, e);
       return;

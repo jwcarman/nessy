@@ -20,6 +20,9 @@ import org.jwcarman.nessy.api.TurnStats;
 /**
  * What came of asking.
  *
+ * <p>The stats of an outcome count this agent's own turn. What its subagents did and cost is not in
+ * them; the listeners of each subagent are told that.
+ *
  * @param <O> what the agent answers
  */
 public sealed interface AskOutcome<O> {

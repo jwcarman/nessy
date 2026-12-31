@@ -38,13 +38,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** One kind of agent that is asked. Closing it stops listening for answers. */
+/** One kind of agent that is asked. Closing it stops listening and waiting for answers. */
 final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
 
   private static final Logger LOG = LoggerFactory.getLogger(RunningAskHarness.class);
 
   private static final Duration SHORTEST_LOOK = Duration.ofMillis(250);
   private static final Duration LONGEST_LOOK = Duration.ofDays(365);
+  private static final String CLOSING = "the application is closing";
 
   private final AgentType type;
   private final Class<I> inputType;
@@ -54,6 +55,7 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
   private final Duration pause;
   private final CountDownLatch closed = new CountDownLatch(1);
   private final Set<BlockingSubscription<String>> listening = ConcurrentHashMap.newKeySet();
+  private final Set<CompletableFuture<Boolean>> committing = ConcurrentHashMap.newKeySet();
   private JsonShape<I> inputShape;
 
   /**
@@ -146,6 +148,7 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
   public void close() {
     closed.countDown();
     listening.forEach(BlockingSubscription::cancel);
+    committing.forEach(wait -> wait.completeExceptionally(new IllegalStateException(CLOSING)));
   }
 
   /**
@@ -180,8 +183,7 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
           throw new IllegalStateException("the answer could not be looked for", cause);
       case NextResult.Completed<String>() ->
           throw new IllegalStateException("the answer could not be looked for");
-      case NextResult.Cancelled<String>() ->
-          throw new IllegalStateException("the application is closing");
+      case NextResult.Cancelled<String>() -> throw new IllegalStateException(CLOSING);
     };
   }
 
@@ -310,12 +312,21 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
       }
       var look = left.compareTo(SHORTEST_LOOK) < 0 ? SHORTEST_LOOK : left;
       try (var subscription = answers.find(id).subscribe()) {
-        var result = subscription.next(look);
-        // An interrupted wait looks like one that ran out, with the thread still marked.
-        if (result instanceof NextResult.Timeout<String> && Thread.interrupted()) {
-          throw new InterruptedException();
+        listening.add(subscription);
+        try {
+          // Closed before this was there to be cancelled.
+          if (closed.getCount() == 0) {
+            throw new IllegalStateException(CLOSING);
+          }
+          var result = subscription.next(look);
+          // An interrupted wait looks like one that ran out, with the thread still marked.
+          if (result instanceof NextResult.Timeout<String> && Thread.interrupted()) {
+            throw new InterruptedException();
+          }
+          return read(result);
+        } finally {
+          listening.remove(subscription);
         }
-        return read(result);
       } catch (MailboxNotFoundException | MailboxExpiredException e) {
         LOG.debug("{}: there is no answer to wait for", type.value(), e);
         return expired();
@@ -332,13 +343,22 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
 
     /** Empty if the transaction that asked has not ended in the time. */
     private Optional<Boolean> committedWithin(Duration limit) throws InterruptedException {
+      // A copy, so that closing ends this wait and says nothing of the transaction.
+      var wait = asking.copy();
+      committing.add(wait);
       try {
-        return Optional.of(asking.get(limit.toNanos(), TimeUnit.NANOSECONDS));
+        // Closed before this was there to be ended.
+        if (closed.getCount() == 0) {
+          throw new IllegalStateException(CLOSING);
+        }
+        return Optional.of(wait.get(limit.toNanos(), TimeUnit.NANOSECONDS));
       } catch (TimeoutException e) {
         LOG.debug("{}: the question is not committed yet", type.value(), e);
         return Optional.empty();
       } catch (ExecutionException e) {
-        throw new IllegalStateException("the answer could not be looked for", e);
+        throw new IllegalStateException(CLOSING, e);
+      } finally {
+        committing.remove(wait);
       }
     }
 

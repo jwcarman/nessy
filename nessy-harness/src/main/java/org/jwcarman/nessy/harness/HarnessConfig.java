@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.function.BiConsumer;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.NarrationListener;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
@@ -120,7 +121,7 @@ public final class HarnessConfig<I, F> {
    * <p>Each call is put to a new agent, whose id is the call's idempotency key, and a call that is
    * tried again asks once. The call is put aside while it waits, so nothing is held, and both
    * agents can be restarted in the meantime. It is given up on when it has waited as long as an
-   * approval may.
+   * approval may, or sooner if the other agent keeps its answers for less than that.
    *
    * @param agent made by the same factory as this harness
    * @param approver says whether each call may be made
@@ -196,6 +197,10 @@ public final class HarnessConfig<I, F> {
    * server at work. So give every server the same listeners. Where a reader has to see what every
    * server does, use a listener that writes to a store all the servers share, such as Odyssey's
    * journal.
+   *
+   * <p>What a subagent does is told to the listeners of the subagent, not to those of the agent
+   * that asked it. The subagent's id is the {@code idempotencyKey} of that agent's call, which
+   * {@link Narration.ActionsRequested} carries, so a page can follow it.
    *
    * <p>A harness tells its listeners on a thread of its own, one event after another, so a slow
    * listener delays those behind it and never an agent. {@link NarrationListener#async()} gives a

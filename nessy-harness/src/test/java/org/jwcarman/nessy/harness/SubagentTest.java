@@ -935,4 +935,31 @@ class SubagentTest {
 
     answerOf(harness.answer(id));
   }
+
+  @Test
+  void an_agent_that_was_asked_is_not_said_to_be_unasked() {
+    var server = start();
+    var never = gate();
+    var child =
+        fraud(
+            server,
+            _ -> {
+              pass(never);
+              return Samples.answer(VERDICT);
+            });
+    var model = relaying(ASK_A1);
+    var harness = parent(server, model, child);
+    running(harness).subagentCalls().afterBegin =
+        () -> {
+          await().atMost(LIMIT).until(() -> childCalls.get() == 1);
+          throw new IllegalStateException("the database went away");
+        };
+
+    answerOf(harness.ask(agent, "A1"));
+
+    var results = resultsShown(model);
+    assertThat(results).hasSize(1).allMatch(ToolResult::failed);
+    assertThat(childCalls).hasValue(1);
+    assertThat(results.getFirst().text()).isNotEqualTo("The other agent could not be asked.");
+  }
 }

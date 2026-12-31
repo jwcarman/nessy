@@ -296,23 +296,28 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       }
       case AgentEffect.CallTool call -> {
         var tool = call.toolName().value();
+        var isAgent = subagents.find(tool).isPresent();
         // Also for a tool that is gone, which may have been another agent.
-        if (subagents.find(tool).isPresent() || bindings.find(tool).isEmpty()) {
-          subagents.remove(call.idempotencyKey());
-        }
-        yield subagents.find(tool).isPresent()
-            ? unanswered(agentId, call, abandoned)
+        var asked =
+            (isAgent || bindings.find(tool).isEmpty()) && subagents.remove(call.idempotencyKey());
+        yield isAgent
+            ? unanswered(agentId, call, abandoned, asked)
             : unfinished(agentId, call, abandoned);
       }
     };
   }
 
   /**
-   * Every attempt threw, so the other agent could not be asked. Otherwise no answer came in the
-   * time there was, whether or not an attempt that never reported back had asked.
+   * The other agent could not be asked if every attempt threw and none of them saved the question.
+   * Otherwise no answer came in the time there was.
+   *
+   * @param asked whether the question had been saved
    */
   private Optional<AgentCommand> unanswered(
-      AgentId agentId, AgentEffect.CallTool call, AbandonedTask<AgentTask> abandoned) {
+      AgentId agentId,
+      AgentEffect.CallTool call,
+      AbandonedTask<AgentTask> abandoned,
+      boolean asked) {
     if (!isDue(
         agentId, call.turn(), call.requestSeq(), call.callId(), OutstandingAction.Phase.RUNNING)) {
       return Optional.empty();
@@ -323,14 +328,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         agentId.value(),
         call.toolName().value(),
         why(abandoned));
-    var threw = abandoned instanceof AbandonedTask.Failed<AgentTask>;
+    var notAsked = !asked && abandoned instanceof AbandonedTask.Failed<AgentTask>;
     return Optional.of(
         failedCall(
             call.turn(),
             call.requestSeq(),
             call.callId(),
-            threw ? CallFailure.FAILED : CallFailure.PAST_DEADLINE,
-            threw ? NOT_ASKED : NO_SUBAGENT_ANSWER));
+            notAsked ? CallFailure.FAILED : CallFailure.PAST_DEADLINE,
+            notAsked ? NOT_ASKED : NO_SUBAGENT_ANSWER));
   }
 
   /**

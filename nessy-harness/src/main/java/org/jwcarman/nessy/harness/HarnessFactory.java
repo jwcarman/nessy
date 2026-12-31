@@ -39,7 +39,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Makes harnesses that keep their agents in Postgres. The tables are made by the changelogs that
- * this module and Pawl name in {@code META-INF/migratory.properties}.
+ * this module and Pawl name in {@code META-INF/migratory.properties}, and for mailboxes in Postgres
+ * also by Substrate's.
  *
  * <p>Closing it stops the work on every harness it made. What is saved stays, and is taken up again
  * by whoever makes a harness of the same type.
@@ -152,13 +153,19 @@ public final class HarnessFactory implements AutoCloseable {
   /**
    * Makes the harness for one kind of agent that is asked and has no knowledge.
    *
+   * <p>An answer is checked for its shape only, not for whether it is true. A model may answer
+   * without using a tool it was given, so an application that depends on one checks {@code
+   * stats().toolCalls()} of the answer, which counts the calls the model asked for, whether or not
+   * they were made or succeeded. Try the model first: some local servers stop calling tools once
+   * they are given an answer shape.
+   *
    * @param outputType what it answers. For {@code String} the model writes plain text. For any
    *     other type the model is given its schema, in place of any in the options, and an answer
    *     that does not fit is {@link AskOutcome.Failed}.
    * @throws IllegalArgumentException as {@link #create(AgentType, Class, Class, Customizer)} does,
    *     if the output type cannot be described, or if the mailboxes will not keep an answer as long
    *     as asked
-   * @throws IllegalStateException if this factory was given no mailboxes
+   * @throws IllegalStateException if this factory was given no mailboxes, or is closed
    */
   public <I, O> AskHarness<I, O> createAsk(
       AgentType type,
@@ -172,11 +179,17 @@ public final class HarnessFactory implements AutoCloseable {
    * Makes the harness for one kind of agent that is asked and has knowledge, as {@link
    * #create(AgentType, Class, Class, Customizer)} describes it.
    *
+   * <p>An answer is checked for its shape only, not for whether it is true. A model may answer
+   * without using a tool it was given, so an application that depends on one checks {@code
+   * stats().toolCalls()} of the answer, which counts the calls the model asked for, whether or not
+   * they were made or succeeded. Try the model first: some local servers stop calling tools once
+   * they are given an answer shape.
+   *
    * @param outputType what it answers, as for {@link #createAsk(AgentType, Class, Class,
    *     Customizer)}
    * @throws IllegalArgumentException as {@link #createAsk(AgentType, Class, Class, Customizer)}
    *     does, and if the facts are not such a family
-   * @throws IllegalStateException if this factory was given no mailboxes
+   * @throws IllegalStateException if this factory was given no mailboxes, or is closed
    */
   public <I, O, F> AskHarness<I, O> createAsk(
       AgentType type,
