@@ -36,6 +36,8 @@
          sets it for itself, and the parent's codec-bom import follows. -->
     <codec.version>0.12.0</codec.version>
     <varve.version>0.1.0-SNAPSHOT</varve.version>
+    <!-- Varve's own. The parent's is older, and Varve does not run on it. -->
+    <anthropic.version>3.27.0</anthropic.version>
     <pawl.version>0.2.0</pawl.version>
     <methodical.version>0.15.0-SNAPSHOT</methodical.version>
     <!-- A @ToolMethod calls each argument by the name of its method parameter. -->
@@ -117,6 +119,12 @@
       <groupId>org.jwcarman.pawl</groupId>
       <artifactId>pawl-test</artifactId>
       <version>${pawl.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-anthropic</artifactId>
+      <version>${varve.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
