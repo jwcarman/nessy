@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright © 2026 James Carman
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!--
+    A call that waits for the answer of another agent: which task of which turn it is, and the slot
+    that answer comes to. It goes when the call is finished or given up on.
+  -->
+  <changeSet id="nessy-harness-create-nessy_subagent_call" author="nessy">
+    <createTable tableName="nessy_subagent_call">
+      <column name="idempotency_key" type="UUID">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_subagent_call" nullable="false"/>
+      </column>
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="agent_id" type="UUID">
+        <constraints nullable="false"/>
+      </column>
+      <column name="task_id" type="UUID">
+        <constraints nullable="false"/>
+      </column>
+      <column name="turn" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="request_seq" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="call_id" type="VARCHAR(256)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="tool" type="VARCHAR(256)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="answer_id" type="VARCHAR(64)"/>
+    </createTable>
+    <createIndex tableName="nessy_subagent_call" indexName="ix_nessy_subagent_call_agent_type">
+      <column name="agent_type"/>
+    </createIndex>
+  </changeSet>
+
+</databaseChangeLog>

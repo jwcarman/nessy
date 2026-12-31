@@ -21,6 +21,7 @@ import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -86,6 +87,13 @@ class AgentTasksTest {
             new ApprovalTasks(approvals, TYPE, transactions(approvals)),
             new Answers(nothing, TYPE, transactions(nothing), null, Duration.ofDays(1))),
         AgentKnowledge.of(config, null, bindings, nothing, TYPE),
+        new SubagentCalls(
+            nothing,
+            TYPE,
+            transactions(nothing),
+            new Backlog(nothing, TYPE),
+            Map.of(),
+            id -> state),
         new Agents(id -> state, id -> List.of(), id -> {}, (id, command, ifRecorded) -> {}));
   }
 

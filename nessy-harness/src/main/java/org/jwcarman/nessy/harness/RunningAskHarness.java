@@ -47,12 +47,14 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
   private static final Duration LONGEST_LOOK = Duration.ofDays(365);
 
   private final AgentType type;
+  private final Class<I> inputType;
   private final RunningTellHarness<I> agents;
   private final Function<String, O> reading;
   private final Answers answers;
   private final Duration pause;
   private final CountDownLatch closed = new CountDownLatch(1);
   private final Set<BlockingSubscription<String>> listening = ConcurrentHashMap.newKeySet();
+  private JsonShape<I> inputShape;
 
   /**
    * @param reading makes the answer of what the model wrote, and throws {@link
@@ -61,11 +63,13 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
    */
   RunningAskHarness(
       AgentType type,
+      Class<I> inputType,
       RunningTellHarness<I> agents,
       Function<String, O> reading,
       Answers answers,
       Duration pause) {
     this.type = type;
+    this.inputType = inputType;
     this.agents = agents;
     this.reading = reading;
     this.answers = answers;
@@ -87,6 +91,38 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
   public PendingAnswer<O> answer(String id) {
     Objects.requireNonNull(id, "id");
     return new Pending(id, null);
+  }
+
+  /**
+   * What a model is asked to write to ask this agent. It is worked out when first wanted, since
+   * only an agent that is used as a tool needs it.
+   *
+   * @throws IllegalArgumentException if the input type cannot be described
+   */
+  synchronized JsonShape<I> inputShape() {
+    if (inputShape == null) {
+      inputShape = JsonShape.of(inputType);
+    }
+    return inputShape;
+  }
+
+  /**
+   * Reads what a model wrote to ask this agent, and gives what asks it. That saves the question, in
+   * the caller's transaction, and gives the slot of its answer.
+   *
+   * @throws IllegalArgumentException if what was written does not fit, saying what is wrong
+   */
+  Function<AgentId, String> question(String written) {
+    I input = inputShape().read(written);
+    return agentId -> agents.save(agentId, input, answers::open).slot();
+  }
+
+  RunningTellHarness<I> agents() {
+    return agents;
+  }
+
+  Answers answers() {
+    return answers;
   }
 
   AskOutcome<O> outcome(StoredAnswer stored) {

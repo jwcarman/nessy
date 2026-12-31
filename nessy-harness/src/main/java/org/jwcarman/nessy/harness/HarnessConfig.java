@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.BiConsumer;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Customizer;
@@ -46,6 +47,7 @@ public final class HarnessConfig<I, F> {
   TurnPolicy turnPolicy = TurnPolicy.calls(20, 25);
   BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
   final List<Bindings.Offer<F>> tools = new ArrayList<>();
+  final List<SubagentCalls.Subagent> subagents = new ArrayList<>();
   final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
   BiConsumer<I, InputContext<F>> factsFromInput;
   KnowledgeRenderer<F> knowledgeRenderer;
@@ -106,6 +108,32 @@ public final class HarnessConfig<I, F> {
             source,
             new Binding<>(
                 approver, List.copyOf(settings.enrichers), settings.taskPolicy, settings.offered)));
+    return this;
+  }
+
+  /**
+   * Makes another agent a tool of this one. The model writes what that agent is asked, and reads
+   * its answer as the tool's result. Any other outcome is a failed call.
+   *
+   * <p>Each call is put to a new agent, whose id is the call's idempotency key, and a call that is
+   * tried again asks once. The call is put aside while it waits, so nothing is held, and both
+   * agents can be restarted in the meantime. It is given up on when it has waited as long as an
+   * approval may.
+   *
+   * @param agent made by the same factory as this harness
+   * @param approver says whether each call may be made
+   */
+  public HarnessConfig<I, F> subagent(
+      String name, String description, AskHarness<?, ?> agent, Approver approver) {
+    Objects.requireNonNull(name, "name");
+    Objects.requireNonNull(description, "description");
+    Objects.requireNonNull(agent, "agent");
+    Objects.requireNonNull(approver, "approver");
+    var subagent = new SubagentCalls.Subagent(name, description, agent);
+    subagents.add(subagent);
+    tools.add(
+        new Bindings.Offer<>(
+            subagent, new Binding<>(approver, List.of(), Optional.empty(), Optional.empty())));
     return this;
   }
 

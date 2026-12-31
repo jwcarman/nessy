@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -132,8 +133,9 @@ public final class HarnessFactory implements AutoCloseable {
    * @param factType the family of facts
    * @throws IllegalArgumentException if it has no instructions or no model, if the model will not
    *     take the options, if two tools have one name, if this factory already has the type, if it
-   *     is told how long to keep answers, which only agents that are asked have, or if the facts
-   *     are not such a family
+   *     is told how long to keep answers, which only agents that are asked have, if a subagent was
+   *     not made by this factory or what it is asked cannot be described, or if the facts are not
+   *     such a family
    * @throws IllegalStateException if the factory is closed, or if agents of this type were asked
    *     and questions are still to be answered. Nothing is started then. Make them with {@code
    *     createAsk} until those are answered.
@@ -221,7 +223,8 @@ public final class HarnessFactory implements AutoCloseable {
     var answers = answers(type, config.answersKept == null ? ANSWERS_KEPT : config.answersKept);
     answers.probe();
     var agents = start(type, inputType, family, config, answers, new Reports(true, false));
-    var harness = new RunningAskHarness<>(type, agents, reading, answers, timing.pollEvery());
+    var harness =
+        new RunningAskHarness<>(type, inputType, agents, reading, answers, timing.pollEvery());
     asked.add(harness);
     return harness;
   }
@@ -271,6 +274,16 @@ public final class HarnessFactory implements AutoCloseable {
     if (family == null && (config.factsFromInput != null || config.knowledgeRenderer != null)) {
       throw new IllegalArgumentException(type.value() + " uses facts but names no type of facts");
     }
+    for (var subagent : config.subagents) {
+      // Only then are the question and the call it is for saved together.
+      if (asked.stream().noneMatch(made -> made == subagent.agent())) {
+        throw new IllegalArgumentException(
+            type.value()
+                + ": the subagent "
+                + subagent.name()
+                + " was not made by this factory, with createAsk(..)");
+      }
+    }
     answerSchema.ifPresent(shape -> config.options = config.options.withAnswerSchema(shape));
     config.provider.validate(config.options);
     return config;
@@ -287,6 +300,10 @@ public final class HarnessFactory implements AutoCloseable {
     if (!reports.answer()) {
       requireNothingWaiting(type, answers);
     }
+    var backlog = new Backlog(jdbc, type);
+    Map<String, SubagentCalls.Subagent> subagents =
+        config.subagents.stream()
+            .collect(Collectors.toMap(SubagentCalls.Subagent::name, Function.identity()));
     var harness =
         new RunningTellHarness<>(
             type,
@@ -296,13 +313,14 @@ public final class HarnessFactory implements AutoCloseable {
             timing,
             pawl,
             new Tables(
-                new Backlog(jdbc, type),
+                backlog,
                 new Contents(jdbc, type, transactions),
                 new ApprovalTasks(jdbc, type, transactions),
                 answers),
             AgentKnowledge.of(config, family, bindings, jdbc, type),
             transactions,
-            reports);
+            reports,
+            states -> new SubagentCalls(jdbc, type, transactions, backlog, subagents, states));
     harnesses.put(type, harness);
     return harness;
   }

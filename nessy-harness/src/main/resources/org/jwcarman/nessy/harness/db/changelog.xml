@@ -31,5 +31,6 @@
   <include file="changes/0002-create-fact.xml" relativeToChangelogFile="true"/>
   <include file="changes/0003-add-approval-evidence.xml" relativeToChangelogFile="true"/>
   <include file="changes/0004-create-asked.xml" relativeToChangelogFile="true"/>
+  <include file="changes/0005-create-subagent-call.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

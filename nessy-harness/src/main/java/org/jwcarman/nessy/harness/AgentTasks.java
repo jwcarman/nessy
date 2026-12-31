@@ -81,6 +81,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private static final String UNKNOWN =
       "Nobody knows whether this was done. It may have been. Check before trying it again.";
   private static final String NO_MESSAGE = "The tool failed and gave no message.";
+  static final String NO_SUBAGENT_ANSWER = "The other agent gave no answer in time.";
+  private static final String BAD_ARGUMENTS = "The arguments did not fit: ";
   private static final String NOT_RUN = "The tool could not be run. Nothing was done.";
 
   private final AgentType type;
@@ -97,6 +99,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final Agents.Completion completion;
   private final AgentKnowledge<?, ?> knowledge;
   private final ShownContext shownContext;
+  private final SubagentCalls subagents;
 
   AgentTasks(
       AgentType type,
@@ -105,6 +108,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       Timing timing,
       Tables tables,
       AgentKnowledge<?, ?> knowledge,
+      SubagentCalls subagents,
       Agents agents) {
     this.type = type;
     this.config = config;
@@ -119,6 +123,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.takeNext = agents.takeNext();
     this.completion = agents.complete();
     this.knowledge = knowledge;
+    this.subagents = subagents;
     this.shownContext = new ShownContext(config.instructions, bindings.descriptors(), knowledge);
   }
 
@@ -142,10 +147,15 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               .attemptTimeout(timing.attempt())
               .totalTimeout(timing.approvalPatience());
       case AgentEffect.CallTool call ->
-          bindings
-              .find(call.toolName().value())
-              .flatMap(Binding::policy)
-              .orElseGet(() -> TaskPolicy.once(timing.attempt()));
+          subagents.find(call.toolName().value()).isPresent()
+              // Safe to repeat, since it asks once. It waits as long as an approval may.
+              ? TaskPolicy.retrying(TRIES)
+                  .attemptTimeout(timing.attempt())
+                  .totalTimeout(timing.approvalPatience())
+              : bindings
+                  .find(call.toolName().value())
+                  .flatMap(Binding::policy)
+                  .orElseGet(() -> TaskPolicy.once(timing.attempt()));
     };
   }
 
@@ -248,8 +258,39 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                 approve.callId(),
                 approve.idempotencyKey()));
       }
-      case AgentEffect.CallTool call -> unfinished(agentId, call, abandoned);
+      case AgentEffect.CallTool call -> {
+        var tool = call.toolName().value();
+        // Also for a tool that is gone, which may have been another agent.
+        if (subagents.find(tool).isPresent() || bindings.find(tool).isEmpty()) {
+          subagents.remove(call.idempotencyKey());
+        }
+        yield subagents.find(tool).isPresent()
+            ? unanswered(agentId, call, abandoned)
+            : unfinished(agentId, call, abandoned);
+      }
     };
+  }
+
+  /** The other agent did not answer in the time there was, or could not be asked. */
+  private Optional<AgentCommand> unanswered(
+      AgentId agentId, AgentEffect.CallTool call, AbandonedTask<AgentTask> abandoned) {
+    if (!isDue(
+        agentId, call.turn(), call.requestSeq(), call.callId(), OutstandingAction.Phase.RUNNING)) {
+      return Optional.empty();
+    }
+    LOG.warn(
+        "{}/{}: gave up on the answer to a call to {}: {}",
+        type.value(),
+        agentId.value(),
+        call.toolName().value(),
+        why(abandoned));
+    return Optional.of(
+        failedCall(
+            call.turn(),
+            call.requestSeq(),
+            call.callId(),
+            CallFailure.PAST_DEADLINE,
+            NO_SUBAGENT_ANSWER));
   }
 
   /**
@@ -302,6 +343,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     if (asking.isPresent()) {
       return unapproved(agentId, awaiting, asking.get());
     }
+    var waiting = subagents.heldBy(agentId, taskId);
+    if (waiting.isPresent()) {
+      return unanswered(agentId, awaiting, waiting.get());
+    }
     if (awaiting.outstanding().size() == 1) {
       var only = awaiting.outstanding().keySet().iterator().next();
       return Optional.of(
@@ -322,6 +367,22 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     // Also when the call is decided already, and there is nothing to say.
     approvals.remove(agentId, key);
     return command;
+  }
+
+  private Optional<AgentCommand> unanswered(
+      AgentId agentId, AgentState.AwaitingActions awaiting, IdempotencyKey key) {
+    subagents.remove(key);
+    return awaiting.outstanding().values().stream()
+        .filter(action -> action.idempotencyKey().equals(key))
+        .filter(action -> action.phase() == OutstandingAction.Phase.RUNNING)
+        .findFirst()
+        .map(action ->
+            failedCall(
+                awaiting.turn(),
+                awaiting.requestSeq(),
+                action.callId(),
+                CallFailure.PAST_DEADLINE,
+                NO_SUBAGENT_ANSWER));
   }
 
   /** The approver could not be asked, or nobody answered it. */
@@ -523,6 +584,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       return TaskOutcome.done();
     }
     var call = find(agentId, effect.requestSeq(), effect.callId()).call();
+    var subagent = subagents.find(effect.toolName().value());
+    if (subagent.isPresent()) {
+      return ask(agentId, effect, context, subagent.get(), call);
+    }
     ToolRun<?> run;
     try {
       run = knowledge.forTool(agentId, effect.turn(), call, effect.idempotencyKey());
@@ -567,6 +632,47 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   }
 
   /**
+   * Puts a call to another agent, and leaves the task waiting for its answer. The agent asked is a
+   * new one for each call, so the model is never told an id.
+   */
+  private TaskOutcome<AgentCommand> ask(
+      AgentId agentId,
+      AgentEffect.CallTool effect,
+      TaskContext context,
+      SubagentCalls.Subagent subagent,
+      Block.ToolCall call) {
+    Function<AgentId, String> question;
+    try {
+      question = subagent.running().question(call.arguments());
+    } catch (IllegalArgumentException e) {
+      var message =
+          Truncator.dropMiddle().truncate(BAD_ARGUMENTS + e.getMessage(), ToolConfig.LINE_CAP);
+      return save(
+          agentId,
+          failedCall(
+              effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, message),
+          _ -> {});
+    }
+    subagents.begin(
+        agentId,
+        effect,
+        context.taskId(),
+        () -> question.apply(new AgentId(effect.idempotencyKey().value())));
+    // The answer may be here already.
+    if (!isDue(
+        agentId,
+        effect.turn(),
+        effect.requestSeq(),
+        effect.callId(),
+        OutstandingAction.Phase.RUNNING)) {
+      return TaskOutcome.done();
+    }
+    return TaskOutcome.tellAndAwaitReply(
+        new AgentCommand.DeferToolCall(
+            effect.turn(), effect.requestSeq(), effect.callId(), context.deadline()));
+  }
+
+  /**
    * The call fails without this attempt having run its tool, for a cause that only the log names.
    * An earlier attempt may have run it, so only the first can say that nothing was done. A known
    * limit: an attempt that a slow lock lets a later one overtake can still say so although the
@@ -602,7 +708,13 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   private boolean isDue(
       AgentId agentId, TurnId turn, Seq requestSeq, CallId callId, OutstandingAction.Phase phase) {
-    if (!(states.apply(agentId) instanceof AgentState.AwaitingActions awaiting)
+    return isDue(states.apply(agentId), turn, requestSeq, callId, phase);
+  }
+
+  /** Whether an agent in this state still waits for this of a call. */
+  static boolean isDue(
+      AgentState state, TurnId turn, Seq requestSeq, CallId callId, OutstandingAction.Phase phase) {
+    if (!(state instanceof AgentState.AwaitingActions awaiting)
         || !awaiting.turn().equals(turn)
         || !awaiting.requestSeq().equals(requestSeq)) {
       return false;

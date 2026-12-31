@@ -20,17 +20,21 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
+import org.jwcarman.nessy.api.tool.ToolConfig;
 import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.engine.agent.OutstandingAction;
 import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.pawl.Pawl;
@@ -41,6 +45,7 @@ import org.jwcarman.varve.Block;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 /** One kind of agent, however many of them there are: its state machine and its backlog. */
 final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
@@ -58,6 +63,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   private final Answers answers;
   private final AgentKnowledge<I, ?> knowledge;
   private final TransactionTemplate transactions;
+  private final SubagentCalls subagentCalls;
   private final StateMachine<AgentState, AgentCommand, AgentEvent> machine;
 
   RunningTellHarness(
@@ -70,7 +76,8 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
       Tables tables,
       AgentKnowledge<I, ?> knowledge,
       TransactionTemplate transactions,
-      Reports reports) {
+      Reports reports,
+      Function<Function<AgentId, AgentState>, SubagentCalls> subagents) {
     this.type = type;
     this.codec = StoredJson.CODECS.create(inputType);
     this.renderer = config.renderer;
@@ -82,6 +89,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     this.transactions = transactions;
     // It may find work at once, before the machine is assigned.
     var started = new CompletableFuture<RunningTellHarness<I>>();
+    this.subagentCalls = subagents.apply(id -> started.join().state(id));
     this.machine =
         pawl.stateMachine(
                 type.value(), new PawlCore(config.turnPolicy, timing.retryPauses(), reports))
@@ -93,6 +101,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                     timing,
                     tables,
                     knowledge,
+                    subagentCalls,
                     new Agents(
                         id -> started.join().state(id),
                         id -> started.join().events(id),
@@ -101,6 +110,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                             started.join().complete(id, command, ifRecorded))))
             .start();
     started.complete(this);
+    subagentCalls.listen(timing.pollEvery(), this::finish);
   }
 
   @Override
@@ -179,6 +189,74 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     });
   }
 
+  /**
+   * Gives the answer of another agent to the call that waits for it. A call that is waited for no
+   * longer is forgotten. One whose answer is not taken stays, to be tried again.
+   *
+   * @param stored what the other agent answered, or null if its answer is not there any more
+   */
+  private void finish(SubagentCalls.Open open, StoredAnswer stored) {
+    transactions.executeWithoutResult(status -> {
+      var agentId = open.agentId();
+      backlog.lock(agentId);
+      if (!AgentTasks.isDue(
+          state(agentId),
+          open.turn(),
+          open.requestSeq(),
+          open.callId(),
+          OutstandingAction.Phase.RUNNING)) {
+        subagentCalls.remove(open.key());
+        return;
+      }
+      var command =
+          new AgentCommand.CompleteToolCall(
+              open.turn(), open.requestSeq(), open.callId(), outcomeOf(open, stored));
+      if (machine.reply(agentId.value().toString(), open.taskId(), command)
+          instanceof ReplyOutcome.Accepted) {
+        subagentCalls.remove(open.key());
+      } else {
+        // Takes back the content of a result that nothing points to.
+        status.setRollbackOnly();
+      }
+    });
+  }
+
+  private AgentCommand.ToolOutcome outcomeOf(SubagentCalls.Open open, StoredAnswer stored) {
+    AskOutcome<?> outcome =
+        stored == null ? new AskOutcome.Expired<>() : subagentCalls.outcome(open.tool(), stored);
+    return switch (outcome) {
+      case AskOutcome.Answered<?> _ -> answeredCall(open.agentId(), stored.body());
+      case AskOutcome.Refused<?> _ ->
+          failedCall(CallFailure.FAILED, "The other agent's model declined.");
+      case AskOutcome.Failed<?> failed ->
+          failedCall(CallFailure.FAILED, "The other agent failed: " + failed.reason());
+      case AskOutcome.Terminated<?> _ ->
+          failedCall(CallFailure.FAILED, "The other agent failed: it was terminated");
+      case AskOutcome.Expired<?> _ ->
+          failedCall(CallFailure.PAST_DEADLINE, AgentTasks.NO_SUBAGENT_ANSWER);
+    };
+  }
+
+  /** The parent's model is given what the other agent's model wrote, as it is. */
+  private AgentCommand.ToolOutcome answeredCall(AgentId agentId, String written) {
+    List<Block.ToolResultContent> content =
+        written.isBlank() ? List.of() : List.of(new Block.Text(written));
+    return new AgentCommand.ToolOutcome.Succeeded(
+        contents.put(agentId, content),
+        Truncator.dropMiddle().truncate(written, ToolConfig.DEFAULT_LINE_LIMIT));
+  }
+
+  private static AgentCommand.ToolOutcome failedCall(CallFailure kind, String message) {
+    return new AgentCommand.ToolOutcome.Failed(
+        kind,
+        Truncator.dropMiddle().truncate(message, ToolConfig.LINE_CAP),
+        JsonNodeFactory.instance.objectNode());
+  }
+
+  SubagentCalls subagentCalls() {
+    return subagentCalls;
+  }
+
   <F> Knowledge<F> knowledge(AgentId agentId, Class<F> factType) {
     return knowledge.read(agentId, factType);
   }
@@ -229,6 +307,8 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
 
   @Override
   public void close() {
+    // Before the machine, which an answer is given to.
+    subagentCalls.close();
     machine.close();
   }
 
