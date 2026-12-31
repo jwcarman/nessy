@@ -30,6 +30,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.TurnId;
@@ -49,11 +50,13 @@ import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.inference.Failure;
 import org.jwcarman.pawl.AbandonedTask;
+import org.jwcarman.pawl.Recorded;
 import org.jwcarman.pawl.TaskContext;
 import org.jwcarman.pawl.TaskHandler;
 import org.jwcarman.pawl.TaskOutcome;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.Block;
+import org.jwcarman.varve.InferenceNarrator;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.ToolChoice;
 import org.jwcarman.varve.ToolResult;
@@ -64,8 +67,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
- * calls, reports turns and fills slots. Nothing it logs at INFO or above holds arguments, content,
- * results or a vendor's words.
+ * calls, reports turns, fills slots and tells the listeners. Nothing it logs at INFO or above holds
+ * arguments, content, results or a vendor's words.
  */
 final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
@@ -91,7 +94,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final Bindings<?> bindings;
   private final Timing timing;
   private final Function<AgentId, AgentState> states;
-  private final Function<AgentId, List<AgentEvent>> events;
+  private final Function<AgentId, List<Recorded<AgentEvent>>> history;
   private final Contents contents;
   private final Transcript transcript;
   private final ApprovalTasks approvals;
@@ -101,6 +104,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final AgentKnowledge<?, ?> knowledge;
   private final ShownContext shownContext;
   private final SubagentCalls subagents;
+  private final Audience audience;
 
   AgentTasks(
       AgentType type,
@@ -110,13 +114,15 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       Tables tables,
       AgentKnowledge<?, ?> knowledge,
       SubagentCalls subagents,
-      Agents agents) {
+      Agents agents,
+      Audience audience) {
     this.type = type;
     this.config = config;
     this.bindings = bindings;
     this.timing = timing;
     this.states = agents.states();
-    this.events = agents.events();
+    this.history = agents.history();
+    this.audience = audience;
     this.contents = tables.contents();
     this.transcript = new Transcript(contents);
     this.approvals = tables.approvals();
@@ -132,6 +138,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   public TaskPolicy policyFor(AgentTask task) {
     return switch (task) {
       case AgentTask.Perform(var effect) -> policyFor(effect);
+      case AgentTask.Narrate _ -> TaskPolicy.once(timing.attempt());
       case AgentTask.ReportTurn _, AgentTask.TakeNext _, AgentTask.DeliverAnswer _ ->
           TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
               .attemptTimeout(timing.attempt())
@@ -185,7 +192,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             case AgentEffect.CallTool call -> call(agentId, call, context);
           };
       case AgentTask.ReportTurn(var turn) -> {
-        config.whenTurnEnds.accept(agentId, transcript.turn(agentId, turn, events.apply(agentId)));
+        config.whenTurnEnds.accept(agentId, transcript.turn(agentId, turn, events(agentId)));
         yield TaskOutcome.done();
       }
       case AgentTask.TakeNext() -> {
@@ -194,10 +201,30 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       }
       case AgentTask.DeliverAnswer(var turn) -> {
         answers.deliver(
-            agentId, turn, () -> StoredAnswer.of(agentId, turn, events.apply(agentId), contents));
+            agentId, turn, () -> StoredAnswer.of(agentId, turn, events(agentId), contents));
+        yield TaskOutcome.done();
+      }
+      case AgentTask.Narrate(var first, var last) -> {
+        tell(agentId, first, last);
         yield TaskOutcome.done();
       }
     };
+  }
+
+  private List<AgentEvent> events(AgentId agentId) {
+    return history.apply(agentId).stream().map(Recorded::event).toList();
+  }
+
+  /** Tells the listeners of the saved events with these numbers. */
+  private void tell(AgentId agentId, Seq first, Seq last) {
+    // A task may be left from a time when somebody listened.
+    if (!audience.listening()) {
+      return;
+    }
+    history.apply(agentId).stream()
+        .filter(recorded -> recorded.event().seq().value() >= first.value())
+        .filter(recorded -> recorded.event().seq().value() <= last.value())
+        .forEach(recorded -> audience.story(agentId, recorded.event(), recorded.at()));
   }
 
   @Override
@@ -219,6 +246,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             case AgentTask.TakeNext() -> {
               LOG.error(
                   "{}/{}: gave up starting the next input; the next one told will try again: {}",
+                  type.value(),
+                  agentId.value(),
+                  why(abandoned));
+              yield Optional.empty();
+            }
+            case AgentTask.Narrate _ -> {
+              LOG.debug(
+                  "{}/{}: gave up telling the listeners: {}",
                   type.value(),
                   agentId.value(),
                   why(abandoned));
@@ -411,12 +446,15 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         || !inferring.turn().equals(effect.turn())) {
       return TaskOutcome.done();
     }
-    var history = events.apply(agentId);
-    var shown =
-        shownContext.of(agentId, inferring.turn(), history, transcript.read(agentId, history));
+    var past = events(agentId);
+    var shown = shownContext.of(agentId, inferring.turn(), past, transcript.read(agentId, past));
     var options =
         effect.answerOnly() ? config.options.withToolChoice(ToolChoice.ANSWER) : config.options;
-    var result = config.provider.infer(shown, options);
+    audience.live(agentId, new Narration.Thinking());
+    var result =
+        audience.listening()
+            ? config.provider.infer(shown, options, narratorFor(agentId))
+            : config.provider.infer(shown, options);
     var spent = usage(result);
     var turn = effect.turn();
     return TaskOutcome.tell(
@@ -442,20 +480,43 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                 type.value(),
                 agentId.value(),
                 failure.reason());
-            yield failed(effect, history, failureOf(failure), spent);
+            yield failed(effect, past, failureOf(failure), spent);
           }
           case InferenceResult.ToolCalls wanted -> {
             if (repeatsACallId(wanted)) {
               LOG.error("{}/{}: the model used one call id twice", type.value(), agentId.value());
               yield failed(
                   effect,
-                  history,
+                  past,
                   new Failure.Unknown("the model's response repeated a call id"),
                   spent);
             }
+            tellCommentary(agentId, wanted);
             yield completed(turn, requested(agentId, wanted, spent));
           }
         });
+  }
+
+  private InferenceNarrator narratorFor(AgentId agentId) {
+    return new InferenceNarrator() {
+      @Override
+      public void text(String delta) {
+        audience.live(agentId, new Narration.ContentDelta(delta));
+      }
+
+      @Override
+      public void thinking(String delta) {
+        audience.live(agentId, new Narration.ThinkingDelta(delta));
+      }
+    };
+  }
+
+  /** What the model said while it asked for calls, told while the words are at hand. */
+  private void tellCommentary(AgentId agentId, InferenceResult.ToolCalls wanted) {
+    wanted.content().stream()
+        .filter(Block.Commentary.class::isInstance)
+        .map(Block.Commentary.class::cast)
+        .forEach(said -> audience.live(agentId, new Narration.Commentary(said.text())));
   }
 
   private AgentCommand.InferenceOutcome answered(
@@ -556,6 +617,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       approvals.remove(agentId, key);
       return TaskOutcome.done();
     }
+    // Before the approver, so that a question it never comes back from has still been heard.
+    audience.live(agentId, new Narration.ApprovalSought(effect.callId(), asked.action()));
     var answer =
         Objects.requireNonNull(
             binding.get().approver().approve(requestWith.apply(ClosedEvidence.of(evidence))),
@@ -725,7 +788,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   private Asked find(AgentId agentId, Seq requestSeq, CallId callId) {
     var requested =
-        events.apply(agentId).stream()
+        events(agentId).stream()
             .filter(AgentEvent.ActionsRequested.class::isInstance)
             .map(AgentEvent.ActionsRequested.class::cast)
             .filter(event -> event.seq().equals(requestSeq))

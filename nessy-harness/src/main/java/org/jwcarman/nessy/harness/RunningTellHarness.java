@@ -64,6 +64,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   private final AgentKnowledge<I, ?> knowledge;
   private final TransactionTemplate transactions;
   private final SubagentCalls subagentCalls;
+  private final Audience audience;
   private final StateMachine<AgentState, AgentCommand, AgentEvent> machine;
 
   RunningTellHarness(
@@ -90,9 +91,14 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     // It may find work at once, before the machine is assigned.
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.subagentCalls = subagents.apply(id -> started.join().state(id));
+    this.audience = new Audience(type, config.listeners);
     this.machine =
         pawl.stateMachine(
-                type.value(), new PawlCore(config.turnPolicy, timing.retryPauses(), reports))
+                type.value(),
+                new PawlCore(
+                    config.turnPolicy,
+                    timing.retryPauses(),
+                    new Reports(reports.answer(), audience.listening())))
             .taskHandler(
                 new AgentTasks(
                     type,
@@ -104,10 +110,11 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                     subagentCalls,
                     new Agents(
                         id -> started.join().state(id),
-                        id -> started.join().events(id),
+                        id -> started.join().history(id),
                         id -> started.join().takeNext(id),
                         (id, command, ifRecorded) ->
-                            started.join().complete(id, command, ifRecorded))))
+                            started.join().complete(id, command, ifRecorded)),
+                    audience))
             .start();
     started.complete(this);
     subagentCalls.listen(timing.pollEvery(), this::finish);
@@ -298,7 +305,11 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   }
 
   List<AgentEvent> events(AgentId agentId) {
-    return machine.history(agentId.value().toString()).stream().map(Recorded::event).toList();
+    return history(agentId).stream().map(Recorded::event).toList();
+  }
+
+  List<Recorded<AgentEvent>> history(AgentId agentId) {
+    return machine.history(agentId.value().toString());
   }
 
   List<I> waiting(AgentId agentId) {
@@ -310,6 +321,8 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     // Before the machine, which an answer is given to.
     subagentCalls.close();
     machine.close();
+    // After the machine, whose last tasks may still have something to tell.
+    audience.close();
   }
 
   private void feed(AgentId agentId) {

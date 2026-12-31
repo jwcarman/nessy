@@ -369,6 +369,63 @@ class PawlCoreTest {
   }
 
   @Nested
+  class With_somebody_listening {
+
+    private static final Reports LISTENED = new Reports(false, true);
+
+    private static AgentTask narrate(long first, long last) {
+      return new AgentTask.Narrate(Seq.of(first), Seq.of(last));
+    }
+
+    private static List<AgentTask> planned(
+        TurnPolicy policy, Reports reports, AgentState state, AgentCommand command) {
+      return new PawlCore(policy, PAUSES, reports)
+          .decide(state, command, NOW).tasks().stream().map(Decision.Planned::task).toList();
+    }
+
+    private static List<AgentTask> planned(AgentState state, AgentCommand command) {
+      return planned(TurnPolicy.unbounded(), LISTENED, state, command);
+    }
+
+    @Test
+    void what_is_saved_is_told_before_the_other_work_is_done() {
+      assertThat(planned(AgentState.idle(Seq.NONE), Stories.start()))
+          .containsExactly(narrate(1, 1), INFER);
+    }
+
+    @Test
+    void the_end_of_a_turn_is_told_before_it_is_reported() {
+      assertThat(planned(inferring(), Stories.answering()))
+          .containsExactly(narrate(2, 2), REPORT, NEXT);
+    }
+
+    @Test
+    void the_end_of_an_asked_turn_is_told_before_its_slot_is_filled() {
+      assertThat(
+              planned(
+                  TurnPolicy.unbounded(),
+                  new Reports(true, true),
+                  inferring(),
+                  Stories.answering()))
+          .containsExactly(narrate(2, 2), new AgentTask.DeliverAnswer(TURN), REPORT, NEXT);
+    }
+
+    @Test
+    void several_events_saved_together_are_told_by_one_task() {
+      var state = after(inferring(), Stories.requested(), denied(3));
+      TurnPolicy stops = (stats, now) -> new TurnDecision.FailTurn("enough");
+
+      assertThat(planned(stops, LISTENED, state, Stories.deny(READ)))
+          .containsExactly(narrate(4, 5), REPORT, NEXT);
+    }
+
+    @Test
+    void a_decision_that_saves_nothing_tells_nothing() {
+      assertThat(planned(inferring(), retry(TurnId.of(9)))).isEmpty();
+    }
+  }
+
+  @Nested
   class A_turn_of_an_asked_agent {
 
     private static final AgentTask DELIVER = new AgentTask.DeliverAnswer(TURN);

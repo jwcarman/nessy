@@ -17,6 +17,7 @@ package org.jwcarman.nessy.harness;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceNarrator;
@@ -30,9 +31,17 @@ final class ScriptedModel implements InferenceProvider {
   private final Function<InferenceContext, InferenceResult> script;
   final List<InferenceContext> shown = new CopyOnWriteArrayList<>();
   final List<InferenceOptions> asked = new CopyOnWriteArrayList<>();
+  final List<InferenceNarrator> narrators = new CopyOnWriteArrayList<>();
+  private Consumer<InferenceNarrator> pieces = narrator -> {};
 
   ScriptedModel(Function<InferenceContext, InferenceResult> script) {
     this.script = script;
+  }
+
+  /** What it tells a narrator, each time it is given one. */
+  ScriptedModel writing(Consumer<InferenceNarrator> written) {
+    this.pieces = written;
+    return this;
   }
 
   @Override
@@ -55,6 +64,8 @@ final class ScriptedModel implements InferenceProvider {
   @Override
   public InferenceResult infer(
       InferenceContext context, InferenceOptions options, InferenceNarrator narrator) {
+    narrators.add(narrator);
+    pieces.accept(narrator);
     return infer(context, options);
   }
 }

@@ -17,6 +17,7 @@ package org.jwcarman.nessy.harness;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.backend.effect.AgentEffect;
 
@@ -26,7 +27,8 @@ import org.jwcarman.nessy.backend.effect.AgentEffect;
   @JsonSubTypes.Type(value = AgentTask.Perform.class, name = "perform"),
   @JsonSubTypes.Type(value = AgentTask.ReportTurn.class, name = "report-turn"),
   @JsonSubTypes.Type(value = AgentTask.TakeNext.class, name = "take-next"),
-  @JsonSubTypes.Type(value = AgentTask.DeliverAnswer.class, name = "deliver-answer")
+  @JsonSubTypes.Type(value = AgentTask.DeliverAnswer.class, name = "deliver-answer"),
+  @JsonSubTypes.Type(value = AgentTask.Narrate.class, name = "narrate")
 })
 sealed interface AgentTask {
 
@@ -41,4 +43,7 @@ sealed interface AgentTask {
 
   /** Put what a turn came to in the slot of whoever asked for it. */
   record DeliverAnswer(TurnId turn) implements AgentTask {}
+
+  /** Tell the listeners of the saved events numbered from {@code first} to {@code last}. */
+  record Narrate(Seq first, Seq last) implements AgentTask {}
 }

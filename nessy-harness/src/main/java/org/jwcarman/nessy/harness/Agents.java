@@ -23,6 +23,7 @@ import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
+import org.jwcarman.pawl.Recorded;
 
 /**
  * The agents whose work is being done: where each one is, what has happened to it, how to start it
@@ -30,7 +31,7 @@ import org.jwcarman.nessy.engine.core.AgentState;
  */
 record Agents(
     Function<AgentId, AgentState> states,
-    Function<AgentId, List<AgentEvent>> events,
+    Function<AgentId, List<Recorded<AgentEvent>>> history,
     Consumer<AgentId> takeNext,
     Completion complete) {
 
