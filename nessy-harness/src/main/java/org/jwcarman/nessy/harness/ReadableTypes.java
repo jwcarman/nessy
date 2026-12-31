@@ -15,10 +15,11 @@
  */
 package org.jwcarman.nessy.harness;
 
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
@@ -26,7 +27,6 @@ import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.cfg.MapperConfig;
 import tools.jackson.databind.deser.AbstractDeserializer;
 import tools.jackson.databind.deser.SettableBeanProperty;
-import tools.jackson.databind.deser.ValueInstantiator;
 import tools.jackson.databind.deser.bean.BeanDeserializerBase;
 import tools.jackson.databind.deser.std.ContainerDeserializerBase;
 import tools.jackson.databind.deser.std.ReferenceTypeDeserializer;
@@ -35,31 +35,21 @@ import tools.jackson.databind.introspect.AnnotatedMember;
 import tools.jackson.databind.introspect.JacksonAnnotationIntrospector;
 import tools.jackson.databind.jsontype.NamedType;
 import tools.jackson.databind.jsontype.TypeDeserializer;
+import tools.jackson.databind.jsontype.impl.AsDeductionTypeDeserializer;
 import tools.jackson.databind.jsontype.impl.SimpleNameIdResolver;
 import tools.jackson.databind.jsontype.impl.TypeNameIdResolver;
 
 /**
- * Asks a mapper whether it could ever read a type, so that one it cannot is found before a model is
- * asked to write it. It looks at the deserializers the mapper would use, for the type and for all
- * that it holds. What it cannot tell it lets pass. It refuses a type that is abstract with nothing
- * to say which class to make, and a sealed type told apart by names that {@code @JsonSubTypes} does
- * not list: the mapper reads its permitted subclasses, but the schema the model is given does not
- * name them.
+ * Finds, before a model is asked to write a type, two ways in which no answer could ever be read:
+ * an abstract type with nothing to say which class to make, and a sealed type told apart by names
+ * that {@code @JsonSubTypes} does not list, so that the model cannot be told them. It looks at the
+ * type, at the properties of what it holds, and inside an {@code Optional}, a collection, an array
+ * or a {@code Map}. It does not look into the kinds of a tagged type. Whatever it cannot tell
+ * passes.
  */
 final class ReadableTypes {
 
-  /** Finds only the subtypes that are declared, and not the permitted subclasses as well. */
-  private static final class Declared extends JacksonAnnotationIntrospector {
-
-    private static final long serialVersionUID = 1L;
-
-    @Override
-    protected List<NamedType> findSubtypesByPermittedSubclasses(
-        MapperConfig<?> config, Annotated annotated, Class<?> base) {
-      return List.of();
-    }
-  }
-
+  private static final Logger LOG = LoggerFactory.getLogger(ReadableTypes.class);
   private static final Declared DECLARED = new Declared();
 
   private final DeserializationContext context;
@@ -73,10 +63,16 @@ final class ReadableTypes {
    * @throws IllegalArgumentException if the type is, or holds, one that cannot be read, naming it
    */
   static void require(ObjectMapper mapper, Class<?> type) {
-    var readable = new ReadableTypes(mapper);
-    JavaType asked = mapper.constructType(type);
-    readable.check(
-        asked, readable.deserializer(asked), readable.context.findTypeDeserializer(asked), null);
+    try {
+      var walk = new ReadableTypes(mapper);
+      JavaType root = mapper.constructType(type);
+      walk.look(root, walk.deserializer(root), walk.context.findTypeDeserializer(root), null);
+    } catch (Unreadable e) {
+      throw e;
+    } catch (RuntimeException e) {
+      // What cannot be looked into is not known to be wrong.
+      LOG.debug("{} could not be looked into", type.getName(), e);
+    }
   }
 
   private ValueDeserializer<?> deserializer(JavaType type) {
@@ -84,43 +80,46 @@ final class ReadableTypes {
   }
 
   /**
-   * @param typed what tells which class to make, or null if nothing does
+   * @param typed what Jackson reads the name of a class with, or null if nothing does
    * @param member the property that holds the type, or null if none does
    */
-  private void check(
+  private void look(
       JavaType type, ValueDeserializer<?> values, TypeDeserializer typed, AnnotatedMember member) {
     if (typed != null) {
-      subtypes(type, typed, member);
+      requireListed(type, typed, member);
     } else if (values instanceof AbstractDeserializer) {
-      throw unreadable(type);
+      throw new Unreadable("nothing says which class to make for " + type.getRawClass().getName());
     } else if (seen.add(type)) {
-      held(type, values, member);
+      inside(type, values, member);
     }
   }
 
-  private void held(JavaType type, ValueDeserializer<?> values, AnnotatedMember member) {
-    switch (values) {
-      case BeanDeserializerBase bean -> properties(bean);
-      case ContainerDeserializerBase<?> container -> {
-        if (container.getContentDeserializer() != null) {
-          content(type, container.getContentType(), container.getContentDeserializer(), member);
-        }
+  private void inside(JavaType type, ValueDeserializer<?> values, AnnotatedMember member) {
+    if (values instanceof BeanDeserializerBase bean) {
+      var made = bean.getValueInstantiator();
+      // One made of a single value, such as a string, never has its properties read.
+      if (made.canCreateUsingDefault() || made.canCreateFromObjectWith()) {
+        bean.properties().forEachRemaining(this::property);
       }
-      case ReferenceTypeDeserializer<?> reference -> {
-        // A reader of one's own for what is inside cannot be asked for from here.
-        if (member == null
-            || context
-                    .getAnnotationIntrospector()
-                    .findContentDeserializer(context.getConfig(), member)
-                == null) {
-          JavaType inside = type.getReferencedType();
-          content(type, inside, deserializer(inside), member);
-        }
-      }
-      default -> {
-        // It reads in a way of its own.
-      }
+    } else if (values instanceof ContainerDeserializerBase<?> container
+        && (type.isCollectionLikeType() || type.isMapLikeType() || type.isArrayType())) {
+      content(type, container.getContentType(), container.getContentDeserializer(), member);
+    } else if (values instanceof ReferenceTypeDeserializer<?>
+        // A property's own reader for what is inside cannot be asked for from here.
+        && (member == null
+            || context.getAnnotationIntrospector().findContentDeserializer(config(), member)
+                == null)) {
+      JavaType inner = type.getReferencedType();
+      content(type, inner, deserializer(inner), member);
     }
+  }
+
+  private void property(SettableBeanProperty property) {
+    look(
+        property.getType(),
+        property.getValueDeserializer(),
+        property.getValueTypeDeserializer(),
+        property.getMember());
   }
 
   private void content(
@@ -129,94 +128,53 @@ final class ReadableTypes {
         member == null
             ? context.findTypeDeserializer(type)
             : context.findPropertyContentTypeDeserializer(holder, member);
-    check(type, values, typed, member);
+    look(type, values, typed, member);
   }
 
-  private void properties(BeanDeserializerBase bean) {
-    ValueInstantiator made = bean.getValueInstantiator();
-    // One made of a single value, such as a string, never has its properties read.
-    if (made.canCreateUsingDefault() || made.canCreateFromObjectWith()) {
-      bean.properties().forEachRemaining(this::property);
-    }
-  }
-
-  private void property(SettableBeanProperty property) {
-    if (property.getValueDeserializer() != null) {
-      check(
-          property.getType(),
-          property.getValueDeserializer(),
-          property.getValueTypeDeserializer(),
-          property.getMember());
-    }
-  }
-
-  /** A type told apart by name can be read if there is at least one class to make. */
-  private void subtypes(JavaType type, TypeDeserializer typed, AnnotatedMember member) {
+  private void requireListed(JavaType type, TypeDeserializer typed, AnnotatedMember member) {
     var ids = typed.getTypeIdResolver().getClass();
-    // Class names, and ways of one's own, can lead to classes that are listed nowhere.
-    boolean listed = ids == TypeNameIdResolver.class || ids == SimpleNameIdResolver.class;
-    if (!listed || typed.getDefaultImpl() != null) {
-      return;
+    boolean byName = ids == TypeNameIdResolver.class || ids == SimpleNameIdResolver.class;
+    if (byName
+        && !(typed instanceof AsDeductionTypeDeserializer)
+        && typed.getDefaultImpl() == null
+        && type.isAbstract()
+        && type.getRawClass().isSealed()
+        && !declares(context.introspectClassAnnotations(type))
+        && (member == null || !declares(member))) {
+      throw new Unreadable(
+          "list the kinds of "
+              + type.getRawClass().getName()
+              + " with @JsonSubTypes: without it the model cannot be told their names");
     }
-    // Asked wherever the type is held, since one property may declare what another does not.
-    requireDeclared(type, typed, member);
-    if (!seen.add(type)) {
-      return;
-    }
-    var resolver = context.getConfig().getSubtypeResolver();
-    var named =
-        member == null
-            ? resolver.collectAndResolveSubtypesByTypeId(
-                context.getConfig(), context.introspectClassAnnotations(type))
-            : resolver.collectAndResolveSubtypesByTypeId(context.getConfig(), member, type);
-    int made = 0;
-    for (NamedType subtype : named) {
-      if (made(type, subtype.getType())) {
-        made++;
-      }
-    }
-    if (made == 0) {
-      throw unreadable(type);
-    }
-  }
-
-  private void requireDeclared(JavaType type, TypeDeserializer typed, AnnotatedMember member) {
-    var by = typed.getTypeIdResolver().getMechanism();
-    if (!type.getRawClass().isSealed()
-        || (by != JsonTypeInfo.Id.NAME && by != JsonTypeInfo.Id.SIMPLE_NAME)) {
-      return;
-    }
-    if (declares(context.introspectClassAnnotations(type))
-        || (member != null && declares(member))) {
-      return;
-    }
-    throw new IllegalArgumentException(
-        "list the kinds of "
-            + type.getRawClass().getName()
-            + " with @JsonSubTypes: without it the model cannot be told their names");
   }
 
   private boolean declares(Annotated annotated) {
-    List<NamedType> found = DECLARED.findSubtypes(context.getConfig(), annotated);
+    List<NamedType> found = DECLARED.findSubtypes(config(), annotated);
     return found != null && !found.isEmpty();
   }
 
-  /** Whether one of the subtypes is a class that can be made, having checked what it holds. */
-  private boolean made(JavaType base, Class<?> subtype) {
-    JavaType type =
-        subtype == base.getRawClass() ? base : context.constructSpecializedType(base, subtype);
-    var values = deserializer(type);
-    if (values instanceof AbstractDeserializer) {
-      return false;
-    }
-    held(type, values, null);
-    return true;
+  private MapperConfig<?> config() {
+    return context.getConfig();
   }
 
-  private static IllegalArgumentException unreadable(JavaType type) {
-    return new IllegalArgumentException(
-        "nothing says which class to make for "
-            + type.getRawClass().getName()
-            + ", so it could never be read");
+  /** Finds only the subtypes that are declared, and not the permitted subclasses as well. */
+  private static final class Declared extends JacksonAnnotationIntrospector {
+
+    private static final long serialVersionUID = 1L;
+
+    @Override
+    protected List<NamedType> findSubtypesByPermittedSubclasses(
+        MapperConfig<?> config, Annotated annotated, Class<?> base) {
+      return List.of();
+    }
+  }
+
+  private static final class Unreadable extends IllegalArgumentException {
+
+    private static final long serialVersionUID = 1L;
+
+    Unreadable(String message) {
+      super(message);
+    }
   }
 }

@@ -112,15 +112,6 @@ class JsonShapeTest {
 
   non-sealed interface Middle extends Hollow {}
 
-  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
-  abstract static class Unregistered {}
-
-  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
-  @JsonSubTypes(@JsonSubTypes.Type(value = Wraps.class, name = "wraps"))
-  sealed interface Outer {}
-
-  record Wraps(Untagged inner) implements Outer {}
-
   @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS)
   @JsonSubTypes(@JsonSubTypes.Type(Classed.class))
   sealed interface ByClass permits Classed {}
@@ -204,6 +195,37 @@ class JsonShapeTest {
 
   record HoldsDeclared(Declared verdict) {}
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+  @JsonSubTypes({
+    @JsonSubTypes.Type(value = Left.class, name = "left"),
+    @JsonSubTypes.Type(value = Right.class, name = "right")
+  })
+  sealed interface Side {}
+
+  record Left(String why) implements Side {}
+
+  record Right(String why) implements Side {}
+
+  record Paired(java.util.Map.Entry<String, Integer> pair) {}
+
+  static final class YesReader extends ValueDeserializer<Untagged> {
+    @Override
+    public Untagged deserialize(JsonParser parser, DeserializationContext context) {
+      return new Yes("read");
+    }
+  }
+
+  record ReadItsOwnWay(
+      @JsonDeserialize(contentUsing = YesReader.class) Optional<Untagged> verdict) {}
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+  sealed interface ListedLater permits Later {}
+
+  record Later(String why) implements ListedLater {}
+
+  record ListsThem(
+      @JsonSubTypes(@JsonSubTypes.Type(value = Later.class, name = "later")) ListedLater verdict) {}
+
   private static JsonNode schema(Class<?> type) {
     return JsonMapper.shared().readTree(JsonShape.of(type).schema().json());
   }
@@ -263,7 +285,6 @@ class JsonShapeTest {
               InList.class,
               InMap.class,
               Untagged[].class,
-              Outer.class,
               Base.class,
               Runnable.class)) {
         assertThatThrownBy(() -> JsonShape.of(type))
@@ -274,7 +295,7 @@ class JsonShapeTest {
 
     @Test
     void a_tagged_type_with_no_class_that_jackson_knows_is_refused() {
-      for (Class<?> type : List.of(Hollow.class, Unregistered.class)) {
+      for (Class<?> type : List.of(Hollow.class)) {
         assertThatThrownBy(() -> JsonShape.of(type))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining(type.getName());
@@ -325,7 +346,11 @@ class JsonShapeTest {
               ByClass.class,
               Node.class,
               Pet.class,
-              Everything.class)) {
+              Everything.class,
+              Left.class,
+              Paired.class,
+              ReadItsOwnWay.class,
+              ListsThem.class)) {
         assertThatCode(() -> JsonShape.of(type))
             .as(type.getSimpleName())
             .doesNotThrowAnyException();
@@ -422,6 +447,20 @@ class JsonShapeTest {
       var read = JsonShape.of(Anything.class).read("{\"found\":null}");
 
       assertThat(read).isEqualTo(new Anything(null));
+    }
+
+    @Test
+    void one_kind_of_a_sealed_type_is_read_when_it_is_asked_for_by_itself() {
+      var left = JsonShape.of(Left.class).read("{\"kind\":\"left\",\"why\":\"x\"}");
+
+      assertThat(left).isEqualTo(new Left("x"));
+    }
+
+    @Test
+    void a_map_entry_is_read() {
+      var paired = JsonShape.of(Paired.class).read("{\"pair\":{\"a\":1}}");
+
+      assertThat(paired.pair()).isEqualTo(java.util.Map.entry("a", 1));
     }
 
     @Test
