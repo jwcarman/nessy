@@ -34,9 +34,10 @@ import org.jwcarman.nessy.backend.event.InferenceRequestManifest.ShownTurns;
  * Sizes as the vendor reported them.
  *
  * @param added what each turn added, where it can be told
- * @param shownFrom the oldest turn shown in the call that {@code lastInput} is the size of, or in
- *     the last call of all where {@code lastInput} is empty. It is the call's own turn when it
- *     showed no past, and empty before the first call
+ * @param shownFrom the oldest turn of the last unbroken stretch of turns shown in the call that
+ *     {@code lastInput} is the size of, or in the last call of all where {@code lastInput} is
+ *     empty. A turn left out breaks a stretch. One that was refused or is not over does not. It is
+ *     the call's own turn when it showed no past, and empty before the first call
  * @param lastInput the size of the last call that the model answered or asked for actions in, or
  *     that had its size reported. Empty when that call has no reported size, or there is no such
  *     call
@@ -71,7 +72,7 @@ record TurnSizes(
         telling.map(call -> count(call.usage().inputTokens())).orElse(OptionalInt.empty());
     // Where turns are counted, a failed call counts: it may be the one that showed a cut.
     var shown = lastInput.isPresent() ? telling : calls.reversed().stream().findFirst();
-    return new TurnSizes(added, shown.map(TurnSizes::from), lastInput);
+    return new TurnSizes(added, shown.map(call -> from(call, handedOn)), lastInput);
   }
 
   private static OptionalInt added(
@@ -143,11 +144,18 @@ record TurnSizes(
     return shown;
   }
 
-  private static TurnId from(TurnEvents.Call call) {
-    return call.manifest().history().stream()
-        .findFirst()
-        .map(run -> run.turns().from())
-        .orElse(call.turn());
+  /** The oldest turn of the last stretch the call was shown with no turn left out. */
+  private static TurnId from(TurnEvents.Call call, NavigableSet<TurnId> handedOn) {
+    var runs = call.manifest().history();
+    if (runs.isEmpty()) {
+      return call.turn();
+    }
+    int i = runs.size() - 1;
+    while (i > 0
+        && runs.get(i - 1).turns().through().equals(handedOn.lower(runs.get(i).turns().from()))) {
+      i--;
+    }
+    return runs.get(i).turns().from();
   }
 
   private static boolean sized(TurnEvents.Call call) {

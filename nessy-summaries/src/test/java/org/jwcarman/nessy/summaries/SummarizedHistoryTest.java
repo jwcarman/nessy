@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -442,6 +443,28 @@ class SummarizedHistoryTest {
 
       // A turn is about 100 tokens of text, and a quarter of the limit is 200.
       assertThat(notes.given).isNotEmpty().allSatisfy(run -> assertThat(run).hasSizeLessThan(4));
+    }
+
+    @Test
+    void an_agent_that_was_shown_its_first_turn_and_its_newest_is_not_shown_all_of_them_at_once() {
+      var plain =
+          harness(config ->
+              config.history(past ->
+                  past.turns().size() < 4
+                      ? past.turns()
+                      : Stream.concat(past.turns().stream().limit(1), past.last(3).stream())
+                          .toList()));
+      for (int turn = 1; turn <= 60; turn++) {
+        say(plain);
+      }
+      settle();
+      started.removeLast().close();
+      var harness = harness(history().limit(1000));
+
+      say(harness);
+
+      // A turn is about 100 tokens, and the model need only read a little more than 2,000.
+      assertThat(model.shown.getLast().history()).hasSizeBetween(1, 21);
     }
 
     private void awaited(CountDownLatch latch) {

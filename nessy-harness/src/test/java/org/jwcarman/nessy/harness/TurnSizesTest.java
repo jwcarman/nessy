@@ -353,6 +353,54 @@ class TurnSizesTest {
     }
 
     @Test
+    void the_past_began_after_the_last_turn_that_was_left_out() {
+      var sizes =
+          sizes(
+              started(1),
+              answered(1, Usage.unreported(), showing()),
+              started(5),
+              answered(5, Usage.unreported(), showing(run(1, 1))),
+              started(10),
+              answered(10, Usage.unreported(), showing(run(1, 5))),
+              started(20),
+              answered(20, input(900), showing(run(1, 1), run(10, 10))));
+
+      assertThat(sizes.shownFrom()).contains(TurnId.of(10));
+    }
+
+    @Test
+    void two_runs_with_no_turn_between_them_are_one_stretch() {
+      var sizes =
+          sizes(
+              started(1),
+              answered(1, Usage.unreported(), showing()),
+              started(5),
+              answered(5, Usage.unreported(), showing(run(1, 1))),
+              started(10),
+              answered(10, Usage.unreported(), showing(run(1, 5))),
+              started(20),
+              answered(20, input(900), showing(run(1, 1), differently(5), run(10, 10))));
+
+      assertThat(sizes.shownFrom()).contains(TurnId.of(1));
+    }
+
+    @Test
+    void a_refused_turn_between_two_runs_does_not_break_the_stretch() {
+      var sizes =
+          sizes(
+              started(1),
+              answered(1, Usage.unreported(), showing()),
+              started(5),
+              refused(5, Usage.unreported(), showing(run(1, 1))),
+              started(10),
+              answered(10, Usage.unreported(), showing(run(1, 1))),
+              started(20),
+              answered(20, input(900), showing(run(1, 1), differently(10))));
+
+      assertThat(sizes.shownFrom()).contains(TurnId.of(1));
+    }
+
+    @Test
     void before_any_call_there_is_neither() {
       var sizes = sizes(started(10));
 

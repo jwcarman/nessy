@@ -42,7 +42,7 @@ public interface PastTurns {
   AgentId agentId();
   List<PastTurn> turns();            // every finished turn, oldest first
   List<PastTurn> last(int count);
-  Optional<TurnId> shownFrom();      // the oldest turn shown in the last model call
+  Optional<TurnId> shownFrom();      // where the last unbroken stretch shown in the last call began
   OptionalInt lastInput();           // how big the vendor said that call was
 }
 
@@ -55,6 +55,10 @@ public interface PastTurn {
 ```
 
 `Turn` and `Section` are Varve's own.
+
+`shownFrom` is the oldest turn of the last unbroken stretch of turns that the last call showed. A turn that was left out
+breaks a stretch. A turn that was refused or is not over does not. So where a history keeps an old turn in view, and
+leaves out those after it, "shown from" is where the newer turns begin.
 
 ## Who supplies what
 
@@ -287,5 +291,7 @@ given a small state machine of its own in the harness, which replaced a claim in
 - **A call that is too big for the model.** One huge turn, or a cap too high for a small model, still fails at the
   vendor. Such a call reports no size, so the next turn is not cut either, and the agent stays stuck until the cap
   is lowered. Lowering it only helps if an earlier call reported a size above the new cap.
+- **A switch from shortened turns to the plain cap.** An agent whose history showed its turns shortened, and which is
+  then given the plain cap, can make one large first call.
 - **Finding old turns on request**, such as a tool that searches the history.
 - **Encrypting stored content**, which today's Nessy supports and the new harness does not yet.

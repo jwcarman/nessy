@@ -307,6 +307,74 @@ class CappedHistoryTest {
     }
   }
 
+  /** A rule of an application's own that keeps the first turn in view, before those of the cap. */
+  @Nested
+  class With_the_first_turn_always_shown {
+
+    private static List<PastTurn> firstAnd(List<PastTurn> others, PastTurns past) {
+      var shown = new ArrayList<PastTurn>(past.turns().subList(0, Math.min(1, others.size())));
+      others.stream().filter(turn -> !shown.contains(turn)).forEach(shown::add);
+      return shown;
+    }
+
+    /** One turn of 100 tokens whose only call showed these turns, and was as big as they are. */
+    private static List<AgentEvent> turnShowing(long turn, List<PastTurn> shown) {
+      var runs =
+          shown.stream()
+              .map(each -> new ShownTurns(new TurnRange(each.id(), each.id()), Optional.empty()))
+              .toList();
+      var none = showing(1, 0);
+      return List.of(
+          started(turn),
+          new AgentEvent.InferenceAnswered(
+              Seq.of(turn * 2 + 1),
+              TurnId.of(turn),
+              PayloadRef.of("ref"),
+              false,
+              Usage.of("script", 100 * (shown.size() + 1), 100),
+              Optional.of(
+                  new InferenceRequestManifest(
+                      none.engineVersion(),
+                      none.instructions(),
+                      none.tools(),
+                      none.answerShape(),
+                      none.options(),
+                      none.summarizedThrough(),
+                      none.tail(),
+                      none.memory(),
+                      none.state(),
+                      none.ambient(),
+                      none.summaries(),
+                      runs))));
+    }
+
+    @Test
+    void turns_that_were_cut_do_not_come_back() {
+      HistoryContributor pinned = past -> firstAnd(capped(1_000).history(past), past);
+      var events = new ArrayList<AgentEvent>();
+      var most = 0;
+      for (int turn = 1; turn <= 100; turn++) {
+        var shown = pinned.history(stored(events));
+        most = Math.max(most, shown.size());
+        events.addAll(turnShowing(turn, shown));
+      }
+
+      // Ten turns are the cap, and the call that passes it has one more.
+      assertThat(most).isBetween(5, 12);
+    }
+
+    @Test
+    void the_cap_alone_does_not_bring_back_what_such_a_rule_had_left_out() {
+      var events = new ArrayList<AgentEvent>();
+      for (int turn = 1; turn <= 100; turn++) {
+        var past = stored(events);
+        events.addAll(turnShowing(turn, firstAnd(past.last(3), past)));
+      }
+
+      assertThat(capped(1_000).history(stored(events))).hasSizeBetween(1, 12);
+    }
+  }
+
   @Nested
   class A_cap_too_small_for_everything_else {
 

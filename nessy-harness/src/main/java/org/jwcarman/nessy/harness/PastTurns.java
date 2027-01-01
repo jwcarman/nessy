@@ -43,9 +43,10 @@ public interface PastTurns {
   List<PastTurn> last(int count);
 
   /**
-   * The oldest turn shown in the model call that {@link #lastInput} is the size of, or in the last
-   * call of all where that is empty. A call that showed no past began with its own turn. Empty
-   * before the agent's first call.
+   * The oldest turn of the last unbroken stretch of turns shown in the model call that {@link
+   * #lastInput} is the size of, or in the last call of all where that is empty. A turn that was
+   * left out breaks a stretch. One that was refused or is not over does not. A call that showed no
+   * past began with its own turn. Empty before the agent's first call.
    */
   Optional<TurnId> shownFrom();
 
