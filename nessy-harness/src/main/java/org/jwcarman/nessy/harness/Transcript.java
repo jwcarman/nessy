@@ -16,7 +16,9 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,11 +47,44 @@ final class Transcript {
   }
 
   Story read(AgentId agentId, List<AgentEvent> events) {
-    // All of it in one query, however long the story is.
-    var content = contents.get(agentId, referencedBy(events));
     List<Turn> history = new ArrayList<>();
+    Turn active = null;
+    for (Turn turn : read(agentId, TurnEvents.split(events)).values()) {
+      if (turn.result().isPresent()) {
+        history.add(turn);
+        active = null;
+      } else {
+        active = turn;
+      }
+    }
+    return new Story(List.copyOf(history), Optional.ofNullable(active));
+  }
+
+  /**
+   * These turns, in the order given, out of one query. A turn under way comes back with no result.
+   */
+  Map<TurnId, Turn> read(AgentId agentId, Collection<TurnEvents> turns) {
+    // All of it in one query, however many turns there are.
+    var content =
+        contents.get(
+            agentId, turns.stream().flatMap(turn -> referencedBy(turn.events()).stream()).toList());
+    Map<TurnId, Turn> read = new LinkedHashMap<>();
+    turns.forEach(turn -> read.put(turn.id(), replayed(turn, content)));
+    return read;
+  }
+
+  /** One turn that is over, out of everything that has happened to its agent. */
+  Turn turn(AgentId agentId, TurnId turn, List<AgentEvent> events) {
+    var its = TurnEvents.split(events).stream().filter(each -> each.id().equals(turn)).toList();
+    return Optional.ofNullable(read(agentId, its).get(turn))
+        .filter(read -> read.result().isPresent())
+        .orElseThrow(() -> new IllegalStateException("turn " + turn + " is not over"));
+  }
+
+  private static Turn replayed(TurnEvents turn, Map<PayloadRef, List<Block>> content) {
     Open open = null;
-    for (AgentEvent event : events) {
+    Turn closed = null;
+    for (AgentEvent event : turn.events()) {
       switch (event) {
         case AgentEvent.TurnStarted started ->
             open = new Open(as(content.get(started.input()), Block.InputContent.class));
@@ -67,19 +102,19 @@ final class Transcript {
         case AgentEvent.ToolFailed failed ->
             require(open, event).failed(failed.callId(), failed.message());
         case AgentEvent.InferenceAnswered answered -> {
-          history.add(
+          closed =
               require(open, event)
                   .closed(
                       new Turn.Result.Answered(
-                          as(content.get(answered.answer()), Block.AnswerContent.class))));
+                          as(content.get(answered.answer()), Block.AnswerContent.class)));
           open = null;
         }
         case AgentEvent.InferenceRefused _ -> {
-          history.add(require(open, event).closed(new Turn.Result.Refused()));
+          closed = require(open, event).closed(new Turn.Result.Refused());
           open = null;
         }
         case AgentEvent.InferenceFailed _, AgentEvent.TurnStopped _ -> {
-          history.add(require(open, event).closed(new Turn.Result.Failed()));
+          closed = require(open, event).closed(new Turn.Result.Failed());
           open = null;
         }
         // Nothing a model is shown.
@@ -90,26 +125,7 @@ final class Transcript {
             AgentEvent.Terminated _ -> {}
       }
     }
-    return new Story(List.copyOf(history), Optional.ofNullable(open).map(Open::turn));
-  }
-
-  /** One turn that is over, out of everything that has happened to its agent. */
-  Turn turn(AgentId agentId, TurnId turn, List<AgentEvent> events) {
-    List<AgentEvent> its = new ArrayList<>();
-    for (AgentEvent event : events) {
-      if (event instanceof AgentEvent.TurnStarted started) {
-        if (started.turn().equals(turn)) {
-          its.add(event);
-        } else if (!its.isEmpty()) {
-          break;
-        }
-      } else if (!its.isEmpty()) {
-        its.add(event);
-      }
-    }
-    return read(agentId, its).history().stream()
-        .findFirst()
-        .orElseThrow(() -> new IllegalStateException("turn " + turn + " is not over"));
+    return closed != null ? closed : open.turn();
   }
 
   private static List<PayloadRef> referencedBy(List<AgentEvent> events) {

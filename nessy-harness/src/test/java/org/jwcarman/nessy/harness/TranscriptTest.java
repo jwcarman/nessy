@@ -17,6 +17,7 @@ package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
 import java.util.List;
@@ -159,6 +160,33 @@ class TranscriptTest {
       assertThat(story.active()).contains(Turn.of("two"));
       assertThat(transcript.turn(agent, TurnId.of(1), events))
           .isEqualTo(story.history().getFirst());
+    }
+
+    @Test
+    void reads_the_turns_asked_for_and_leaves_one_under_way_without_a_result() {
+      var events =
+          List.of(
+              started(1, "one"),
+              new AgentEvent.InferenceAnswered(
+                  Seq.of(2),
+                  TurnId.of(1),
+                  stored(new Block.Text("done")),
+                  false,
+                  null,
+                  Optional.empty()),
+              started(3, "two"),
+              new AgentEvent.InferenceRefused(
+                  Seq.of(4), TurnId.of(3), "unsafe", null, Optional.empty()),
+              started(5, "three"));
+
+      var turns = TurnEvents.split(events);
+
+      assertThat(transcript.read(agent, List.of(turns.getFirst(), turns.getLast())))
+          .containsOnly(
+              entry(
+                  TurnId.of(1),
+                  Turn.of("one").ended(new Turn.Result.Answered(List.of(new Block.Text("done"))))),
+              entry(TurnId.of(5), Turn.of("three")));
     }
   }
 }

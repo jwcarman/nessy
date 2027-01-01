@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.backend.event.InferenceRequestManifest.Section;
+import org.jwcarman.nessy.backend.event.InferenceRequestManifest.ShownTurns;
 import org.jwcarman.nessy.backend.event.InferenceRequestManifest.TurnRange;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -177,6 +178,70 @@ class InferenceRequestManifestTest {
 
       assertThatThrownBy(() -> state.add(section))
           .isInstanceOf(UnsupportedOperationException.class);
+    }
+  }
+
+  @Nested
+  class The_past_shown {
+
+    private static final TurnRange ONE = new TurnRange(new TurnId(1), new TurnId(1));
+    private static final TurnRange TWO = new TurnRange(new TurnId(1), new TurnId(2));
+
+    private static InferenceRequestManifest showing(
+        List<Section> summaries, List<ShownTurns> history) {
+      return new InferenceRequestManifest(
+          "0.5.0",
+          REF,
+          REF,
+          Optional.empty(),
+          REF,
+          Optional.empty(),
+          Optional.empty(),
+          List.of(),
+          List.of(),
+          List.of(),
+          summaries,
+          history);
+    }
+
+    @Test
+    void is_empty_when_nothing_says_otherwise() {
+      assertThat(minimal().summaries()).isEmpty();
+      assertThat(minimal().history()).isEmpty();
+    }
+
+    @Test
+    void reads_absent_lists_as_empty() {
+      var manifest = showing(null, null);
+
+      assertThat(manifest.summaries()).isEmpty();
+      assertThat(manifest.history()).isEmpty();
+    }
+
+    @Test
+    void copies_its_lists() {
+      List<Section> summaries = new ArrayList<>(List.of(new Section("summary", REF)));
+      List<ShownTurns> history = new ArrayList<>(List.of(new ShownTurns(TWO, Optional.empty())));
+      var manifest = showing(summaries, history);
+
+      summaries.clear();
+      history.clear();
+
+      assertThat(manifest.summaries()).containsExactly(new Section("summary", REF));
+      assertThat(manifest.history()).containsExactly(new ShownTurns(TWO, Optional.empty()));
+    }
+
+    @Test
+    void can_say_that_one_turn_was_shown_differently() {
+      assertThat(new ShownTurns(ONE, Optional.of(REF)).instead()).contains(REF);
+    }
+
+    @Test
+    void refuses_a_run_of_turns_shown_differently() {
+      var instead = Optional.of(REF);
+
+      assertThatThrownBy(() -> new ShownTurns(TWO, instead))
+          .isInstanceOf(IllegalArgumentException.class);
     }
   }
 

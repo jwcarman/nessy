@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.backend.event;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -45,6 +46,9 @@ import org.jwcarman.nessy.api.TurnId;
  * @param memory the sections that came from memory, in the order they were bound
  * @param state the sections that came from state, in the order they were bound
  * @param ambient the sections that came from the surroundings, in the order they were bound
+ * @param summaries the summaries shown, in order
+ * @param history the turns shown, in order, as runs. Like {@code summaries}, it is left out of the
+ *     stored form when empty.
  */
 public record InferenceRequestManifest(
     String engineVersion,
@@ -56,7 +60,9 @@ public record InferenceRequestManifest(
     Optional<TurnRange> tail,
     List<Section> memory,
     List<Section> state,
-    List<Section> ambient) {
+    List<Section> ambient,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Section> summaries,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ShownTurns> history) {
 
   public InferenceRequestManifest {
     Objects.requireNonNull(engineVersion, "engineVersion must not be null");
@@ -69,6 +75,35 @@ public record InferenceRequestManifest(
     memory = memory == null ? List.of() : List.copyOf(memory);
     state = state == null ? List.of() : List.copyOf(state);
     ambient = ambient == null ? List.of() : List.copyOf(ambient);
+    summaries = summaries == null ? List.of() : List.copyOf(summaries);
+    history = history == null ? List.of() : List.copyOf(history);
+  }
+
+  /** A manifest that names no summaries and no runs of turns. */
+  public InferenceRequestManifest(
+      String engineVersion,
+      PayloadRef instructions,
+      PayloadRef tools,
+      Optional<PayloadRef> answerShape,
+      PayloadRef options,
+      Optional<TurnId> summarizedThrough,
+      Optional<TurnRange> tail,
+      List<Section> memory,
+      List<Section> state,
+      List<Section> ambient) {
+    this(
+        engineVersion,
+        instructions,
+        tools,
+        answerShape,
+        options,
+        summarizedThrough,
+        tail,
+        memory,
+        state,
+        ambient,
+        List.of(),
+        List.of());
   }
 
   /**
@@ -86,6 +121,25 @@ public record InferenceRequestManifest(
         throw new IllegalArgumentException("a section's kind must name something");
       }
       Objects.requireNonNull(content, "content must not be null");
+    }
+  }
+
+  /**
+   * Turns shown one after another. A turn shown differently is a run of its own.
+   *
+   * @param turns the run
+   * @param instead what was shown in place of the turn, when it was shown differently
+   */
+  public record ShownTurns(TurnRange turns, Optional<PayloadRef> instead) {
+
+    public ShownTurns {
+      Objects.requireNonNull(turns, "turns must not be null");
+      instead = instead == null ? Optional.empty() : instead;
+      if (instead.isPresent() && !turns.from().equals(turns.through())) {
+        throw new IllegalArgumentException(
+            "a turn shown differently is a run of its own: from %s through %s"
+                .formatted(turns.from(), turns.through()));
+      }
     }
   }
 

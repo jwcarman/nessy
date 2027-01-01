@@ -91,6 +91,26 @@ class StoredJsonTest {
           List.of(),
           List.of());
 
+  private static final InferenceRequestManifest SHOWING_THE_PAST =
+      new InferenceRequestManifest(
+          "1.0",
+          PayloadRef.of("instructions"),
+          PayloadRef.of("tools"),
+          Optional.empty(),
+          PayloadRef.of("options"),
+          Optional.empty(),
+          Optional.empty(),
+          List.of(),
+          List.of(),
+          List.of(),
+          List.of(new InferenceRequestManifest.Section("summary", PayloadRef.of("summary"))),
+          List.of(
+              new InferenceRequestManifest.ShownTurns(
+                  new InferenceRequestManifest.TurnRange(TURN, TURN),
+                  Optional.of(PayloadRef.of("instead"))),
+              new InferenceRequestManifest.ShownTurns(
+                  new InferenceRequestManifest.TurnRange(TURN, TURN), Optional.empty())));
+
   private static final TurnStats NOTHING_COUNTED = TurnStats.opened(NOW);
 
   private static final TurnStats COUNTED =
@@ -151,6 +171,8 @@ class StoredJsonTest {
         new AgentEvent.InferenceAttempted(
             seq, TURN, new Failure.Unknown("lost"), USAGE.withReasoning(3), Optional.empty()),
         new AgentEvent.TurnStopped(seq, TURN, "enough"),
+        new AgentEvent.InferenceAnswered(
+            seq, TURN, ANSWER, false, USAGE, Optional.of(SHOWING_THE_PAST)),
         Stories.requested(),
         new AgentEvent.ToolApproved(seq, TURN, READ, Optional.of("dana"), evidence(), READ_KEY),
         new AgentEvent.ToolDenied(seq, TURN, PAY, "no", Optional.empty(), evidence(), PAY_KEY),
