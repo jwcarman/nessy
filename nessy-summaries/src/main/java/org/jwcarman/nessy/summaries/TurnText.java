@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.summaries;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -87,16 +88,29 @@ final class TurnText {
     if (!said.isBlank()) {
       line(out, "assistant: " + indented(said));
     }
-    var results =
-        exchange.results().stream().collect(Collectors.toMap(ToolResult::callId, it -> it));
+    var unsaid = new ArrayList<>(exchange.results());
     for (ToolCall call : exchange.calls()) {
+      var result = resultOf(call, unsaid);
+      unsaid.remove(result);
       line(
           out,
           "assistant did: "
               + ONE_LINE.stringify(call.tool() + "(" + call.arguments() + ")")
               + " -- "
-              + ending(results.get(call.id())));
+              + ending(result));
     }
+  }
+
+  /**
+   * The first result not yet written that has the call's id. Calls of one exchange may share an id,
+   * and then they take the results of that id in order. An exchange holds as many results as calls,
+   * so there is always one left for each.
+   */
+  private static ToolResult resultOf(ToolCall call, List<ToolResult> unsaid) {
+    return unsaid.stream()
+        .filter(result -> result.callId().equals(call.id()))
+        .findFirst()
+        .orElseGet(unsaid::getFirst);
   }
 
   private static String ending(ToolResult result) {

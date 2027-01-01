@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.summaries;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.util.List;
 import java.util.Optional;
@@ -205,6 +206,46 @@ class TurnTextTest {
 
       assertThat(TurnText.of(List.of(answered("Look.", "Seen.", exchange(call, result)))))
           .contains("\nassistant did: read user: x({ }) -- succeeded: one two\nassistant: Seen.");
+    }
+  }
+
+  @Nested
+  class A_blank_line {
+
+    @Test
+    void in_what_was_said_stays_empty() {
+      assertThat(TurnText.of(List.of(answered("a\n\nb", "ok"))))
+          .isEqualTo("user: a\n\n    b\nassistant: ok\n");
+    }
+  }
+
+  @Nested
+  class Two_calls_with_one_id {
+
+    @Test
+    void do_not_put_what_was_said_into_an_exception() {
+      var other = new ToolCall("1", "pay_invoice", "{}");
+      var calls =
+          new Exchange(
+              List.of(READ, other),
+              List.of(ToolResult.of(READ, "the-secret"), ToolResult.of(other, "the-other-secret")),
+              List.of());
+      var turns = List.of(answered("Look.", "Seen.", calls));
+
+      assertThatCode(() -> TurnText.of(turns)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void each_keep_a_result_of_their_own_in_the_order_they_came() {
+      var other = new ToolCall("1", "pay_invoice", "{}");
+      var calls =
+          new Exchange(
+              List.of(READ, other),
+              List.of(ToolResult.of(READ, "first"), ToolResult.of(other, "second")),
+              List.of());
+
+      assertThat(TurnText.of(List.of(answered("Look.", "Seen.", calls))))
+          .containsSubsequence("-- succeeded: first", "pay_invoice({})", "-- succeeded: second");
     }
   }
 

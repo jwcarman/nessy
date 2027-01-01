@@ -18,7 +18,15 @@ package org.jwcarman.nessy.summaries;
 import java.util.List;
 import org.jwcarman.nessy.harness.PastTurn;
 
-/** Writes the summaries. One that cannot write one throws. */
+/**
+ * Writes the summaries.
+ *
+ * <p>One that cannot write a summary throws, and a blank or null return counts as a failure too.
+ * After a failure the turns stay whole, and the end of a later turn tries again.
+ *
+ * <p>It is called after a turn, outside any transaction, within the time of one attempt at a model
+ * call. It may be called for several agents at once, so it must be thread-safe.
+ */
 public interface Summarizer {
 
   /**
@@ -28,7 +36,10 @@ public interface Summarizer {
   String summarize(List<PastTurn> turns);
 
   /**
-   * @param older earlier summaries, oldest first
+   * What is returned must be short: at most 2,000 tokens, counted as four characters each. A longer
+   * one counts as a failure.
+   *
+   * @param older earlier summaries, oldest first. The first of them may itself be an earlier fold.
    * @return one shorter record that is shown in place of them
    */
   String fold(List<String> older);

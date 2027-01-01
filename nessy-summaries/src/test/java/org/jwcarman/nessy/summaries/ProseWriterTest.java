@@ -17,6 +17,7 @@ package org.jwcarman.nessy.summaries;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.jwcarman.nessy.api.Usage.unreported;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -190,6 +191,18 @@ class ProseWriterTest {
       assertThat(usage.cacheReadTokens()).isEqualTo(Tokens.reported(30));
       assertThat(usage.cacheWriteTokens()).isEqualTo(Tokens.reported(40));
       assertThat(usage.reasoningTokens()).isEqualTo(Tokens.reported(5));
+    }
+
+    @Test
+    void reports_a_count_the_vendor_did_not_give_as_not_counted() {
+      var silent =
+          new Scribe(
+              new InferenceResult.Answer(
+                  List.of(new Block.Text("A record.")), Usage.unreported("scribe-1")));
+
+      var usage = new ProseWriter(silent, OPTIONS).summarize(List.of(past("One.", "1."))).usage();
+
+      assertThat(usage).isEqualTo(unreported("scribe-1"));
     }
 
     @Test
