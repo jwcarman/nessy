@@ -770,6 +770,7 @@ class TellHarnessTest {
         pool.setTransactionIsolation("TRANSACTION_REPEATABLE_READ");
         try (var its =
             HarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
+          its.start();
           var harness =
               its.create(
                   Harnesses.freshType(),
@@ -799,6 +800,7 @@ class TellHarnessTest {
         pool.setAutoCommit(false);
         try (var its =
             HarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
+          its.start();
           var harness =
               its.create(
                   Harnesses.freshType(),

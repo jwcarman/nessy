@@ -162,13 +162,14 @@ final class DoomedAgent {
     var notifier = Harnesses.notifier(dataSource);
     var mailboxes = Harnesses.mailboxes(dataSource, notifier, Duration.ofDays(30));
     notifier.start();
+    var factory = HarnessFactory.of(dataSource, transactions, mailboxes, SHORT);
+    factory.start();
     var harness =
-        HarnessFactory.of(dataSource, transactions, mailboxes, SHORT)
-            .createAsk(
-                type,
-                String.class,
-                String.class,
-                config -> config.instructions("You pay bills.").inference(model, OPTIONS));
+        factory.createAsk(
+            type,
+            String.class,
+            String.class,
+            config -> config.instructions("You pay bills.").inference(model, OPTIONS));
     var pending = harness.ask(agent, "one");
     System.out.println(ANSWER_ID + pending.id());
     System.out.flush();
@@ -249,6 +250,7 @@ final class DoomedAgent {
         };
     Runnable afterPaying = during == During.A_TOOL_CALL ? die : () -> {};
     var factory = HarnessFactory.of(dataSource, transactions, SHORT);
+    factory.start();
     var harness =
         factory.create(
             type,

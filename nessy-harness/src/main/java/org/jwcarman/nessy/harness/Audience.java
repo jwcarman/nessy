@@ -34,10 +34,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The listeners of one harness. A thread of its own tells them, one event after another, so that
- * whoever hands an event over goes straight on. What the listeners cannot keep up with is dropped
- * beyond {@link #CAPACITY}, with one warning. Nothing here throws to whoever hands an event over,
- * and nothing a listener throws goes further than the log.
+ * The listeners of one harness. Once started, a thread of its own tells them, one event after
+ * another, so that whoever hands an event over goes straight on. What is handed over before then
+ * waits. What the listeners cannot keep up with is dropped beyond {@link #CAPACITY}, with one
+ * warning. Nothing here throws to whoever hands an event over, and nothing a listener throws goes
+ * further than the log.
  */
 final class Audience implements AutoCloseable {
 
@@ -60,7 +61,11 @@ final class Audience implements AutoCloseable {
     this.type = type;
     this.listeners = listeners.stream().map(Listening::new).toList();
     this.teller = Thread.ofVirtual().name("nessy-narration").unstarted(this::tellInTurn);
-    if (listening()) {
+  }
+
+  /** Starts telling, if anybody listens. Calling it again does nothing. */
+  synchronized void start() {
+    if (listening() && teller.getState() == Thread.State.NEW) {
       teller.start();
     }
   }

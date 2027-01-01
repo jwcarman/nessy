@@ -314,6 +314,7 @@ class AnthropicModelTest {
   private void start(Approver ofPayments, Customizer<ToolsConfig<InvoiceFact>> ofBank) {
     factory =
         HarnessFactory.of(Harnesses.dataSource(), Harnesses.transactions().getTransactionManager());
+    factory.start();
     clerk =
         factory.create(
             type,

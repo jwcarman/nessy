@@ -276,6 +276,7 @@ class ResumedPageTest {
 
   @Test
   void a_page_that_resumes_gets_exactly_what_came_after_the_last_event_it_saw() throws Exception {
+    factory.start();
     TellHarness<String> harness =
         factory.create(
             type,

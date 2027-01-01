@@ -124,6 +124,7 @@ class AnthropicSummariesTest {
                 InferenceOptions.of(MODEL).withMaxOutputTokens(8000))
             .limit(LIMIT);
     factory = HarnessFactory.of(Database.dataSource(), transactions);
+    factory.start();
     clerk =
         factory.create(
             type,

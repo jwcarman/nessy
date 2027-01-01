@@ -129,8 +129,11 @@ final class Harnesses {
         shared.getJdbcUrl(), shared.getUsername(), shared.getPassword());
   }
 
+  /** A factory that has been started. */
   static HarnessFactory factory(Timing timing) {
-    return HarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, timing);
+    var factory = HarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, timing);
+    factory.start();
+    return factory;
   }
 
   static HarnessFactory factory() {
@@ -147,12 +150,20 @@ final class Harnesses {
     final HarnessFactory factory;
     private final PostgresNotifierSpi notifier;
 
+    /** One whose factory has been started. */
     Server(Duration longestMailbox, Timing timing) {
+      this(longestMailbox, timing, true);
+    }
+
+    private Server(Duration longestMailbox, Timing timing, boolean start) {
       notifier = notifier(Shared.DATA_SOURCE);
       mailboxes = mailboxes(Shared.DATA_SOURCE, notifier, longestMailbox);
       notifier.start();
       await().atMost(LIMIT).until(notifier::isListening);
       factory = HarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, mailboxes, timing);
+      if (start) {
+        factory.start();
+      }
     }
 
     @Override
@@ -185,6 +196,11 @@ final class Harnesses {
 
   static Server server() {
     return server(QUICK);
+  }
+
+  /** A server whose factory the test is to start. */
+  static Server unstartedServer() {
+    return new Server(Duration.ofDays(30), QUICK, false);
   }
 
   static TransactionTemplate transactions() {

@@ -106,6 +106,7 @@ class LocalModelTest {
         var factory =
             HarnessFactory.of(
                 Harnesses.dataSource(), Harnesses.transactions().getTransactionManager())) {
+      factory.start();
       var recorded = recording(provider);
       var clerk =
           factory.create(

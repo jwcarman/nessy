@@ -233,13 +233,13 @@ final class SubagentCalls {
 
   /**
    * Looks for open calls this often, and listens to the answer of each. Does nothing for an agent
-   * that has no subagents.
+   * that has no subagents, or if it is looking already.
    *
    * @param finish gives an answer to its call, with null if the answer is not there any more. If it
    *     leaves the call open, it is called again.
    */
   void listen(Duration every, BiConsumer<Open, StoredAnswer> finish) {
-    if (subagents.isEmpty()) {
+    if (subagents.isEmpty() || looking != null) {
       return;
     }
     looking = Thread.ofVirtual().name("nessy-subagent-calls").start(() -> look(every, finish));

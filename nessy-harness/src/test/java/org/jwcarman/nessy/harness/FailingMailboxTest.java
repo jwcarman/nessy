@@ -27,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
@@ -63,6 +64,11 @@ class FailingMailboxTest {
               config
                   .instructions("You answer.")
                   .inference(new ScriptedModel(_ -> Samples.answer("fine")), OPTIONS));
+
+  @BeforeEach
+  void start() {
+    factory.start();
+  }
 
   @AfterEach
   void close() {

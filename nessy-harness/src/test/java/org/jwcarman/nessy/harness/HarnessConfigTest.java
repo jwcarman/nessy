@@ -61,6 +61,7 @@ class HarnessConfigTest {
       Customizer<HarnessConfig<String, Void>> customizer, String message) {
     var source = nothing();
     try (var factory = HarnessFactory.of(source, new DataSourceTransactionManager(source))) {
+      factory.start();
 
       assertThatThrownBy(() -> factory.create(TYPE, String.class, customizer))
           .isInstanceOf(IllegalArgumentException.class)
@@ -253,6 +254,7 @@ class HarnessConfigTest {
         var source = new TransactionAwareDataSourceProxy(pool);
         try (var wrapped =
             HarnessFactory.of(source, new DataSourceTransactionManager(source), Harnesses.QUICK)) {
+          wrapped.start();
           var harness =
               wrapped.create(
                   Harnesses.freshType(),
@@ -274,6 +276,7 @@ class HarnessConfigTest {
                 pool,
                 new DataSourceTransactionManager(Harnesses.anotherDataSource()),
                 Harnesses.QUICK)) {
+          mismatched.start();
           var harness =
               mismatched.create(
                   Harnesses.freshType(),
@@ -297,6 +300,7 @@ class HarnessConfigTest {
               Harnesses.dataSource(),
               new DataSourceTransactionManager(Harnesses.anotherDataSource()),
               Harnesses.QUICK)) {
+        mismatched.start();
         var harness =
             mismatched.create(
                 Harnesses.freshType(),

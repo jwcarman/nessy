@@ -215,6 +215,7 @@ class SummarizedHistoryTest {
 
   private TellHarness<String> harness(Customizer<HarnessConfig<String, Void>> more) {
     var factory = HarnessFactory.of(Database.dataSource(), transactions());
+    factory.start();
     started.add(factory);
     return factory.create(
         type,

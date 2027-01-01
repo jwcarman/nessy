@@ -88,6 +88,12 @@ class AudienceTest {
     }
   }
 
+  private static Audience started(List<NarrationListener> listeners) {
+    var audience = new Audience(TYPE, listeners);
+    audience.start();
+    return audience;
+  }
+
   private static void tell(Audience audience, int events) {
     for (int i = 0; i < events; i++) {
       audience.live(AGENT, new Narration.ContentDelta(Integer.toString(i)));
@@ -97,7 +103,7 @@ class AudienceTest {
   @Test
   void events_are_told_in_the_order_they_were_given() {
     List<Narrated> heard = new CopyOnWriteArrayList<>();
-    try (var audience = new Audience(TYPE, List.of(heard::add))) {
+    try (var audience = started(List.of(heard::add))) {
       tell(audience, 100);
 
       await().atMost(LIMIT).until(() -> heard.size() == 100);
@@ -121,7 +127,7 @@ class AudienceTest {
             last.countDown();
           }
         };
-    try (var audience = new Audience(TYPE, List.of(stuck))) {
+    try (var audience = started(List.of(stuck))) {
       tell(audience, 1);
       await().atMost(LIMIT).until(() -> started.getCount() == 0);
 
@@ -144,7 +150,7 @@ class AudienceTest {
           running.release();
           stick();
         };
-    try (var audience = new Audience(TYPE, List.of(stuck.async()))) {
+    try (var audience = started(List.of(stuck.async()))) {
       tell(audience, Audience.CAPACITY + 50);
 
       await().atMost(LIMIT).until(() -> running.availablePermits() == Audience.CAPACITY);
@@ -158,8 +164,7 @@ class AudienceTest {
   void closing_does_not_wait_for_a_listener_that_never_returns() {
     var started = new CountDownLatch(1);
     var audience =
-        new Audience(
-            TYPE,
+        started(
             List.of(narrated -> {
               started.countDown();
               stick();
@@ -178,8 +183,7 @@ class AudienceTest {
     var started = new CountDownLatch(1);
     var ended = new CountDownLatch(1);
     var audience =
-        new Audience(
-            TYPE,
+        started(
             List.of(narrated -> {
               started.countDown();
               try {
@@ -205,7 +209,7 @@ class AudienceTest {
         narrated -> {
           throw new AssertionError("a secret");
         };
-    try (var audience = new Audience(TYPE, List.of(broken, broken.async(), heard::add))) {
+    try (var audience = started(List.of(broken, broken.async(), heard::add))) {
       tell(audience, 1);
 
       await().atMost(LIMIT).until(() -> heard.size() == 1 && loud().size() == 2);
@@ -234,7 +238,7 @@ class AudienceTest {
           }
         };
     NarrationListener next = narrated -> stick();
-    var audience = new Audience(TYPE, List.of(waiting, next));
+    var audience = started(List.of(waiting, next));
     tell(audience, 1);
     await().atMost(LIMIT).until(() -> started.getCount() == 0);
 
@@ -255,7 +259,7 @@ class AudienceTest {
             throw new Error("boom");
           }
         };
-    try (var audience = new Audience(TYPE, List.of(broken, heard::add))) {
+    try (var audience = started(List.of(broken, heard::add))) {
       tell(audience, 2);
 
       await().atMost(Duration.ofSeconds(5)).until(() -> heard.size() == 2);
@@ -276,7 +280,7 @@ class AudienceTest {
             Thread.currentThread().interrupt();
           }
         };
-    var audience = new Audience(TYPE, List.of(waiting.async()));
+    var audience = started(List.of(waiting.async()));
     tell(audience, 1);
     await().atMost(LIMIT).until(() -> started.getCount() == 0);
 
@@ -290,7 +294,7 @@ class AudienceTest {
     var healthy = new AtomicInteger();
     NarrationListener stuck = narrated -> stick();
     NarrationListener fine = narrated -> healthy.incrementAndGet();
-    try (var audience = new Audience(TYPE, List.of(stuck.async(), fine.async()))) {
+    try (var audience = started(List.of(stuck.async(), fine.async()))) {
       for (int i = 0; i < Audience.CAPACITY; i++) {
         tell(audience, 1);
         int told = i + 1;

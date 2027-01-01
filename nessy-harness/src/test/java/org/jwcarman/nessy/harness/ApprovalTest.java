@@ -444,6 +444,7 @@ class ApprovalTest {
     try (var pool = Harnesses.pool()) {
       pool.setAutoCommit(false);
       factory = HarnessFactory.of(pool, new DataSourceTransactionManager(pool), QUICK);
+      factory.start();
       var harness =
           factory.create(
               type,

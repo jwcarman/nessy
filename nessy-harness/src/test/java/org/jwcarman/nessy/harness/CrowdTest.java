@@ -88,6 +88,7 @@ class CrowdTest {
     HikariDataSource pool = Harnesses.pool();
     opened.add(pool);
     var there = HarnessFactory.of(pool, new DataSourceTransactionManager(pool), QUICK);
+    there.start();
     opened.add(there);
 
     crowd(List.of(harness(here), harness(there)));
@@ -111,6 +112,7 @@ class CrowdTest {
     opened.add(pool);
     var theirTransactions = new DataSourceTransactionManager(pool);
     var there = HarnessFactory.of(pool, theirTransactions, QUICK);
+    there.start();
     opened.add(there);
     var first = harness(here, held);
     first.tell(agent, "one");

@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -66,8 +67,13 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private final TransactionTemplate transactions;
   private final SubagentCalls subagentCalls;
   private final Audience audience;
+  private final Duration pollEvery;
   private final StateMachine<AgentState, AgentCommand, AgentEvent> machine;
 
+  /**
+   * @param begun whether the factory is started, so that the machine built here performs its tasks
+   *     at once
+   */
   RunningTellHarness(
       AgentType type,
       Class<I> inputType,
@@ -79,7 +85,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       AgentKnowledge<I, ?> knowledge,
       TransactionTemplate transactions,
       Reports reports,
-      Function<Function<AgentId, AgentState>, SubagentCalls> subagents) {
+      Function<Function<AgentId, AgentState>, SubagentCalls> subagents,
+      boolean begun) {
     this.type = type;
     this.codec = StoredJson.CODECS.create(inputType);
     this.renderer = config.renderer;
@@ -93,6 +100,11 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.subagentCalls = subagents.apply(id -> started.join().state(id));
     this.audience = new Audience(type, config.listeners);
+    this.pollEvery = timing.pollEvery();
+    if (begun) {
+      // There for the first event of the machines built below.
+      audience.start();
+    }
     // The work after turns, which only a harness with a summaries contributor has. Built before
     // the machine that tells it of turns.
     var after =
@@ -146,7 +158,15 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                     new Reports(reports.answer(), audience.listening(), config.summaries != null)))
             .build();
     started.complete(this);
-    subagentCalls.listen(timing.pollEvery(), this::finish);
+  }
+
+  /**
+   * Starts telling the listeners, and looking for the answers of subagents. Calling it again does
+   * nothing.
+   */
+  void start() {
+    audience.start();
+    subagentCalls.listen(pollEvery, this::finish);
   }
 
   @Override

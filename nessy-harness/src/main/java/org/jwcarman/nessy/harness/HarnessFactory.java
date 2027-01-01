@@ -42,8 +42,14 @@ import org.springframework.transaction.support.TransactionTemplate;
  * this module and Pawl name in {@code META-INF/migratory.properties}, and for mailboxes in Postgres
  * also by Substrate's.
  *
+ * <p>No work is taken up until {@link #start()} is called: no model call, no tool, no approval, no
+ * answer from a subagent, and no listener is told. Telling and asking do not wait for it, and what
+ * they save waits. So a bean or a method that runs before the start must not ask and then wait for
+ * the answer. A server that never starts its factory only saves, and leaves the work to those that
+ * do.
+ *
  * <p>Closing it stops the work on every harness it made. What is saved stays, and is taken up again
- * by whoever makes a harness of the same type.
+ * by a started factory that makes a harness of the same type.
  */
 public final class HarnessFactory implements AutoCloseable {
 
@@ -57,6 +63,7 @@ public final class HarnessFactory implements AutoCloseable {
   private final Pawl pawl;
   private final Timing timing;
   private final MailboxFactory mailboxes;
+  private boolean started;
   private boolean closed;
 
   private HarnessFactory(
@@ -75,8 +82,6 @@ public final class HarnessFactory implements AutoCloseable {
         Pawl.on(new PostgresBackend(dataSource, transactionManager), StoredJson.CODECS)
             .pollEvery(timing.pollEvery());
     this.timing = timing;
-    // Each state machine built from here on performs its tasks at once.
-    this.pawl.start();
   }
 
   /**
@@ -115,6 +120,25 @@ public final class HarnessFactory implements AutoCloseable {
   }
 
   /**
+   * Begins the work of every harness this factory has made, and of any it makes later. Call it
+   * once, when the agents are made. Calling it again does nothing.
+   *
+   * @throws IllegalStateException if the factory is closed
+   */
+  public synchronized void start() {
+    if (closed) {
+      throw new IllegalStateException("the factory is closed");
+    }
+    if (started) {
+      return;
+    }
+    // Before Pawl, so that a listener is there for the first event.
+    harnesses.values().forEach(RunningTellHarness::start);
+    pawl.start();
+    started = true;
+  }
+
+  /**
    * Makes the harness for one kind of agent that has no knowledge.
    *
    * @throws IllegalArgumentException as {@link #create(AgentType, Class, Class, Customizer)} does,
@@ -127,7 +151,8 @@ public final class HarnessFactory implements AutoCloseable {
   }
 
   /**
-   * Makes the harness for one kind of agent, which starts at once on any work saved for it.
+   * Makes the harness for one kind of agent. Once the factory is started, it works on what is saved
+   * for it, at once if the factory was started before this call.
    *
    * <p>Its agents have knowledge: facts of one sealed family of records, which tools establish and
    * refute. What somebody said and what was looked up should be different records, and evidence for
@@ -336,8 +361,12 @@ public final class HarnessFactory implements AutoCloseable {
             AgentKnowledge.of(config, family, bindings, jdbc, type),
             transactions,
             reports,
-            states -> new SubagentCalls(jdbc, type, transactions, backlog, subagents, states));
+            states -> new SubagentCalls(jdbc, type, transactions, backlog, subagents, states),
+            started);
     harnesses.put(type, harness);
+    if (started) {
+      harness.start();
+    }
     return harness;
   }
 
