@@ -1,7 +1,6 @@
 # Long conversations
 
-Status: approved by James, 2026-12-31. Built, 2027-01-01, except the live proof: its test is written and has not been
-run.
+Status: approved by James, 2026-12-31. Built, 2027-01-01, and its live test passed on Claude Opus 5.6 the same day.
 
 An agent can live for years, and a model can only read so much. So something has to choose what the model
 sees of the past. Nessy does not dictate that choice. It has a simple default, a place to put your own, and an
