@@ -31,16 +31,22 @@ import org.jwcarman.varve.Block;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 
 /**
- * What the agents of one kind were told, said and were given back. Each piece is filed under the
- * hash of what it holds, so writing it again changes nothing.
+ * What the agents of one kind were told, said and were given back, and the documents that say what
+ * they were shown. Each piece is filed under the hash of what it holds, so writing it again changes
+ * nothing.
  */
 final class Contents {
 
   private record Stored(List<Block> blocks) {}
 
+  private record StoredDocument(JsonNode document) {}
+
   private static final Codec<Stored> CODEC = StoredJson.CODECS.create(Stored.class);
+  private static final Codec<StoredDocument> DOCUMENTS =
+      StoredJson.CODECS.create(StoredDocument.class);
   private static final HexFormat HEX = HexFormat.of();
 
   private final JdbcClient jdbc;
@@ -54,7 +60,37 @@ final class Contents {
   }
 
   PayloadRef put(AgentId agentId, List<? extends Block> content) {
-    byte[] body = CODEC.encode(new Stored(List.copyOf(content)));
+    return file(agentId, CODEC.encode(new Stored(List.copyOf(content))));
+  }
+
+  PayloadRef putDocument(AgentId agentId, JsonNode document) {
+    return file(agentId, DOCUMENTS.encode(new StoredDocument(document)));
+  }
+
+  /**
+   * @throws IllegalStateException if it is not there, or is not a document
+   */
+  JsonNode getDocument(AgentId agentId, PayloadRef ref) {
+    JsonNode document =
+        jdbc.sql(
+                """
+                SELECT body FROM nessy_content
+                WHERE agent_type = :type AND agent_id = :agent AND hash = :hash
+                """)
+            .param("type", type.value())
+            .param("agent", agentId.value())
+            .param("hash", HEX.parseHex(ref.value()))
+            .query((row, n) -> DOCUMENTS.decode(row.getBytes("body")))
+            .optional()
+            .orElseThrow(() -> missing(ref))
+            .document();
+    if (document == null || document.isNull()) {
+      throw new IllegalStateException("the content behind " + ref + " is not a document");
+    }
+    return document;
+  }
+
+  private PayloadRef file(AgentId agentId, byte[] body) {
     byte[] hash = sha256(body);
     // Said, rather than left to the connection: a pool may not commit by itself.
     transactions.executeWithoutResult(status ->
@@ -69,9 +105,9 @@ final class Contents {
   }
 
   /**
-   * Everything referred to, in one query.
+   * All the blocks referred to, in one query.
    *
-   * @throws IllegalStateException if any of it is not there
+   * @throws IllegalStateException if any of it is not there, or is a document
    */
   Map<PayloadRef, List<Block>> get(AgentId agentId, Collection<PayloadRef> refs) {
     var wanted = new LinkedHashSet<>(refs);
@@ -88,16 +124,23 @@ final class Contents {
         .param("agent", agentId.value())
         .param("hashes", wanted.stream().map(ref -> HEX.parseHex(ref.value())).toList())
         .query(row -> {
-          found.put(
-              PayloadRef.of(HEX.formatHex(row.getBytes("hash"))),
-              CODEC.decode(row.getBytes("body")).blocks());
+          var ref = PayloadRef.of(HEX.formatHex(row.getBytes("hash")));
+          var blocks = CODEC.decode(row.getBytes("body")).blocks();
+          if (blocks == null) {
+            throw new IllegalStateException("the content behind " + ref + " is not blocks");
+          }
+          found.put(ref, blocks);
         });
     for (PayloadRef ref : wanted) {
       if (!found.containsKey(ref)) {
-        throw new IllegalStateException("there is no content behind " + ref);
+        throw missing(ref);
       }
     }
     return found;
+  }
+
+  private static IllegalStateException missing(PayloadRef ref) {
+    return new IllegalStateException("there is no content behind " + ref);
   }
 
   private static byte[] sha256(byte[] body) {
