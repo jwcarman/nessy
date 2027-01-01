@@ -157,6 +157,15 @@ class StoredJsonTest {
         new AgentEvent.ToolSucceeded(seq, TURN, READ, ANSWER, "read it", READ_KEY),
         new AgentEvent.ToolFailed(
             seq, TURN, READ, CallFailure.PAST_DEADLINE, "gone", evidence(), READ_KEY),
+        new AgentEvent.ToolFailed(
+            seq,
+            TURN,
+            READ,
+            CallFailure.FAILED,
+            "broke",
+            Optional.of(ANSWER),
+            evidence(),
+            READ_KEY),
         new AgentEvent.ApprovalDeferred(seq, TURN, PAY, NOW.plusNanos(1234), evidence(), PAY_KEY),
         new AgentEvent.ToolDeferred(seq, TURN, PAY, NOW, PAY_KEY),
         new AgentEvent.Terminated(seq));

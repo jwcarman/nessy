@@ -1762,6 +1762,27 @@ class AgentStateTest {
     }
 
     @Test
+    void a_failed_call_is_recorded_with_the_reference_to_the_whole_of_what_it_returned() {
+      PayloadRef whole = PayloadRef.of("whole");
+
+      Decision decision =
+          awaitingOneRunningCall()
+              .execute(
+                  new AgentCommand.CompleteToolCall(
+                      TURN,
+                      REQUEST,
+                      CALL,
+                      new AgentCommand.ToolOutcome.Failed(
+                          CallFailure.FAILED, "broke", Optional.of(whole), none())));
+
+      assertThat(decision.events())
+          .singleElement()
+          .asInstanceOf(InstanceOfAssertFactories.type(AgentEvent.ToolFailed.class))
+          .extracting(AgentEvent.ToolFailed::result)
+          .isEqualTo(Optional.of(whole));
+    }
+
+    @Test
     void a_call_that_was_never_authorised_is_recorded_as_such_while_it_still_awaited_approval() {
       Decision decision =
           awaitingApproval()

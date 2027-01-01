@@ -245,6 +245,17 @@ public sealed interface AgentCommand {
     }
 
     /** Names what went wrong, never the values involved. See {@link AgentEvent.ToolFailed}. */
-    record Failed(CallFailure kind, String message, ObjectNode evidence) implements ToolOutcome {}
+    record Failed(
+        CallFailure kind, String message, Optional<PayloadRef> result, ObjectNode evidence)
+        implements ToolOutcome {
+      public Failed {
+        result = result == null ? Optional.empty() : result;
+      }
+
+      /** A failure with no result to refer to. */
+      public Failed(CallFailure kind, String message, ObjectNode evidence) {
+        this(kind, message, Optional.empty(), evidence);
+      }
+    }
   }
 }

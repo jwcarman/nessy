@@ -327,6 +327,9 @@ public sealed interface AgentEvent {
    * and {@code ...} in the gap before it is stored, and what is stored is the text the model reads
    * back for the call.
    *
+   * <p>{@code message} is what the model reads; {@code result} refers to the whole of what the tool
+   * returned, when it returned something. It is empty for every other failure.
+   *
    * <p>{@code evidence} is what the approver was shown, as it stood, when the approver itself
    * failed; for a retried ask it is that of the last ask. A harness may record it when nobody
    * answered the approver too. It is an empty object for every other failure.
@@ -337,13 +340,27 @@ public sealed interface AgentEvent {
       CallId callId,
       CallFailure kind,
       String message,
+      Optional<PayloadRef> result,
       ObjectNode evidence,
       IdempotencyKey idempotencyKey)
       implements AgentEvent {
     public ToolFailed {
+      result = result == null ? Optional.empty() : result;
       evidence = evidence == null ? JsonNodeFactory.instance.objectNode() : evidence.deepCopy();
       Objects.requireNonNull(kind, "kind must not be null");
       requireKey(idempotencyKey);
+    }
+
+    /** A failure with no result to refer to. */
+    public ToolFailed(
+        Seq seq,
+        TurnId turn,
+        CallId callId,
+        CallFailure kind,
+        String message,
+        ObjectNode evidence,
+        IdempotencyKey idempotencyKey) {
+      this(seq, turn, callId, kind, message, Optional.empty(), evidence, idempotencyKey);
     }
   }
 

@@ -526,6 +526,7 @@ public sealed interface AgentState {
                     done.callId(),
                     no.kind(),
                     no.message(),
+                    no.result(),
                     no.evidence(),
                     call.idempotencyKey());
           };

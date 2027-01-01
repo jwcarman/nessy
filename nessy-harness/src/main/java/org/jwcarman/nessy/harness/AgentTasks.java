@@ -31,6 +31,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Narration;
+import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.TurnId;
@@ -689,10 +690,18 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     if (result.failed()) {
       var message =
           Truncator.dropMiddle().truncate(text.isEmpty() ? NO_MESSAGE : text, ToolConfig.LINE_CAP);
+      Optional<PayloadRef> whole =
+          result.content().isEmpty()
+              ? Optional.empty()
+              : Optional.of(contents.put(agentId, result.content()));
       return save(
           agentId,
-          failedCall(
-              effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, message),
+          new AgentCommand.CompleteToolCall(
+              effect.turn(),
+              effect.requestSeq(),
+              effect.callId(),
+              new AgentCommand.ToolOutcome.Failed(
+                  CallFailure.FAILED, message, whole, JsonNodeFactory.instance.objectNode())),
           _ -> {});
     }
     var outcome =

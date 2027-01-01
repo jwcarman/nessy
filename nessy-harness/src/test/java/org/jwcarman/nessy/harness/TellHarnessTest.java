@@ -51,6 +51,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Customizer;
@@ -72,6 +73,7 @@ import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
 import org.jwcarman.varve.Usage;
 import org.jwcarman.varve.tool.ToolSource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -944,6 +946,60 @@ class TellHarnessTest {
       assertThat(failures(harness))
           .extracting(AgentEvent.ToolFailed::kind)
           .containsExactly(CallFailure.FAILED);
+    }
+
+    private List<AgentEvent.ToolFailed> failedWith(
+        AgentType type, ScriptedModel model, List<Block.ToolResultContent> content) {
+      var harness =
+          factory.create(
+              type,
+              Note.class,
+              config ->
+                  config
+                      .instructions("You take notes.")
+                      .inference(model, OPTIONS)
+                      .inputRenderer(RENDERER)
+                      .whenTurnEnds(turns)
+                      .tools(
+                          tool("pay", it -> new ToolResult(it.id(), content, true)),
+                          Approver.allow()));
+
+      harness.tell(agent, note("one"));
+      turns.atLeast(1);
+
+      return failures(harness);
+    }
+
+    @Test
+    void whose_failed_result_is_kept_whole_while_the_model_reads_the_short_text() {
+      var type = Harnesses.freshType();
+      var model = new ScriptedModel(callingThenAnswering(call("a", "pay")));
+      List<Block.ToolResultContent> content =
+          List.of(
+              new Block.Text("x".repeat(5_000)),
+              Block.Media.of("image/png", new byte[] {1, 2}).named("chart.png"));
+      var contents =
+          new Contents(new JdbcTemplate(Harnesses.dataSource()), type, Harnesses.transactions());
+
+      var failures = failedWith(type, model, content);
+
+      assertThat(failures).hasSize(1);
+      var failed = failures.getFirst();
+      var ref = failed.result().orElseThrow();
+      assertThat(contents.get(agent, List.of(ref)).values()).containsExactly(List.copyOf(content));
+      assertThat(failed.message()).hasSizeLessThanOrEqualTo(1_000);
+      assertThat(resultsOf(model.shown.getLast().activeTurn()))
+          .containsExactly(ToolResult.failed(call("a", "pay"), failed.message()));
+    }
+
+    @Test
+    void whose_failure_has_nothing_in_it_refers_to_nothing() {
+      var model = new ScriptedModel(callingThenAnswering(call("a", "pay")));
+
+      var failures = failedWith(Harnesses.freshType(), model, List.of());
+
+      assertThat(failures).hasSize(1);
+      assertThat(failures.getFirst().result()).isEmpty();
     }
 
     @Test

@@ -137,6 +137,14 @@ class ToolEventKeyTest {
   }
 
   @Test
+  void a_failure_reads_a_null_result_as_none() {
+    var failed =
+        new AgentEvent.ToolFailed(SEQ, TURN, CALL, CallFailure.FAILED, "boom", null, NONE, KEY);
+
+    assertThat(failed.result()).isEmpty();
+  }
+
+  @Test
   void a_tool_deferral_refuses_a_null_key() {
     assertThatThrownBy(() -> new AgentEvent.ToolDeferred(SEQ, TURN, CALL, UNTIL, null))
         .isInstanceOf(NullPointerException.class)
