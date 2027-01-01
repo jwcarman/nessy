@@ -107,6 +107,12 @@ class HarnessConfigTest {
     }
   }
 
+  @Test
+  void the_history_is_capped_at_100_000_tokens_unless_told_otherwise() {
+    assertThat(new HarnessConfig<String, Void>().chosenHistory())
+        .hasToString("HistoryContributor.capped(100000)");
+  }
+
   @Nested
   class A_history_is_refused {
 

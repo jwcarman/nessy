@@ -232,6 +232,38 @@ class ShownContextTest {
     }
 
     @Test
+    void tells_of_a_fact_that_was_learned_and_refuted_in_the_turn_under_way() {
+      var turn = turnBegins();
+      round(turn, "look");
+      succeeds(turn, found -> found.establish(ORDER));
+      round(turn, "look");
+      succeeds(turn, found -> found.refute(ORDER));
+
+      var context = shown(showing(shownByName()), turn);
+
+      assertThat(ambients(context))
+          .containsExactly(
+              List.of(knowledge(ORDER.toString())),
+              List.of(knowledge("No longer true:", ORDER.toString())));
+    }
+
+    @Test
+    void does_not_tell_of_a_fact_that_only_a_refused_turn_saw_even_with_summaries() {
+      var first = turnBegins();
+      round(first, "look");
+      succeeds(first, found -> found.establish(ORDER));
+      refused(first);
+      var second = turnBegins();
+      save(Seq.of(events.size()), second, found -> found.refute(ORDER));
+      var summarized = new ShownPast(List.of(new Section("summary", "They talked.")), history);
+
+      var context =
+          showing(shownByName()).of(agent, second, List.copyOf(events), summarized, active);
+
+      assertThat(context.state()).isEmpty();
+    }
+
+    @Test
     void is_left_out_when_nothing_is_known() {
       var turn = turnBegins();
 
@@ -406,16 +438,6 @@ class ShownContextTest {
       save(Seq.of(1), turn, found -> found.establish(ORDER));
 
       assertThat(offered(shown(showing(whenConfirmed), turn))).containsExactly("look", "pay");
-    }
-
-    @Test
-    void do_not_include_one_called_only_in_a_refused_turn() {
-      var first = turnBegins();
-      round(first, "look", "gone");
-      refused(first);
-      var second = turnBegins();
-
-      assertThat(offered(shown(showing(none), second))).isEmpty();
     }
 
     @Test

@@ -51,6 +51,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.PayloadRef;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -74,6 +75,8 @@ import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** An agent that lives long enough for its past to be chosen from. */
 @Tag("container")
@@ -86,9 +89,6 @@ class LongConversationTest {
   private final List<HarnessFactory> started = new ArrayList<>();
   private final Logger pastLog = (Logger) LoggerFactory.getLogger(Past.class);
   private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
-
-  /** What the model said each call's size was, in the order of the calls. */
-  private final List<Integer> sizes = new CopyOnWriteArrayList<>();
 
   private int said;
 
@@ -185,7 +185,6 @@ class LongConversationTest {
 
   private Usage reported(InferenceContext context, int written) {
     int size = size(context);
-    sizes.add(size);
     var none = OptionalInt.empty();
     return new Usage("script", OptionalInt.of(size), OptionalInt.of(written), none, none, none);
   }
@@ -438,6 +437,76 @@ class LongConversationTest {
   }
 
   @Nested
+  class The_contributors {
+
+    @Test
+    void are_asked_in_a_read_only_repeatable_read_transaction_that_is_over_when_the_model_is() {
+      var ours = JdbcClient.create(Harnesses.dataSource());
+      var seen = new CopyOnWriteArrayList<String>();
+      var inTransaction = new CopyOnWriteArrayList<Boolean>();
+      Runnable look =
+          () ->
+              seen.add(
+                  ours.sql(
+                          """
+                          SELECT current_setting('transaction_isolation') || ', read only '
+                              || current_setting('transaction_read_only')
+                          """)
+                      .query(String.class)
+                      .single());
+      var model =
+          new ScriptedModel(context -> {
+            inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return Samples.answer("done");
+          });
+      var harness =
+          harness(
+              model,
+              config ->
+                  config.history(
+                      past -> {
+                        look.run();
+                        return past.turns();
+                      },
+                      past -> {
+                        look.run();
+                        return List.of();
+                      }));
+
+      say(harness, "one");
+
+      assertThat(seen)
+          .containsExactly("repeatable read, read only on", "repeatable read, read only on");
+      assertThat(inTransaction).containsExactly(false);
+    }
+
+    @Test
+    void have_the_turns_they_choose_read_with_one_query() {
+      var harness = harness(new ScriptedModel(context -> Samples.answer("done")), config -> {});
+      for (int turn = 1; turn <= 5; turn++) {
+        say(harness, "turn " + turn);
+      }
+      var all = TurnEvents.split(harness.events(agent));
+      var jdbc = new Harnesses.CountingJdbcTemplate();
+      var contents = new Contents(jdbc, type, Harnesses.transactions());
+      var transcript = new Transcript(contents);
+      var past =
+          new Past(
+              type,
+              PastTurns::turns,
+              Optional.empty(),
+              transcript,
+              new CallRecords(contents, transcript, Harnesses.transactions()),
+              new DataSourceTransactionManager(Harnesses.dataSource()));
+
+      var shown = past.of(agent, TurnId.of(1_000), all);
+
+      assertThat(shown.history()).hasSize(5);
+      assertThat(jdbc.statements).hasValue(1);
+    }
+  }
+
+  @Nested
   class The_line_that_says_turns_are_missing {
 
     @Test
@@ -639,6 +708,25 @@ class LongConversationTest {
               assertThat(line)
                   .contains(agent.value().toString(), "not handed to it")
                   .doesNotContain("SECRET"));
+    }
+
+    @Test
+    void returns_a_turn_it_kept_from_an_earlier_call_is_refused() {
+      var kept = new AtomicReference<PastTurn>();
+
+      failsTheTurn(
+          harness(
+              model,
+              config ->
+                  config.history(past -> {
+                    if (past.turns().size() < 2) {
+                      past.turns().stream().findFirst().ifPresent(kept::set);
+                      return past.turns();
+                    }
+                    asked.incrementAndGet();
+                    return List.of(kept.get());
+                  })),
+          "not handed to it");
     }
 
     @Test
@@ -956,6 +1044,25 @@ class LongConversationTest {
               .sum();
       assertThat(model.shown).hasSize(6);
       assertThat(recorded).isEqualTo(6);
+    }
+
+    @Test
+    void is_kept_with_an_answer_cut_off_and_with_calls_that_share_an_id() {
+      var model =
+          new ScriptedModel(context ->
+              inputOf(context.activeTurn()).equals("cut")
+                  ? new InferenceResult.Truncated(List.of(new Block.Text("so f")), Samples.USAGE)
+                  : Samples.calls(call("a", "look"), call("a", "look")));
+      var harness =
+          harness(model, config -> config.tools(Harnesses.echo("look"), Approver.allow()));
+
+      say(harness, "cut");
+      say(harness, "same id");
+
+      assertThat(TurnEvents.split(harness.events(agent)))
+          .extracting(turn -> turn.calls().size())
+          .containsExactly(1, 3);
+      assertThat(model.shown).hasSize(4);
     }
 
     /** Every call again, from the records, the events and the stored content alone. */
