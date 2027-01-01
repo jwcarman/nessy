@@ -64,6 +64,7 @@
     <module>nessy-core</module>
     <module>nessy-engine</module>
     <module>nessy-harness</module>
+    <module>nessy-summaries</module>
     <module>nessy-prompt</module>
     <module>nessy-embedding</module>
     <module>nessy-inference</module>

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright © 2026 James Carman
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!--
+    One row for each agent that has summaries. The version goes up by one each time they are saved,
+    and a save goes in only over the version its writer read.
+
+    ANSI spellings only, and no reserved words as identifiers.
+  -->
+  <changeSet id="nessy-summaries-create-nessy_summarized" author="nessy">
+    <createTable tableName="nessy_summarized">
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_summarized" nullable="false"/>
+      </column>
+      <column name="agent_id" type="UUID">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_summarized" nullable="false"/>
+      </column>
+      <column name="version" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+
+  <!--
+    The summaries, each with the turns it covers, both ends included, and what writing it cost. A
+    count that was not reported is null. A fold is a row like the others, and the rows it covers
+    hold its id in folded_into. Rows are never removed.
+  -->
+  <changeSet id="nessy-summaries-create-nessy_summary" author="nessy">
+    <createTable tableName="nessy_summary">
+      <column name="id" type="BIGINT" autoIncrement="true">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_summary" nullable="false"/>
+      </column>
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="agent_id" type="UUID">
+        <constraints nullable="false"/>
+      </column>
+      <column name="from_turn" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="through_turn" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="body" type="BYTEA">
+        <constraints nullable="false"/>
+      </column>
+      <column name="model" type="VARCHAR(2048)"/>
+      <column name="input_tokens" type="INTEGER"/>
+      <column name="output_tokens" type="INTEGER"/>
+      <column name="cache_read_tokens" type="INTEGER"/>
+      <column name="cache_write_tokens" type="INTEGER"/>
+      <column name="reasoning_tokens" type="INTEGER"/>
+      <column name="folded_into" type="BIGINT"/>
+      <column name="written_at" type="TIMESTAMP WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <createIndex tableName="nessy_summary" indexName="ix_nessy_summary_agent">
+      <column name="agent_type"/>
+      <column name="agent_id"/>
+      <column name="from_turn"/>
+    </createIndex>
+  </changeSet>
+
+</databaseChangeLog>
