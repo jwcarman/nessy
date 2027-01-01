@@ -195,8 +195,10 @@ more. What is left for later is making that bean for it.
 
 `HarnessFactory.start()` begins the work of every harness the factory has made, and of any it makes later.
 
-- Until then nothing is taken up: no model call, no tool, no approval, no answer from a subagent, no
-  listener told, and no thread of the harness runs. Telling and asking work, and what they save waits.
+- Until then nothing is taken up: no model call, no tool, no approval, no answer from a subagent, and no
+  listener told of an agent's work. No thread of the harness runs, with one exception: `whenAnswered(..)`
+  listens when its caller asks it to, so a server that only saves still hears its answers.
+  Telling and asking work, and what they save waits.
   (`createAsk` still tries out the mailboxes when it is called.)
 - A harness made after `start()` begins as it is made, as today. Its work may then arrive before it is
   fully built, so the harness goes on guarding against that.
