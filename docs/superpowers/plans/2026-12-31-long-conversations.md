@@ -32,7 +32,10 @@ spec says so now.
 - **All the module's sizes follow the limit:** kept whole, runs, and folding are each a quarter of it. "Long ago" is always at most 2,000 tokens.
 - **A "long ago" that is too long counts as a failure.** The model is asked for at most 1,200 words, which leaves room.
 - **The module measures a turn with no reported size** at four characters to a token of its text.
-- **The module has two tables.** A claim needs a row before there is any summary.
+- **The module has two tables.** The check that nobody else has saved needs a row for each agent.
+- **Work after turns has a state machine of its own in the harness,** decided with James on 2027-01-01 while Task 5 was
+  being built. Pawl shares ten places among all the work of an agent type, so slow summaries would have stopped turns.
+  It also keeps the work to one at a time for an agent, so the module needs no claim.
 
 ## Global Constraints
 
@@ -368,6 +371,46 @@ In `HarnessConfigTest`, setting the history twice is an `IllegalArgumentExceptio
 
 ---
 
+### Task 5b: Its own state machine
+
+**Files:**
+- Create: `AfterTurns` (the rules: states, commands, events, task), `AfterTurnWork` (the task handler)
+- Modify: `AgentTasks`, `RunningTellHarness`, `SummariesContributor` (Javadoc)
+- Test: `AfterTurnsTest`, `AfterTurnTest` (container), `AgentTasksTest`, `StoredJsonTest`
+
+**Interfaces:**
+- Produces a second Pawl state machine for each agent type that has a summaries contributor, with the agent's id as the instance id. All of it is package-private.
+
+| State | Command | Event | Next | Task |
+|---|---|---|---|---|
+| `Idle` | `TurnEnded` | `Began` | `Working(false)` | `Work` |
+| `Working(false)` | `TurnEnded` | `AnotherEnded` | `Working(true)` | |
+| `Working(true)` | `TurnEnded` | ignored | | |
+| `Working(true)` | `Finished` | `Began` | `Working(false)` | `Work` |
+| `Working(false)` | `Finished` | `Stopped` | `Idle` | |
+| `Idle` | `Finished` | ignored | | |
+
+- Its name is the agent type's, a space, and `after turns`, with `tasksAtOnce(5)`. An agent type may hold spaces, so one that ends in ` after turns` is an `IllegalArgumentException` when its harness is made. Otherwise it could share a name with another type's work.
+- `Work` is `TaskPolicy.once(timing.attempt())`. It calls the contributor as Task 5 does, outside any transaction, and then tells `Finished`. Given up, it logs Task 5's WARN and tells `Finished` too, so an agent is never stuck in `Working`.
+- `AgentTask.AfterTurn` only tells this machine `TurnEnded`. So it takes a moment, and its policy becomes the one that `TakeNext` has, since a lost one would be missed. Telling twice costs at most one call more.
+
+- [ ] **Step 1: Write the failing tests.** In `AfterTurnsTest`, a row for each row of the table. In `StoredJsonTest`, every state, command, event and task. In `AfterTurnTest`, besides what is there:
+
+| Test | Expect |
+|---|---|
+| `many_that_hang_do_not_hold_up_any_turn` | twelve agents of one type each end a turn while all calls hang: exactly five calls are made, every agent answers a second turn; once released, each of the twelve is called |
+| `it_runs_one_at_a_time_for_an_agent_on_two_servers` | two factories, ten turns of one agent, calls that overlap are counted: never more than one |
+| `turns_that_end_meanwhile_cause_one_more_call` | the first call waits while three turns end; after it, one call, which sees all four turns |
+| `one_that_throws_is_followed_by_the_next` | the call after it is made when the next turn ends |
+| `one_cut_off_by_its_time_is_followed_by_the_next` | with a short attempt time |
+
+- [ ] **Step 2: Run them.** Expected: they do not compile.
+- [ ] **Step 3: Implement.** The machine is started before the agents' own and closed after it.
+- [ ] **Step 4: Run the scoped build.** Expected: exit 0.
+- [ ] **Step 5: Commit:** `feat: work after turns has its own state machine`
+
+---
+
 ### Task 6: The module, and where summaries are kept
 
 **Files:**
@@ -384,37 +427,25 @@ In `HarnessConfigTest`, setting the history twice is an `IllegalArgumentExceptio
 /** A summary and the turns it covers, both ends included. */
 record Written(TurnId from, TurnId through, String text, Usage usage) {}   // nessy-api's Usage
 
-/** The timeline: what is shown now, oldest first. */
-record Timeline(List<Written> summaries) {
+/** The timeline: what is shown now, oldest first. The version goes up by one each time it is saved. */
+record Timeline(List<Written> summaries, long version) {
   Optional<TurnId> through();
 }
 
 final class SummaryStore {
-  SummaryStore(JdbcTemplate jdbc, TransactionTemplate transactions, Duration claimLasts);
+  SummaryStore(JdbcTemplate jdbc, TransactionTemplate transactions);
   Timeline read(AgentType type, AgentId agentId);
-  Optional<Claim> claim(AgentType type, AgentId agentId);         // empty if somebody else has it
-  boolean save(Claim claim, List<Written> summaries, Optional<Written> fold);
-  void release(Claim claim);
 
-  record Claim(AgentType type, AgentId agentId, UUID id, Optional<TurnId> startedFrom) {}
+  /** Nothing is saved, and the answer is false, if somebody has saved since it was read. */
+  boolean save(AgentType type, AgentId agentId, Timeline read, List<Written> summaries, Optional<Written> fold);
 }
 ```
 
-Tables: `nessy_summarized(agent_type, agent_id, through_turn, claim_id, claimed_until)`, keyed by type and id, and `nessy_summary(id, agent_type, agent_id, from_turn, through_turn, body BYTEA, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, folded_into, written_at)`, with an index on type, id and from_turn. Counts that were not reported are null.
+Tables: `nessy_summarized(agent_type, agent_id, version)`, keyed by type and id, and `nessy_summary(id, agent_type, agent_id, from_turn, through_turn, body BYTEA, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, folded_into, written_at)`, with an index on type, id and from_turn. Counts that were not reported are null. An agent with no row is at version 0.
 
-- [ ] **Step 1: Write the failing tests:** what is saved reads back in order, usage included; a fold replaces the summaries it covers in the timeline, and their rows are still there with `folded_into` set; summaries saved together with a fold that covers some of them read back right; a second claim is refused until the first lapses or is released; of 20 threads that claim at once one gets it; `save` after another writer moved `through_turn` returns false and adds nothing; `release` of a claim that lapsed and was taken over does not free the new one; two types with one agent id do not mix.
+- [ ] **Step 1: Write the failing tests:** what is saved reads back in order, usage included; a fold replaces the summaries it covers in the timeline, and their rows are still there with `folded_into` set; summaries saved together with a fold that covers some of them read back right; `save` with a timeline that somebody else has saved over returns false and adds nothing, for a first save and a later one, and for a fold alone; of 20 threads that save over the same timeline one succeeds; a reader never sees the summaries of one version with the number of another; two types with one agent id do not mix.
 - [ ] **Step 2: Run them.** Expected: the module does not exist, then it does not compile.
-- [ ] **Step 3: Implement.** One statement claims, by the database's clock:
-
-```sql
-INSERT INTO nessy_summarized (agent_type, agent_id, claim_id, claimed_until) VALUES (…)
-ON CONFLICT (agent_type, agent_id) DO UPDATE
-  SET claim_id = EXCLUDED.claim_id, claimed_until = EXCLUDED.claimed_until
-  WHERE nessy_summarized.claimed_until IS NULL OR nessy_summarized.claimed_until < now()
-RETURNING through_turn
-```
-
-`save` is one transaction: update `through_turn` where it `IS NOT DISTINCT FROM` the claim's `startedFrom`, and stop if no row changed; add the summaries; add the fold, and point the rows it covers at it.
+- [ ] **Step 3: Implement.** `save` is one transaction. It raises the version first, in one statement that changes no row if the version is not the one read, and stops there if none changed; then it adds the summaries, adds the fold, and points the rows it covers at it. `read` is one statement, so that it is right at any isolation level.
 
 - [ ] **Step 4: Run the scoped build** with `-pl :nessy-summaries`. Expected: exit 0.
 - [ ] **Step 5: Commit:** `feat: nessy-summaries, and where summaries are kept`
@@ -558,7 +589,7 @@ if (!current || !(lastInput > limit || leftOut)) return nothing;
 // keep the newest turns whose sizes add up to at most limit / 4, and always the last one; the rest are due
 ```
 
-`afterTurn` works out what is due, claims, reads the timeline again under the claim and works it out again, writes, folds, saves once and releases in a `finally`. It logs one WARN with the kind of exception if something failed, and never the message. In `history()`, the cut by rule 7 applies only if the last call is current. Both contributors read the timeline through a `JdbcTemplate` on the `DataSource` they were given, so they join the harness's transaction.
+`afterTurn` reads the timeline, works out what is due, writes, folds, and saves once. If the save finds that somebody else has saved, what was written is dropped, with an INFO. It logs one WARN with the kind of exception if something failed, and never the message. In `history()`, the cut by rule 7 applies only if the last call is current. Both contributors read the timeline through a `JdbcTemplate` on the `DataSource` they were given, so they join the harness's transaction.
 
 - [ ] **Step 5: Run the scoped build.** Expected: exit 0.
 - [ ] **Step 6: Commit:** `feat: a timeline of summaries that covers every turn`
@@ -582,7 +613,7 @@ if (!current || !(lastInput > limit || leftOut)) return nothing;
 | Task | Implementer | Review |
 |---|---|---|
 | 1, 2, 3, 5, 6, 7, 9 | Sonnet | Sonnet |
-| 4, 8 | Sonnet | Opus |
+| 4, 5b, 8 | Sonnet | Opus |
 | The whole branch | | Opus |
 
-Small re-reviews of fixes are on Haiku, but never for Tasks 4 and 8.
+Small re-reviews of fixes are on Haiku, but never for Tasks 4, 5b and 8.

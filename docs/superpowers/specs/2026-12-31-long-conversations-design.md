@@ -119,7 +119,11 @@ Writing summaries takes a model call, so it cannot happen while the context is b
 goes. The harness calls it once a turn has ended, as a saved task of its own. It is outside any transaction, and
 it may take as long as one attempt at a model call may, 10 minutes.
 
-- It never delays the agent. The next turn may start before it is done, and may overlap the next `afterTurn`.
+- It never delays the agent. The next turn may start before it is done. At most five run at once for an agent type on
+  one server, in places of their own, so slow summaries never take those of model calls and tools. The others wait.
+- It runs one at a time for an agent, on all servers together. If turns end while it runs, it runs once more
+  afterwards, and not once for each. So a contributor does not have to think about a second one beside it. The one
+  exception is a call that ran out of time and does not stop: it may still be finishing when the next one starts.
 - It is tried once. If it throws, or the server dies, a warning is logged and the next turn's end is the next
   chance. So a contributor looks at everything that is due, not only at the turn that just ended.
 - It is planned only when there is a summaries contributor.
@@ -211,9 +215,9 @@ is known only for the summarizer supplied: one that an application writes return
 usage was not reported. A fold keeps the
 originals, and the turns are always there, so summaries can be written again.
 
-**One writer per agent.** A writer claims the agent in that table, and the claim lapses after 10 minutes. A
-second one does nothing. Saving also checks that the last summarized turn is still the one the writer started
-from, so a claim that lapsed too early costs a wasted call and never covers a turn twice.
+**One writer per agent.** The harness runs `afterTurn` one at a time for an agent, so nothing has to be claimed. Saving
+still checks that nobody else has saved since the writer started, for the one that ran out of time. That costs a
+wasted call and never covers a turn twice.
 
 # How it is proved
 
@@ -260,7 +264,8 @@ James approved the whole of this, and these six points by name:
 6. **The module's names:** `nessy-summaries`, `SummarizedHistory`, and `Summarizer` with its two methods.
 
 On 2027-01-01, with the plan, James approved two changes: the module is given the data source and the transaction
-manager, and usage is saved only for the summarizer supplied.
+manager, and usage is saved only for the summarizer supplied. The same day, while it was being built, `afterTurn` was
+given a small state machine of its own in the harness, which replaced a claim in the module's tables.
 
 # Not in this slice
 
