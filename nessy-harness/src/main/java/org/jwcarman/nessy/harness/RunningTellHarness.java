@@ -98,7 +98,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                 new PawlCore(
                     config.turnPolicy,
                     timing.retryPauses(),
-                    new Reports(reports.answer(), audience.listening())))
+                    new Reports(reports.answer(), audience.listening(), config.summaries != null)))
             .taskHandler(
                 new AgentTasks(
                     type,

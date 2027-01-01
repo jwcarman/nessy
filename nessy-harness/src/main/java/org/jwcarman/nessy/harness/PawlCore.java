@@ -104,6 +104,9 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
         }
         tasks.add(immediately(new AgentTask.ReportTurn(openTurn(state))));
         tasks.add(immediately(new AgentTask.TakeNext()));
+        if (reports.summaries()) {
+          tasks.add(immediately(new AgentTask.AfterTurn()));
+        }
       }
     }
     return new Decision<>(decided.events(), tasks);

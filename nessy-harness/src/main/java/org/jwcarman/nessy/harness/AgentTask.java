@@ -28,7 +28,8 @@ import org.jwcarman.nessy.backend.effect.AgentEffect;
   @JsonSubTypes.Type(value = AgentTask.ReportTurn.class, name = "report-turn"),
   @JsonSubTypes.Type(value = AgentTask.TakeNext.class, name = "take-next"),
   @JsonSubTypes.Type(value = AgentTask.DeliverAnswer.class, name = "deliver-answer"),
-  @JsonSubTypes.Type(value = AgentTask.Narrate.class, name = "narrate")
+  @JsonSubTypes.Type(value = AgentTask.Narrate.class, name = "narrate"),
+  @JsonSubTypes.Type(value = AgentTask.AfterTurn.class, name = "after-turn")
 })
 sealed interface AgentTask {
 
@@ -46,4 +47,7 @@ sealed interface AgentTask {
 
   /** Tell the listeners of the saved events numbered from {@code first} to {@code last}. */
   record Narrate(Seq first, Seq last) implements AgentTask {}
+
+  /** Give the summaries contributor its chance to work, now that a turn is over. */
+  record AfterTurn() implements AgentTask {}
 }

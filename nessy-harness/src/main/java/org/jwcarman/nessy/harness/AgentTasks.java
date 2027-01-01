@@ -153,7 +153,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   public TaskPolicy policyFor(AgentTask task) {
     return switch (task) {
       case AgentTask.Perform(var effect) -> policyFor(effect);
-      case AgentTask.Narrate _ -> TaskPolicy.once(timing.attempt());
+      case AgentTask.Narrate _, AgentTask.AfterTurn _ -> TaskPolicy.once(timing.attempt());
       case AgentTask.ReportTurn _, AgentTask.TakeNext _, AgentTask.DeliverAnswer _ ->
           TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
               .attemptTimeout(timing.attempt())
@@ -223,11 +223,23 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         tell(agentId, first, last);
         yield TaskOutcome.done();
       }
+      case AgentTask.AfterTurn() -> {
+        afterTurn(agentId);
+        yield TaskOutcome.done();
+      }
     };
   }
 
   private List<AgentEvent> events(AgentId agentId) {
     return history.apply(agentId).stream().map(Recorded::event).toList();
+  }
+
+  /** Outside any transaction, so that nothing is locked however long the contributor takes. */
+  private void afterTurn(AgentId agentId) {
+    // A task may be left from a time when there was a summaries contributor.
+    if (config.summaries != null) {
+      config.summaries.afterTurn(past.turns(agentId, TurnEvents.split(events(agentId))));
+    }
   }
 
   /** Tells the listeners of the saved events with these numbers. */
@@ -269,6 +281,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             case AgentTask.Narrate _ -> {
               LOG.debug(
                   "{}/{}: gave up telling the listeners: {}",
+                  type.value(),
+                  agentId.value(),
+                  why(abandoned));
+              yield Optional.empty();
+            }
+            case AgentTask.AfterTurn() -> {
+              LOG.warn(
+                  "{}/{}: the summaries contributor did not finish after a turn: {}",
                   type.value(),
                   agentId.value(),
                   why(abandoned));

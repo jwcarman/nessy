@@ -371,7 +371,7 @@ class PawlCoreTest {
   @Nested
   class With_somebody_listening {
 
-    private static final Reports LISTENED = new Reports(false, true);
+    private static final Reports LISTENED = new Reports(false, true, false);
 
     private static AgentTask narrate(long first, long last) {
       return new AgentTask.Narrate(Seq.of(first), Seq.of(last));
@@ -404,7 +404,7 @@ class PawlCoreTest {
       assertThat(
               planned(
                   TurnPolicy.unbounded(),
-                  new Reports(true, true),
+                  new Reports(true, true, false),
                   inferring(),
                   Stories.answering()))
           .containsExactly(narrate(2, 2), new AgentTask.DeliverAnswer(TURN), REPORT, NEXT);
@@ -429,7 +429,7 @@ class PawlCoreTest {
   class A_turn_of_an_asked_agent {
 
     private static final AgentTask DELIVER = new AgentTask.DeliverAnswer(TURN);
-    private static final Reports ASKED = new Reports(true, false);
+    private static final Reports ASKED = new Reports(true, false, false);
 
     private void delivers(TurnPolicy policy, AgentState state, AgentCommand ending) {
       var core = new PawlCore(policy, PAUSES, ASKED);
@@ -474,6 +474,90 @@ class PawlCoreTest {
       state = state.applyAll(core.decide(state, Stories.deny(PAY), NOW).events());
 
       delivers(stopping, state, Stories.deny(READ));
+    }
+  }
+
+  @Nested
+  class A_turn_of_an_agent_with_summaries {
+
+    private static final AgentTask AFTER = new AgentTask.AfterTurn();
+    private static final Reports SUMMARIZED = new Reports(false, false, true);
+
+    private static List<AgentTask> planned(
+        TurnPolicy policy, Reports reports, AgentState state, AgentCommand command) {
+      return new PawlCore(policy, PAUSES, reports)
+          .decide(state, command, NOW).tasks().stream().map(Decision.Planned::task).toList();
+    }
+
+    private static void works(TurnPolicy policy, AgentState state, AgentCommand ending) {
+      assertThat(planned(policy, SUMMARIZED, state, ending)).containsExactly(REPORT, NEXT, AFTER);
+      assertThat(planned(policy, Reports.NONE, state, ending)).containsExactly(REPORT, NEXT);
+    }
+
+    private static void works(AgentCommand ending) {
+      works(TurnPolicy.unbounded(), inferring(), ending);
+    }
+
+    @Test
+    void that_is_answered_has_its_work_planned_after_the_next_input_is_taken() {
+      works(Stories.answering());
+    }
+
+    @Test
+    void that_is_cut_off_has_its_work_planned() {
+      works(
+          Stories.heard(
+              new AgentCommand.InferenceOutcome.Answered(ANSWER, true, USAGE, Optional.empty())));
+    }
+
+    @Test
+    void that_is_refused_has_its_work_planned() {
+      works(
+          Stories.heard(
+              new AgentCommand.InferenceOutcome.Refused("unsafe", USAGE, Optional.empty())));
+    }
+
+    @Test
+    void that_fails_has_its_work_planned() {
+      works(
+          Stories.heard(
+              new AgentCommand.InferenceOutcome.Failed(
+                  new Failure.Permanent("no such model"), USAGE, Optional.empty())));
+    }
+
+    @Test
+    void that_its_policy_stops_has_its_work_planned() {
+      TurnPolicy stopping = (stats, now) -> new TurnDecision.FailTurn("enough");
+      var core = new PawlCore(stopping, PAUSES, SUMMARIZED);
+      var state =
+          inferring().applyAll(core.decide(inferring(), Stories.askingForCalls(), NOW).events());
+      state = state.applyAll(core.decide(state, Stories.deny(PAY), NOW).events());
+
+      works(stopping, state, Stories.deny(READ));
+    }
+
+    @Test
+    void that_is_asked_and_listened_to_has_its_work_planned_last() {
+      assertThat(
+              planned(
+                  TurnPolicy.unbounded(),
+                  new Reports(true, true, true),
+                  inferring(),
+                  Stories.answering()))
+          .containsExactly(
+              new AgentTask.Narrate(Seq.of(2), Seq.of(2)),
+              new AgentTask.DeliverAnswer(TURN),
+              REPORT,
+              NEXT,
+              AFTER);
+    }
+
+    @Test
+    void has_none_planned_while_it_is_still_open() {
+      assertThat(
+              planned(
+                  TurnPolicy.unbounded(), SUMMARIZED, AgentState.idle(Seq.NONE), Stories.start()))
+          .containsExactly(INFER);
     }
   }
 

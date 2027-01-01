@@ -235,7 +235,7 @@ public final class HarnessFactory implements AutoCloseable {
     var config = configure(type, inputType, family, customizer, schema);
     var answers = answers(type, config.answersKept == null ? ANSWERS_KEPT : config.answersKept);
     answers.probe();
-    var agents = start(type, inputType, family, config, answers, new Reports(true, false));
+    var agents = start(type, inputType, family, config, answers, new Reports(true, false, false));
     var harness =
         new RunningAskHarness<>(type, inputType, agents, reading, answers, timing.pollEvery());
     asked.add(harness);

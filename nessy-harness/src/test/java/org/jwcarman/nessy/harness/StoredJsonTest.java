@@ -207,6 +207,7 @@ class StoredJsonTest {
     tasks.add(new AgentTask.TakeNext());
     tasks.add(new AgentTask.DeliverAnswer(TURN));
     tasks.add(new AgentTask.Narrate(Seq.of(3), Seq.of(4)));
+    tasks.add(new AgentTask.AfterTurn());
     return tasks;
   }
 
@@ -275,6 +276,13 @@ class StoredJsonTest {
     void reads_back_every_task_as_it_was() {
       assertNoArmLeftOut(AgentTask.class, tasks());
       assertReadsBack(AgentTask.class, tasks());
+    }
+
+    @Test
+    void saves_the_work_after_a_turn_under_its_name() {
+      var saved = StoredJson.CODECS.create(AgentTask.class).encode(new AgentTask.AfterTurn());
+
+      assertThat(new String(saved, UTF_8)).isEqualTo("{\"type\":\"after-turn\"}");
     }
 
     @Test

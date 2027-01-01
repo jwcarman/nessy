@@ -20,8 +20,9 @@ package org.jwcarman.nessy.harness;
  *
  * @param answer whether a turn that ends fills a slot
  * @param story whether saved events are told to listeners
+ * @param summaries whether a summaries contributor is given work after a turn ends
  */
-record Reports(boolean answer, boolean story) {
+record Reports(boolean answer, boolean story, boolean summaries) {
 
-  static final Reports NONE = new Reports(false, false);
+  static final Reports NONE = new Reports(false, false, false);
 }

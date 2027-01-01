@@ -20,11 +20,13 @@ import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -34,6 +36,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Seq;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.ToolName;
@@ -43,9 +46,11 @@ import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.inference.Failure;
 import org.jwcarman.pawl.AbandonedTask;
+import org.jwcarman.pawl.Recorded;
 import org.jwcarman.pawl.TaskContext;
 import org.jwcarman.pawl.TaskOutcome;
 import org.jwcarman.pawl.TaskPolicy;
+import org.jwcarman.varve.Section;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -69,6 +74,14 @@ class AgentTasksTest {
   }
 
   private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals) {
+    return tasksOf(state, approvals, null, List.of());
+  }
+
+  private AgentTasks tasksOf(
+      AgentState state,
+      JdbcTemplate approvals,
+      SummariesContributor summaries,
+      List<Recorded<AgentEvent>> events) {
     var config = new HarnessConfig<String, Void>().instructions("Hi.").inference(model, OPTIONS);
     config.tools(
         Harnesses.echo("pay"),
@@ -76,6 +89,9 @@ class AgentTasksTest {
           asked.incrementAndGet();
           return Awaited.ready(ApprovalResult.approved());
         });
+    if (summaries != null) {
+      config.history(HistoryContributor.capped(1_000), summaries);
+    }
     var bindings = Bindings.of(config.tools);
     return new AgentTasks(
         TYPE,
@@ -95,7 +111,7 @@ class AgentTasksTest {
             new Backlog(nothing, TYPE),
             Map.of(),
             id -> state),
-        new Agents(id -> state, id -> List.of(), id -> {}, (id, command, ifRecorded) -> {}),
+        new Agents(id -> state, id -> events, id -> {}, (id, command, ifRecorded) -> {}),
         new Audience(TYPE, List.of()),
         transactions(nothing));
   }
@@ -165,6 +181,51 @@ class AgentTasksTest {
     var policy = tasks.policyFor(new AgentTask.Narrate(Seq.of(1), Seq.of(2)));
 
     assertThat(policy).isEqualTo(TaskPolicy.once(Harnesses.QUICK.attempt()));
+  }
+
+  @Test
+  void the_work_after_a_turn_is_tried_once() {
+    var tasks = tasksOf(awaiting());
+
+    var policy = tasks.policyFor(new AgentTask.AfterTurn());
+
+    assertThat(policy).isEqualTo(TaskPolicy.once(Harnesses.QUICK.attempt()));
+  }
+
+  @Test
+  void the_work_after_the_last_turn_of_a_terminated_agent_is_still_done() {
+    List<TurnId> given = new ArrayList<>();
+    SummariesContributor summaries =
+        new SummariesContributor() {
+          @Override
+          public List<Section> summaries(PastTurns past) {
+            return List.of();
+          }
+
+          @Override
+          public void afterTurn(PastTurns past) {
+            past.turns().forEach(turn -> given.add(turn.id()));
+          }
+        };
+    var events =
+        Stream.of(
+                Stories.started(),
+                new AgentEvent.InferenceAnswered(
+                    Seq.of(2),
+                    Stories.TURN,
+                    Stories.ANSWER,
+                    false,
+                    Stories.USAGE,
+                    Optional.empty()),
+                new AgentEvent.Terminated(Seq.of(3)))
+            .map(event -> new Recorded<AgentEvent>(Instant.EPOCH, event))
+            .toList();
+    var tasks = tasksOf(new AgentState.Terminal(), nothing, summaries, events);
+
+    var outcome = tasks.perform(new AgentTask.AfterTurn(), context());
+
+    assertThat(outcome).isEqualTo(TaskOutcome.done());
+    assertThat(given).containsExactly(Stories.TURN);
   }
 
   @Test
