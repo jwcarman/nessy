@@ -1,6 +1,6 @@
 # The Spring Boot starter
 
-Status: approved by James, 2027-01-01, `close(Duration)` included. For the `next-generation` branch.
+Status: approved by James, 2027-01-01, as reworked around the new Pawl. For the `next-generation` branch.
 Nothing is built.
 
 ## What it is for
@@ -52,15 +52,33 @@ AskHarness<PriceQuestion, Quote> quotes(HarnessFactory agents) {
 
 ## New on the API surface
 
-James has said yes to all three.
+James has said yes to all four.
 
 1. **Settings for every harness.** `HarnessFactory.of(..)` gains an overload of each public form, with a
    last parameter `List<Customizer<HarnessConfig<?, ?>>> everyHarness`.
 2. **A default model:** `nessy.provider` and `nessy.model`.
 3. **`HarnessFactory.close(Duration limit)`**: stops within a time the caller chooses. See "Stopping".
+4. **`HarnessFactory.start()`**: agents do no work until it is called. See "Starting".
 
 There is no new public type in the harness. The starter's own classes are its auto-configuration and
 `NessyProperties`.
+
+## The new Pawl comes first
+
+This is built on **Pawl 0.4.0**, which is on Pawl's `main` and not released as this is written. Building
+waits for the release. The harness is on 0.2.0. Moving it is the first piece of work, and is finished and
+tested before any of the rest.
+
+- Both state machines, the agents' and the one for work after turns, are made with the new builder.
+  `PawlCore` and `AfterTurns` keep their rules. What starts an instance and what an event leads to go to
+  the builder.
+- `PostgresStorage` becomes `PostgresBackend`.
+- Pawl's tables do not change, and neither does anything an agent does, apart from "Starting" and
+  "Stopping" below.
+- Pawl now needs Postgres 15 or later, and refuses databases that only look like it, such as CockroachDB.
+- Pawl does not promise that servers on 0.2.0 and 0.4.0 can share a database during a deploy. That costs
+  nothing here, since this harness has not been released.
+- What 0.3.0 and 0.4.0 can do beyond that, remembering late replies and encryption, is not taken up here.
 
 ## Modules
 
@@ -175,18 +193,27 @@ more. What is left for later is making that bean for it.
 
 ## Starting
 
-An agent starts as soon as its bean is made, and takes up saved work at once. That may be before the web
-server is up and before the rest of the application is ready. Everything an agent uses is given to its bean,
-so it is there. The guide says that a tool must not reach for a bean in any other way.
+`HarnessFactory.start()` begins the work of every harness the factory has made, and of any it makes later.
+
+- Until then nothing is taken up: no model call, no tool, no approval, no answer from a subagent, no
+  listener told, and no thread of the harness runs. Telling and asking work, and what they save waits.
+  (`createAsk` still tries out the mailboxes when it is called.)
+- A harness made after `start()` begins as it is made, as today. Its work may then arrive before it is
+  fully built, so the harness goes on guarding against that.
+- Calling it again does nothing. On a closed factory it is an `IllegalStateException`.
+- An application without Spring calls it once, when its agents are made. Until now an agent began as soon
+  as it was made, so every caller there is, tests included, gains this call. A server that never calls it
+  only saves, and leaves the work to those that do.
+- If work is saved and the factory has not been started, Pawl says so in the log.
+
+- Waiting for an answer before `start()` only waits out its limit. The guide says that a bean must not ask
+  and wait while it is being made.
+
+The starter calls it once every bean is in place and before the web server takes requests. So an agent never
+works in an application that is half built, and when a bean cannot be made no agent has begun. It starts a
+factory the application made itself in the same way.
 
 ## Stopping
-
-As things stand, stopping goes wrong in three ways:
-
-- `HarnessFactory.close()` closes one harness after another, each for up to 10 minutes, and those not yet
-  reached go on taking work.
-- Spring sees that each agent bean can be closed and closes it itself, one by one.
-- Spring may close something a tool uses while an agent is still working.
 
 ### In the harness
 
@@ -195,27 +222,26 @@ As things stand, stopping goes wrong in three ways:
 public void close(Duration limit)
 ```
 
-- It begins to close every harness at once, rather than in turn. Each stops taking new work within a
-  moment. Pawl has no call that only stops taking work, so a step may still be taken in that moment,
-  which is harmless, and Pawl does not have to change.
-- Within a harness the order stays as it is: first the agents' own work, then the work after turns, so that
-  a turn that ends within the limit can still be summarized. At the limit, whatever has not been
-  told to stop is told, the work after turns included, so that nothing goes on taking work.
-- Listening for subagents must not hold this up. Today it is waited for, with no limit, before the
-  agents are told to stop.
-- Those waiting for an answer are let go last, as today.
-- It waits for what is running, in all of them together, until everything has ended or the limit is up.
-  The limit covers the whole call, work after turns included.
+- Every harness is told to take no more work before any is waited for, the work after turns and listening for
+  subagents included. The new `Pawl.close()` does this for what Pawl runs. It also waits, so it runs on a
+  thread of its own, and with a very short limit this may return a moment before the last is told.
+- It waits until everything has ended or the limit is up. The limit covers the whole call, listening for
+  subagents included.
 - What is still running at the limit is not interrupted for that reason. Pawl still interrupts an attempt
-  that is out of its own time, and listeners are still interrupted, as today. It runs on virtual threads, so it
-  does not keep the process alive. If the process does live on, what it then comes to is saved if the
-  database is still there.
-- It logs a warning that says how many harnesses were still at work.
-- Zero is allowed: tell everything to stop and do not wait. A negative limit is an `IllegalArgumentException`.
-- `close()` still waits for as long as it takes, and now closes the harnesses together too. Either form
-  called again after `close(limit)` has returned does nothing and returns at once.
+  that is out of its own time, and listeners are still interrupted, as today. It runs on virtual threads,
+  so it does not keep the process alive. If the process does live on, what it then comes to is saved if
+  the database is still there.
+- Those waiting for an answer are let go last, and always before this returns.
+- It logs a warning if the limit was reached with work still running.
+- Zero is allowed: tell everything to stop and do not wait. A negative limit is an
+  `IllegalArgumentException`.
+- `close()` still waits for as long as it takes, which is now as long as the slowest and not the sum.
+  Either form called again after `close(limit)` has returned does nothing and returns at once.
 - The harnesses it makes are no longer `AutoCloseable` and have no public `close` or `shutdown`, which are
   the names Spring looks for. Only the factory stops them. Neither interface ever offered it.
+
+**One thing changes for summaries.** A turn that ends while the application is stopping is saved, and
+its summary is written after the next start. Today it may still be written before the end.
 
 ### In the starter
 
@@ -223,9 +249,8 @@ public void close(Duration limit)
   the web server has stopped taking requests.
 - The limit is `spring.lifecycle.timeout-per-shutdown-phase`, the time Spring already gives a web
   server to finish. It is 30 seconds unless set. There is no property of our own.
-- If the application fails while starting, agents already at work are stopped within the same limit and
-  before the first bean is destroyed. Spring does not use its lifecycle for this when it is a bean that
-  failed, so it takes a second way in.
+- If the application fails after the agents have begun, such as when the web server's port is taken, they are
+  stopped in the same way.
 - It does not take part when Spring pauses and resumes a context, as Spring's test support does, because a
   closed factory cannot be opened again. Checkpoint and restore (CRaC) is not supported.
 - A `HarnessFactory` the application made itself is stopped the same way, and Spring's own closing of it
@@ -235,6 +260,9 @@ public void close(Duration limit)
 the agents have theirs. In the worst case that is a little over a minute, and Kubernetes kills a process after
 30 seconds unless told otherwise. The guide says to fit the two together. A kill costs what is described
 below and no more.
+
+**A Spring task executor stops before the agents do**, unless it is set up otherwise. A tool that hands its
+work to one can be refused while the agents are stopping. The guide says so.
 
 **A web request that is waiting for an answer is let go at once**, before the web server finishes its
 requests, because Substrate ends all waiting first. The caller gets an error. The question is saved and
@@ -265,15 +293,23 @@ The guide says so, and that an application with long model calls may want a long
 
 All against real Postgres, with a scripted model and no network, as the harness's tests are.
 
+**The move to the new Pawl** is proved by the harness's and the summaries' own tests, which change only where
+they use Pawl's classes. It comes before `start()` and is a change of its own, so at that point the
+factory starts Pawl itself.
+
 **In the harness**
 
 - Settings for every harness come before the agent's own, which win. Added ones add up.
 - The two rules for history and the one for `keepAnswersFor`, both ways.
+- Nothing at all is done before `start()`, and what was told and asked by then is done after it. A harness
+  made after `start()` works at once.
 - `close(limit)` with a model call that never returns comes back within the limit. So does a second
   call, and `close()` after it.
-- With two harnesses at work, the wait is that of the slower one and not the sum. After `close(limit)`
-  has returned, and a moment for it to be seen, neither takes new work, nor does the work after turns.
-- A subagent listener that hangs does not use up more than the limit.
+- With two harnesses at work, the wait is that of the slower one and not the sum, and neither takes new work,
+  nor does the work after turns.
+- A turn that ends during the stop has its summary written after the next start.
+- A subagent listener that hangs does not use up more than the limit, and neither does somebody waiting for an
+  answer.
 
 **In the auto-configuration**
 
@@ -286,8 +322,9 @@ All against real Postgres, with a scripted model and no network, as the harness'
 - A context that is paused and resumed still has working agents.
 - Stopping the context during a model call that never returns ends within the limit, and no bean a tool
   uses is destroyed before the agents have stopped or the limit is up.
-- A start that fails after an agent has begun also ends within the limit.
-- Agents start under lazy initialization.
+- A bean that cannot be made means no agent has begun. A failure after they have begun, in a later phase of
+  starting, ends within the limit.
+- Agents start under lazy initialization, and only once every bean is in place.
 - Every property has its entry in the configuration metadata, by the same kind of test as in Clew.
 
 **An example application**, `nessy-examples/support-desk`: one agent that is told, with a tool that needs
@@ -304,6 +341,7 @@ and are rewritten in a piece of work of their own.
 ## Left to the builder
 
 - How the 30-day default is put between the application's settings and Substrate's.
-- The exact lifecycle phase, so long as it is after the web server and before any bean is destroyed.
+- The exact lifecycle phase, so long as agents start before the web server takes requests, and stop
+  after it has and before any bean is destroyed.
 - The wording of messages, so long as they name what this spec says they name.
 - What the example's agents talk about.
