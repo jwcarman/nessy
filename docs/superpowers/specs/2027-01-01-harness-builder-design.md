@@ -1,0 +1,356 @@
+# The harness builder, and where a turn's outcome goes
+
+Status: approved by James, 2027-01-01. For the `next-generation` branch. Nothing is built.
+
+The Spring Boot starter's spec and plan are changed to match before any more of the starter is built. See "What this does to the starter".
+
+## What it is for
+
+Building a harness becomes a path with a few forks. The steps taken decide what comes out, and the
+compiler keeps apart what does not belong together. One question decides the fork: **does this particular
+input need an outcome of its own?**
+
+- **No:** the agent is *told*. Inputs may be combined while they wait.
+- **Yes:** the agent is *asked*, by the application or by another agent. Every ask names who hears how it
+  turned out, gets a turn of its own, and is never combined with another.
+
+Today an answer goes to a mailbox, where somebody has to look for it. The alert that it is there lives in one
+server's memory, the answer expires after 14 days even if its question is still waiting, and every server
+listens for every open subagent call. This replaces all of that with one saved delivery.
+
+**Goals**
+
+- Every ask that commits is delivered an outcome, whatever happens to the turn or the servers.
+- What cannot work together cannot be written down.
+- A simple agent never meets the parts it does not use.
+
+**Not goals**
+
+- More than one recipient for one ask.
+- Branches of a history, or a commit for each turn.
+- Cancelling an ask that waits, or refusing one because the agent is busy.
+
+## What was settled first
+
+James, 2027-01-01:
+
+- An agent id is one history of inference. The model may change along it. Unrelated work has its own id.
+- A turn is one input and everything the model has to react to because of it. It is never split: new input
+  enters at a turn boundary, however long the turn takes.
+- Delivery is not a step of the turn. The agent goes on to its next input while a delivery is still being
+  tried. If the model should know whether something worked, it is a tool call, and otherwise it is delivery.
+- The core's rules for a turn do not change.
+- Pawl needs no change. Turns and deliveries are ordinary saved tasks on 0.4.0. No ask waits for its answer,
+  so nothing has to run inline in the caller's thread.
+
+## The path
+
+```
+harness(name)
+  └ input(type, how it is shown)
+      └ facts(type, ...)                     optional, rejoins the path
+          └ instructions(text)
+              └ tools and other settings     any number, any order
+                  │
+                  ├ build()                                         TellHarness<I>
+                  ├ backlogPolicy(policy) ─ build()                 TellHarness<I>
+                  ├ deliver(recipient type, handler) ─ build()      AskHarness<I, String, R>
+                  └ answer(type)
+                      ├ deliver(recipient type, handler) ─ build()  AskHarness<I, O, R>
+                      └ subagent(name, description) ─ build()       SubagentHarness<I, O>
+```
+
+```java
+TellHarness<Reading> monitor = factory.harness("monitor")
+    .input(Reading.class, InputRenderer.text(Reading::summary))
+    .instructions("You watch the sensors.")
+    .tools(alerts, askAPerson)
+    .backlogPolicy(BacklogPolicy.replaceBy(Reading::sensor))
+    .build();
+
+SubagentHarness<PriceQuestion, Quote> pricing = factory.harness("pricing")
+    .input(PriceQuestion.class, InputRenderer.text(PriceQuestion::text))
+    .instructions("You work out prices.")
+    .answer(Quote.class)
+    .subagent("get_price", "Works out a price for an order")
+    .build();
+
+AskHarness<Claim, Decision, Recipient> claims = factory.harness("claims")
+    .input(Claim.class, claim -> List.of(
+        new Text(claim.description()),
+        Media.of("image/jpeg", claim.photo())))
+    .facts(ClaimFact.class, facts -> facts
+        .fromInput((claim, context) -> context.establish(new ReasonGiven(claim.reason())))
+        .shownAs(KnowledgeRenderer.eachFact(ClaimFact::sentence)))
+    .instructions("You settle damage claims.")
+    .tools(pricing, Approver.allow())
+    .tools(refunds, askAPerson, tools -> tools
+        .enricher((request, context) -> ...)
+        .offerWhen((tool, context) -> context.knowledge().has(OrderConfirmed.class)))
+    .answer(Decision.class)
+    .deliver(Recipient.class, (recipient, outcome) -> ...)
+    .build();
+
+claims.ask(agentId, claim, new Email("pat@example.com"));
+```
+
+A sketch of these types, with agents like these, was compiled with Java 25, so the forks and the type
+inference work as drawn. The combinations the forks
+rule out did not compile.
+
+### The steps
+
+| Step | Rule |
+|---|---|
+| `harness(name)` | The name is the agent type, under which everything is saved. |
+| `input(type)` | Shown to the model as `String.valueOf(input)`, as today. |
+| `input(type, renderer)` | An `InputRenderer` gives text, pictures and documents in any mix. `InputRenderer.text(function)` is for one piece of text. It cannot be a second overload of `input`: Java cannot tell the two lambdas apart. |
+| `facts(type, ...)` | Opens `fromInput` and `shownAs`, which do what `factsFromInput` and `knowledgeRenderer` do today. Offered only between the input and the instructions, since the settings after it are typed to the facts. |
+| `instructions(text)` | Needed, and not blank. |
+| settings | `inference`, `tools`, `enricher`, `history`, `turnPolicy` and `listener`, as they are today. |
+| `build()` | Makes and registers the harness. Nothing exists before it. Calling it twice fails, since the name is then taken. |
+
+What the compiler cannot know is still checked by `build()`: a model is set here or for every harness, the
+name is free, no two tools share a name, and the model accepts its options.
+
+`AskHarness` has no type for facts. Whoever asks has no reason to know of them.
+
+Facts stay as they are: only input and a successful tool call establish them. An enricher reads them and
+adds evidence to one approval request. Enrichers and `offerWhen` work without facts, and then find none.
+
+## Asking
+
+```java
+public interface AskHarness<I, O, R> {
+  void ask(AgentId agentId, I input, R recipient);
+}
+```
+
+- It saves the input and the recipient together, in the caller's transaction if there is one.
+- Asks on one id run one at a time, in the order asked. There is nothing to configure.
+- If it throws, or the transaction rolls back, nothing was asked and nothing is delivered. It throws for what
+  `tell` throws for today, and for a recipient that is null or does not read back equal to what was written.
+
+### The recipient
+
+Whatever the application needs to finish the job: an address, a channel, the number of an invoice.
+
+- A record, or a sealed interface of records. `deliver` refuses anything else. Each is saved under its
+  simple name, as facts are, so renaming one has the same cost.
+- It belongs to one turn. The handler gets the recipient that came with that turn's input and no other.
+- It waits in the backlog beside its input, moves to the turn when the turn starts, and is deleted once
+  delivered.
+- It is never in the history, never shown to the model, and never quoted in a log or an error.
+- It is stored as plain JSON, as inputs are, since the harness has no encryption yet. So it should hold an
+  address or an id, and never a password or a token. Its Javadoc and the README say so.
+
+### The handler
+
+```java
+.deliver(Recipient.class, (recipient, outcome) -> ...)
+.deliver(Recipient.class, (recipient, outcome, delivery) -> ...)
+```
+
+`delivery` has the agent id, the turn, and a `key` that is the same each time this outcome is delivered.
+
+The outcome is the harness's own `AskOutcome<O>`: `Answered`, `Refused` or `Failed`, each with the
+turn's stats. An answer that does not fit the type, or was cut off, is `Failed`.
+`Expired` goes, because nothing expires. `Terminated` goes too, because nothing in this harness can
+terminate an agent yet. It comes back with whatever can.
+
+## Delivery
+
+**Every ask that commits is delivered an outcome.**
+
+1. The turn's last event and the delivery task are saved in one transaction.
+2. Any running server with that harness takes the task, reads the outcome from the history and the recipient
+   from its row, and calls the handler. No transaction of ours is open then.
+3. When the handler returns, the recipient's row is deleted and the task is done.
+4. If it throws, or the server dies, the delivery is tried again.
+
+What follows from that:
+
+- **It can happen more than once.** A server may die after the email went out. The key lets a receiver
+  spot the repeat.
+- **It can happen out of order.** One that is being retried does not hold up the next.
+- **An attempt has the harness's usual time**, 10 minutes. One that takes longer may be running twice.
+- **It is given up on** after 100,000 tries or a year, as work of this kind is today. That is logged as an
+  error and the row is kept.
+- **A recipient that cannot be read**, because its type was renamed or removed, is a failed try. It is logged
+  as an error by its type's name, and succeeds once a deploy can read it.
+- Like all other work, no delivery happens before `HarnessFactory.start()`.
+
+### An input that can no longer be used
+
+An input was accepted, waited, and when its turn comes it can no longer be read, rendered or made into
+facts, perhaps because a deploy changed its type. Today it stays at the front and everything behind it waits.
+
+- **Asked:** the turn ends at once as `Failed`, saying so without quoting the input. It is delivered like
+  any other outcome, and the next input starts. No model is called. The history shows that there was an
+  input that could not be used.
+- **Told:** as today. It stays at the front and is logged, so a deploy can fix it and nothing is lost in
+  silence.
+
+So a bad deploy fails the questions that come up while it is running. That is the price of the promise.
+
+## Subagents
+
+A subagent harness is a tool for another agent. Its input type is the tool's input and its answer is the
+tool's result.
+
+- It has neither `ask` nor `tell`. Only another agent can start it.
+- Its name and description for the model are given once, by the subagent, and no longer by each parent.
+- A parent adds it with `tools(pricing, approver)`, like any tool. Its approver is asked about each call, and
+  the harness's own enrichers apply. The `subagent(..)` setting goes.
+- Both come from one factory, as today.
+- Each call is a new agent with an empty history and no facts. What it should know goes in its input.
+
+**Its recipient is the call that asked.** Nessy saves that itself, in the same transaction that starts the
+subagent, in the same place as an application's recipient. Delivering gives the outcome to the parent's
+call, and the parent's turn goes on. What the parent's model reads does not change.
+
+- A call the parent no longer waits for ignores the outcome, and the delivery is done.
+- A parent still gives up after as long as an approval may wait.
+- Delivery needs a server that has the parent's harness too. On one that does not, the try fails and
+  another server takes it up.
+- Nobody listens for answers any more.
+
+An asked harness can no longer be a subagent. Each kind does one job, and since every call is a new agent, the
+two uses never shared more than their set-up.
+
+## Backlog policies
+
+`BacklogPolicy`, `Coalescing` and `BacklogItem` are used as they are in `nessy-api`, with the same names and
+all their ready-made policies. Choosing one commits the harness to being told. Without one, every input is
+kept in order.
+
+- The policy runs in `tell`'s transaction, with the agent's backlog locked, and sees only what is waiting. A
+  running turn is never touched.
+- An input the policy makes, such as by merging, is checked as an arriving one is.
+- If the policy throws, `tell` throws and nothing is saved.
+- `tell` answers `Accepted` even if the policy drops the input, as that type already says.
+
+An asked agent has a backlog too. It has no policy, because an input that may be dropped or merged cannot be
+promised an outcome.
+
+Changing a harness from asked to told while asks wait or deliveries are owed is refused by `build()`, as it
+is today. So is changing between asked and subagent.
+
+## What goes
+
+| | |
+|---|---|
+| `create(..)` and `createAsk(..)`, all four | the builder |
+| `PendingAnswer`, `AskHarness.answer(id)`, `whenAnswered` | the handler |
+| `keepAnswersFor` | nothing expires |
+| `HarnessFactory.of(.., MailboxFactory)` | no mailboxes |
+| `nessy-harness`'s use of Substrate | none is left. The Odyssey module still uses it. |
+| `whenTurnEnds` | see below |
+
+**`whenTurnEnds` goes, and nothing replaces it.** It is an older, weaker form of this: one callback, no
+recipient, and a raw turn to pick apart. Whoever needs to hear how a turn ended asks. Whoever wants to
+watch a told agent adds a listener.
+
+Waiting for an answer is no longer something the harness does. An application that wants to can complete a
+future from its handler.
+
+The tables change, and the development database is made again.
+
+## New on the API surface
+
+James has said yes to all of these.
+
+1. `HarnessFactory.harness(String)` and the builder's steps. The steps are types nested in one
+   interface, `HarnessBuilder`, and nobody needs to name them.
+2. `AskHarness<I, O, R>` with `void ask(..)`.
+3. `SubagentHarness<I, O>`.
+4. `OutcomeHandler<R, O>`, the three-argument handler, and `Delivery`, its last argument.
+5. `InputRenderer.text(..)`.
+6. `FactsConfig<I, F>`, which has `fromInput` and `shownAs`.
+7. `HarnessConfig` loses its type parameters. It keeps only what suits every agent, and is what the
+   settings for every harness are given.
+
+## What this does to the starter
+
+- **Settings for every harness** become `List<Customizer<HarnessConfig>>`, where the approved spec has
+  `Customizer<HarnessConfig<?, ?>>`. They hold `inference`, `tools`, `enricher` without facts,
+  `history`, `turnPolicy` and `listener`. The order and the rule for history stay. The rule for
+  `keepAnswersFor` goes, and so does leaving out beans meant for one kind of agent, since there is only
+  one type left.
+- **The mailboxes go**: the bean, the 30-day default, and Substrate among the dependencies. The harness and the
+  starter no longer wait for Substrate 0.13.0 to be published.
+- **Stopping gets simpler.** Nobody waits for an answer and nobody listens for subagents. A delivery that is cut
+  off is made again after the next start, about 10 minutes later.
+- **Starting** loses its one exception, `whenAnswered`.
+- `SubagentHarness` beans are never lazy, like the other two.
+- The example's asked agent delivers to a row in the example's database.
+
+Tasks 1 and 2 of the starter's plan, the new Pawl and `start()`, stay as built.
+
+## Approaches
+
+**Where an outcome goes**
+
+| | | Verdict |
+|---|---|---|
+| **A. A recipient with each ask, and one handler for each harness** | the compiler sees that neither is forgotten | **chosen**, by James |
+| B. Mailboxes, as today | an answer can be fetched by id, but the alert is not durable and answers expire | turned down |
+| C. Events, with handlers registered by type | several handlers, but each has to work out whom the event is for | turned down: it grew into A |
+
+**How a harness is made**
+
+| | | Verdict |
+|---|---|---|
+| **A. A stepped builder** | the kind follows from the steps | **chosen**, by James |
+| B. A method for each kind, with one settings object | fewer types, but wrong settings are found only at startup | turned down |
+
+## How it is proved
+
+Against real Postgres with a scripted model, as the harness's tests are.
+
+**The path**
+
+- Each way through it makes its kind of harness, and each works.
+- That the forks close each other off is checked by compiling small snippets that must fail: `deliver` after
+  `backlogPolicy`, `backlogPolicy` after `answer`, `build` right after `answer`, and `facts` after
+  `instructions`.
+
+**Delivery**
+
+- Answered, refused, failed, stopped by the turn policy, cut off, and not fitting the type: each is delivered
+  once, with the right recipient.
+- Three asks on one id are answered in order, each to its own recipient.
+- A server stopped at each point between the ask and the end of the delivery: the outcome still arrives.
+- A handler that fails twice is called a third time with the same key. The next input starts meanwhile.
+- A rolled-back ask delivers nothing and runs nothing.
+- An asked input that can no longer be read is delivered as `Failed`, no model is called, and the one
+  behind it runs. A told one stays at the front.
+- A recipient that cannot be read is delivered after a restart with a harness that can read it.
+- Once delivered, the recipient is in no table. No recipient is ever in a log.
+
+**Subagents**
+
+- A parent gets its subagent's answer, refusal and failure, also when everything restarts in between, and
+  when the subagent calls another.
+- An outcome that comes too late changes nothing and is not tried again.
+
+**Backlog policies**
+
+- Every ready-made policy, against the database. The tests in the released version are followed.
+- Two tells at once to one agent, with a policy that reads the whole backlog, lose nothing.
+
+## Later
+
+- Cancelling a waiting ask. It would be delivered an outcome of its own.
+- Several recipients for one ask, each with its own delivery.
+- Reading a saved history. A chat page needs it to show a conversation again after a reload.
+- The ready-made policy approver of the released version.
+- A test that changes the model partway through a history.
+
+## Left to the builder
+
+- How the tables hold a recipient, whether an application's or a parent's call, so long as the two cannot be
+  mistaken for each other.
+- How a backlog keeps its order once something can be put first.
+- How a turn that cannot use its input is written in the history, so long as the core's rules do not change.
+- The wording of messages.
