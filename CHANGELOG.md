@@ -77,7 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **anthropic-java 3.18.0** (from 2.68.0), which speaks API version `2026-10-21`. Nessy sent none
+- **anthropic-java 3.27.0** (from 2.68.0), which speaks API version `2026-10-21`. Nessy sent none
   of what that version refuses (`temperature`, `top_p`, `top_k`, a document in an assistant message,
   citations in a user message). An empty `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` now counts as
   unset. The SDK is licensed under Apache 2.0 from 3.0.0, where it was MIT.
@@ -86,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`JdbcBackendAutoConfiguration.NessySchema` carries its `DataSource`**, the database whose
   tables the initializers have made. It was an empty record; how it is used is unchanged.
 - **MCP Java SDK 2.2.0.**
-- **OpenAI Java SDK 5.0.0** (`openai-java`, from 4.119.0). The OpenAI adapters behave as before.
+- **OpenAI Java SDK 5.13.0** (`openai-java`, from 4.119.0). The OpenAI adapters behave as before.
   An application that hands Nessy its own `OpenAIClient`, or calls the SDK itself, must compile
   against 5.x: v5 model getters return `Optional` (`xOrThrow()` is the required read), and
   `_additionalProperties()` is now `_allProperties()`.
