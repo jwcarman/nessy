@@ -61,18 +61,18 @@ final class ShownContext {
   /**
    * @param turn the turn under way
    * @param events everything that has happened to the agent
-   * @param story those events as turns
+   * @param past what is shown of the turns before it
+   * @param active the turn under way, as far as it has got
    */
   InferenceContext of(
-      AgentId agentId, TurnId turn, List<AgentEvent> events, Transcript.Story story) {
-    var active = story.active().orElseThrow();
+      AgentId agentId, TurnId turn, List<AgentEvent> events, ShownPast past, Turn active) {
     var began = began(turn, events);
-    var reading = knowledge.reading(agentId, turn, began, turnsShown(events));
+    var reading = knowledge.reading(agentId, turn, began, factsFrom(turn, events, past));
     return new InferenceContext(
         instructions,
-        offered(reading, called(story.history(), active)),
-        List.of(),
-        story.history(),
+        offered(reading, called(past.history(), active)),
+        past.summaries(),
+        past.history(),
         reading.asOf(began).stream().toList(),
         List.of(),
         withWhatChanged(reading, turn, events, active));
@@ -88,8 +88,19 @@ final class ShownContext {
         .orElseThrow(() -> new IllegalStateException("turn " + turn + " never started"));
   }
 
-  /** All but the refused ones, which the model is not shown. */
-  private static Set<TurnId> turnsShown(List<AgentEvent> events) {
+  /**
+   * The turns whose facts are told of: those shown and the one under way. A summary may repeat a
+   * fact from any turn, so with summaries it is every turn that was not refused.
+   */
+  private static Set<TurnId> factsFrom(TurnId turn, List<AgentEvent> events, ShownPast past) {
+    if (past.summarized()) {
+      return notRefused(events);
+    }
+    return Stream.concat(past.turns().stream().map(ShownPast.Shown::id), Stream.of(turn))
+        .collect(Collectors.toSet());
+  }
+
+  private static Set<TurnId> notRefused(List<AgentEvent> events) {
     var refused =
         events.stream()
             .filter(AgentEvent.InferenceRefused.class::isInstance)
@@ -104,11 +115,7 @@ final class ShownContext {
 
   /** The names of the tools called in the turns the model is shown, in the order first called. */
   private static Set<String> called(List<Turn> history, Turn active) {
-    return Stream.concat(
-            history.stream()
-                .filter(
-                    turn -> turn.result().filter(Turn.Result.Refused.class::isInstance).isEmpty()),
-            Stream.of(active))
+    return Stream.concat(history.stream(), Stream.of(active))
         .flatMap(turn -> turn.exchanges().stream())
         .flatMap(exchange -> exchange.calls().stream())
         .map(Block.ToolCall::tool)

@@ -161,7 +161,12 @@ class CrowdTest {
         type,
         String.class,
         config ->
-            config.instructions("You take notes.").inference(model, OPTIONS).whenTurnEnds(turns));
+            config
+                .instructions("You take notes.")
+                .inference(model, OPTIONS)
+                .whenTurnEnds(turns)
+                // Every turn, so that the last call says the order of them all.
+                .history(PastTurns::turns));
   }
 
   /** The callers are dealt out over the servers, and all start together. */

@@ -114,7 +114,8 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                         id -> started.join().takeNext(id),
                         (id, command, ifRecorded) ->
                             started.join().complete(id, command, ifRecorded)),
-                    audience))
+                    audience,
+                    transactions))
             .start();
     started.complete(this);
     subagentCalls.listen(timing.pollEvery(), this::finish);

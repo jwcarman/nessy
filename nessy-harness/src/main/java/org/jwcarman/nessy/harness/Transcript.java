@@ -37,27 +37,10 @@ final class Transcript {
 
   private static final String STOPPED = "The turn was stopped before this call had a result.";
 
-  /** The turns that are over, oldest first, and the one that is not. */
-  record Story(List<Turn> history, Optional<Turn> active) {}
-
   private final Contents contents;
 
   Transcript(Contents contents) {
     this.contents = contents;
-  }
-
-  Story read(AgentId agentId, List<AgentEvent> events) {
-    List<Turn> history = new ArrayList<>();
-    Turn active = null;
-    for (Turn turn : read(agentId, TurnEvents.split(events)).values()) {
-      if (turn.result().isPresent()) {
-        history.add(turn);
-        active = null;
-      } else {
-        active = turn;
-      }
-    }
-    return new Story(List.copyOf(history), Optional.ofNullable(active));
   }
 
   /**

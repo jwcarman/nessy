@@ -144,7 +144,7 @@ class TranscriptTest {
               new AgentEvent.TurnStopped(Seq.of(6), TurnId.of(1), "enough"),
               started(7, "two"));
 
-      var story = transcript.read(agent, events);
+      var read = transcript.read(agent, TurnEvents.split(events));
 
       var exchange =
           new Exchange(
@@ -155,11 +155,10 @@ class TranscriptTest {
                   ToolResult.failed(third, "broke"),
                   ToolResult.failed(fourth, "The turn was stopped before this call had a result.")),
               List.of());
-      assertThat(story.history())
-          .containsExactly(Turn.of("one").with(exchange).ended(new Turn.Result.Failed()));
-      assertThat(story.active()).contains(Turn.of("two"));
-      assertThat(transcript.turn(agent, TurnId.of(1), events))
-          .isEqualTo(story.history().getFirst());
+      var stopped = Turn.of("one").with(exchange).ended(new Turn.Result.Failed());
+      assertThat(read)
+          .containsExactly(entry(TurnId.of(1), stopped), entry(TurnId.of(7), Turn.of("two")));
+      assertThat(transcript.turn(agent, TurnId.of(1), events)).isEqualTo(read.get(TurnId.of(1)));
     }
 
     @Test

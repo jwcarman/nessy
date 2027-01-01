@@ -42,6 +42,8 @@ import org.jwcarman.varve.tool.ToolSource;
  */
 public final class HarnessConfig<I, F> {
 
+  private static final int DEFAULT_CAP = 100_000;
+
   String instructions;
   InferenceProvider provider;
   InferenceOptions options;
@@ -55,8 +57,61 @@ public final class HarnessConfig<I, F> {
   BiConsumer<I, InputContext<F>> factsFromInput;
   KnowledgeRenderer<F> knowledgeRenderer;
   Duration answersKept;
+  HistoryContributor history;
+  SummariesContributor summaries;
 
   HarnessConfig() {}
+
+  /**
+   * Chooses the turns of the past that the model is shown. Unless told otherwise, {@link
+   * HistoryContributor#capped} of 100,000 tokens. The whole history is always stored, whatever is
+   * chosen.
+   *
+   * <p>A rule that moves the start of the history on every turn, such as the last ten turns,
+   * defeats the vendor's cache: the vendor cannot reuse any of the history. The turns left out are
+   * said to be missing in one line that never changes.
+   *
+   * <p>A contributor is asked for the turn's first model call, and the later calls of the turn are
+   * shown the same. It is asked in a short read-only transaction while the context is built, and
+   * must not call a model there.
+   *
+   * @throws IllegalArgumentException if the history is set already
+   */
+  public HarnessConfig<I, F> history(HistoryContributor history) {
+    return choose(Objects.requireNonNull(history, "history"), null);
+  }
+
+  /**
+   * Chooses the turns of the past that the model is shown, and what it is told of the others.
+   * Summaries are set together with the history that fits them: if the summaries cover turns 1 to
+   * 400, the history has to start at 401. The harness adds no line of its own about turns left out,
+   * even if the summaries are empty.
+   *
+   * <p>As for {@link #history(HistoryContributor)}: the whole history is always stored, a rule that
+   * moves the start of the history on every turn defeats the vendor's cache, and neither
+   * contributor may call a model while the context is built. Both are asked against one view of the
+   * database, in one read-only transaction.
+   *
+   * @throws IllegalArgumentException if the history is set already
+   */
+  public HarnessConfig<I, F> history(HistoryContributor history, SummariesContributor summaries) {
+    return choose(
+        Objects.requireNonNull(history, "history"), Objects.requireNonNull(summaries, "summaries"));
+  }
+
+  private HarnessConfig<I, F> choose(HistoryContributor chosen, SummariesContributor told) {
+    if (this.history != null) {
+      throw new IllegalArgumentException(
+          "the history is set twice: to " + this.history + " and to " + chosen);
+    }
+    this.history = chosen;
+    this.summaries = told;
+    return this;
+  }
+
+  HistoryContributor chosenHistory() {
+    return history == null ? HistoryContributor.capped(DEFAULT_CAP) : history;
+  }
 
   public HarnessConfig<I, F> instructions(String text) {
     this.instructions = text;

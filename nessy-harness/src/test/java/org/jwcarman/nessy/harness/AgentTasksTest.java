@@ -96,7 +96,8 @@ class AgentTasksTest {
             Map.of(),
             id -> state),
         new Agents(id -> state, id -> List.of(), id -> {}, (id, command, ifRecorded) -> {}),
-        new Audience(TYPE, List.of()));
+        new Audience(TYPE, List.of()),
+        transactions(nothing));
   }
 
   private static TransactionTemplate transactions(JdbcTemplate jdbc) {

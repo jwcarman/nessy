@@ -46,6 +46,7 @@ import org.jwcarman.nessy.backend.effect.AgentEffect;
 import org.jwcarman.nessy.backend.effect.FailedAttempt;
 import org.jwcarman.nessy.backend.event.ActionRequest;
 import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.backend.event.InferenceRequestManifest;
 import org.jwcarman.nessy.engine.agent.OutstandingAction;
 import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
@@ -63,6 +64,7 @@ import org.jwcarman.varve.ToolChoice;
 import org.jwcarman.varve.ToolResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -98,6 +100,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final Function<AgentId, List<Recorded<AgentEvent>>> history;
   private final Contents contents;
   private final Transcript transcript;
+  private final CallRecords records;
+  private final Past past;
   private final ApprovalTasks approvals;
   private final Answers answers;
   private final Consumer<AgentId> takeNext;
@@ -116,7 +120,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       AgentKnowledge<?, ?> knowledge,
       SubagentCalls subagents,
       Agents agents,
-      Audience audience) {
+      Audience audience,
+      TransactionTemplate transactions) {
     this.type = type;
     this.config = config;
     this.bindings = bindings;
@@ -126,6 +131,15 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.audience = audience;
     this.contents = tables.contents();
     this.transcript = new Transcript(contents);
+    this.records = new CallRecords(contents, transcript, transactions);
+    this.past =
+        new Past(
+            type,
+            config.chosenHistory(),
+            Optional.ofNullable(config.summaries),
+            transcript,
+            records,
+            Objects.requireNonNull(transactions.getTransactionManager()));
     this.approvals = tables.approvals();
     this.answers = tables.answers();
     this.takeNext = agents.takeNext();
@@ -452,31 +466,35 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         || !inferring.turn().equals(effect.turn())) {
       return TaskOutcome.done();
     }
-    var past = events(agentId);
-    var shown = shownContext.of(agentId, inferring.turn(), past, transcript.read(agentId, past));
+    var turn = effect.turn();
+    var events = events(agentId);
+    var turns = TurnEvents.split(events);
+    var shownPast = past.of(agentId, turn, turns);
+    var underWay = turns.stream().filter(each -> each.id().equals(turn)).toList();
+    var active = transcript.read(agentId, underWay).get(turn);
+    var shown = shownContext.of(agentId, turn, events, shownPast, active);
     var options =
         effect.answerOnly() ? config.options.withToolChoice(ToolChoice.ANSWER) : config.options;
+    // Before the model is asked, so that nothing is spent on a call that cannot be recorded.
+    var record = Optional.of(records.write(agentId, shown, options, shownPast, turns));
     audience.live(agentId, new Narration.Thinking());
     var result =
         audience.listening()
             ? config.provider.infer(shown, options, narratorFor(agentId))
             : config.provider.infer(shown, options);
     var spent = usage(result);
-    var turn = effect.turn();
     return TaskOutcome.tell(
         switch (result) {
           case InferenceResult.Answer answer ->
-              completed(turn, answered(agentId, answer.content(), false, spent));
+              completed(turn, answered(agentId, answer.content(), false, spent, record));
           case InferenceResult.Truncated cut -> {
             LOG.warn("{}/{}: The answer was cut off.", type.value(), agentId.value());
-            yield completed(turn, answered(agentId, cut.content(), true, spent));
+            yield completed(turn, answered(agentId, cut.content(), true, spent, record));
           }
           case InferenceResult.Refusal refusal -> {
             LOG.warn("{}/{}: The model refused.", type.value(), agentId.value());
             yield completed(
-                turn,
-                new AgentCommand.InferenceOutcome.Refused(
-                    refusal.reason(), spent, Optional.empty()));
+                turn, new AgentCommand.InferenceOutcome.Refused(refusal.reason(), spent, record));
           }
           case InferenceResult.Failure failure -> {
             LOG.warn(
@@ -486,19 +504,20 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                 type.value(),
                 agentId.value(),
                 failure.reason());
-            yield failed(effect, past, failureOf(failure), spent);
+            yield failed(effect, events, failureOf(failure), spent, record);
           }
           case InferenceResult.ToolCalls wanted -> {
             if (repeatsACallId(wanted)) {
               LOG.error("{}/{}: the model used one call id twice", type.value(), agentId.value());
               yield failed(
                   effect,
-                  past,
+                  events,
                   new Failure.Unknown("the model's response repeated a call id"),
-                  spent);
+                  spent,
+                  record);
             }
             tellCommentary(agentId, wanted);
-            yield completed(turn, requested(agentId, wanted, spent));
+            yield completed(turn, requested(agentId, wanted, spent, record));
           }
         });
   }
@@ -526,13 +545,20 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   }
 
   private AgentCommand.InferenceOutcome answered(
-      AgentId agentId, List<Block.AnswerContent> content, boolean truncated, Usage spent) {
+      AgentId agentId,
+      List<Block.AnswerContent> content,
+      boolean truncated,
+      Usage spent,
+      Optional<InferenceRequestManifest> record) {
     return new AgentCommand.InferenceOutcome.Answered(
-        contents.put(agentId, content), truncated, spent, Optional.empty());
+        contents.put(agentId, content), truncated, spent, record);
   }
 
   private AgentCommand.InferenceOutcome requested(
-      AgentId agentId, InferenceResult.ToolCalls wanted, Usage spent) {
+      AgentId agentId,
+      InferenceResult.ToolCalls wanted,
+      Usage spent,
+      Optional<InferenceRequestManifest> record) {
     var actions =
         wanted.calls().stream()
             .map(call ->
@@ -544,12 +570,16 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                         IdempotencyKey.of(UUID.randomUUID())))
             .toList();
     return new AgentCommand.InferenceOutcome.RequestedActions(
-        contents.put(agentId, wanted.content()), actions, spent, Optional.empty());
+        contents.put(agentId, wanted.content()), actions, spent, record);
   }
 
   /** A failed call is made again, unless it never could succeed or has been tried enough. */
   private static AgentCommand failed(
-      AgentEffect.Infer effect, List<AgentEvent> history, Failure failure, Usage spent) {
+      AgentEffect.Infer effect,
+      List<AgentEvent> history,
+      Failure failure,
+      Usage spent,
+      Optional<InferenceRequestManifest> record) {
     int tries = 1;
     for (int i = history.size() - 1;
         i >= 0 && history.get(i) instanceof AgentEvent.InferenceAttempted;
@@ -558,11 +588,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     }
     if (failure instanceof Failure.Permanent || tries >= TRIES) {
       return completed(
-          effect.turn(),
-          new AgentCommand.InferenceOutcome.Failed(failure, spent, Optional.empty()));
+          effect.turn(), new AgentCommand.InferenceOutcome.Failed(failure, spent, record));
     }
     return new AgentCommand.RetryInference(
-        effect.turn(), new FailedAttempt(failure, spent, Optional.empty()), effect.answerOnly());
+        effect.turn(), new FailedAttempt(failure, spent, record), effect.answerOnly());
   }
 
   private TaskOutcome<AgentCommand> approve(

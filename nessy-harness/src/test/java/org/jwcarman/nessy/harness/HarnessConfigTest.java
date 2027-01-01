@@ -23,6 +23,7 @@ import static org.jwcarman.nessy.harness.Harnesses.echo;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -103,6 +104,42 @@ class HarnessConfigTest {
                   .tools(echo("pay"), Approver.allow())
                   .tools(echo("pay"), Approver.allow()),
           "pay");
+    }
+  }
+
+  @Nested
+  class A_history_is_refused {
+
+    private final HistoryContributor first = HistoryContributor.capped(5);
+    private final HistoryContributor second = HistoryContributor.capped(7);
+    private final SummariesContributor summaries = past -> List.of();
+
+    private void assertBothNamed(ThrowingCallable settingTheSecond) {
+      assertThatThrownBy(settingTheSecond)
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining(first.toString())
+          .hasMessageContaining(second.toString());
+    }
+
+    @Test
+    void when_one_is_set_twice() {
+      var config = new HarnessConfig<String, Void>().history(first);
+
+      assertBothNamed(() -> config.history(second));
+    }
+
+    @Test
+    void when_one_with_summaries_follows_another() {
+      var config = new HarnessConfig<String, Void>().history(first);
+
+      assertBothNamed(() -> config.history(second, summaries));
+    }
+
+    @Test
+    void when_one_follows_another_with_summaries() {
+      var config = new HarnessConfig<String, Void>().history(first, summaries);
+
+      assertBothNamed(() -> config.history(second));
     }
   }
 

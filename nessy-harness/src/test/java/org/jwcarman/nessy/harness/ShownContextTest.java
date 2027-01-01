@@ -69,7 +69,7 @@ class ShownContextTest {
   private final JdbcTemplate jdbc = new JdbcTemplate(Harnesses.dataSource());
   private final Facts<ReturnFact> facts = new Facts<>(jdbc, type, FactFamily.of(ReturnFact.class));
   private final List<AgentEvent> events = new ArrayList<>();
-  private final List<Turn> history = new ArrayList<>();
+  private final List<ShownPast.Shown> history = new ArrayList<>();
   private Turn active;
 
   private static ToolDescriptor descriptor(String name) {
@@ -171,23 +171,20 @@ class ShownContextTest {
     events.add(
         new AgentEvent.InferenceAnswered(
             next(), turn, PayloadRef.of("answer"), false, Stories.USAGE, Optional.empty()));
-    history.add(active.ended(new Turn.Result.Answered(List.of(new Block.Text("ok")))));
+    var said = active.ended(new Turn.Result.Answered(List.of(new Block.Text("ok"))));
+    history.add(new ShownPast.Shown(turn, said, false));
     active = null;
   }
 
   private void refused(TurnId turn) {
     events.add(
         new AgentEvent.InferenceRefused(next(), turn, "no", Stories.USAGE, Optional.empty()));
-    history.add(active.ended(new Turn.Result.Refused()));
+    // A refused turn is never part of a past.
     active = null;
   }
 
   private InferenceContext shown(ShownContext context, TurnId turn) {
-    return context.of(
-        agent,
-        turn,
-        List.copyOf(events),
-        new Transcript.Story(List.copyOf(history), Optional.of(active)));
+    return context.of(agent, turn, List.copyOf(events), new ShownPast(List.of(), history), active);
   }
 
   private static List<List<Section>> ambients(InferenceContext context) {
