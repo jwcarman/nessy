@@ -140,42 +140,14 @@ public final class HarnessFactory implements AutoCloseable {
   }
 
   /**
-   * Makes the harness for one kind of agent that has no knowledge.
+   * Begins to make the harness for one kind of agent, as {@link HarnessBuilder} describes. Nothing
+   * is made until its {@code build()}.
    *
-   * @throws IllegalArgumentException as {@link #create(AgentType, Class, Class, Customizer)} does,
-   *     and if it is told how to find or show facts
-   * @throws IllegalStateException as {@link #create(AgentType, Class, Class, Customizer)} does
+   * @param name the agent type, under which everything about these agents is saved
+   * @throws IllegalArgumentException if the name is blank or longer than 64 characters
    */
-  public <I> TellHarness<I> create(
-      AgentType type, Class<I> inputType, Customizer<HarnessConfig<I, Void>> customizer) {
-    return tellHarness(type, inputType, null, customizer);
-  }
-
-  /**
-   * Makes the harness for one kind of agent. Once the factory is started, it works on what is saved
-   * for it, at once if the factory was started before this call.
-   *
-   * <p>Its agents have knowledge: facts of one sealed family of records, which tools establish and
-   * refute. What somebody said and what was looked up should be different records, and evidence for
-   * an approval should come from what was looked up. Nothing checks this.
-   *
-   * @param factType the family of facts
-   * @throws IllegalArgumentException if it has no instructions or no model, if the model will not
-   *     take the options, if two tools have one name, if this factory already has the type, if it
-   *     is told how long to keep answers, which only agents that are asked have, if a subagent was
-   *     not made by this factory or what it is asked cannot be described, if the facts are not such
-   *     a family, or if the type ends in {@code " after turns"}
-   * @throws IllegalStateException if the factory is closed, or if agents of this type were asked
-   *     and questions are still to be answered. Nothing is started then. Make them with {@code
-   *     createAsk} until those are answered.
-   */
-  public <I, F> TellHarness<I> create(
-      AgentType type,
-      Class<I> inputType,
-      Class<F> factType,
-      Customizer<HarnessConfig<I, F>> customizer) {
-    Objects.requireNonNull(factType, "factType");
-    return tellHarness(type, inputType, FactFamily.of(factType), customizer);
+  public HarnessBuilder.Input harness(String name) {
+    return BuilderSteps.start(this, new AgentType(name));
   }
 
   /**
@@ -190,9 +162,9 @@ public final class HarnessFactory implements AutoCloseable {
    * @param outputType what it answers. For {@code String} the model writes plain text. For any
    *     other type the model is given its schema, in place of any in the options, and an answer
    *     that does not fit is {@link AskOutcome.Failed}.
-   * @throws IllegalArgumentException as {@link #create(AgentType, Class, Class, Customizer)} does,
-   *     if the output type cannot be described, or if the mailboxes will not keep an answer as long
-   *     as asked
+   * @throws IllegalArgumentException as {@link HarnessBuilder.Finish#build} does, if it uses facts
+   *     but names no type of them, if the output type cannot be described, or if the mailboxes will
+   *     not keep an answer as long as asked
    * @throws IllegalStateException if this factory was given no mailboxes, or is closed
    */
   public <I, O> AskHarness<I, O> createAsk(
@@ -205,7 +177,7 @@ public final class HarnessFactory implements AutoCloseable {
 
   /**
    * Makes the harness for one kind of agent that is asked and has knowledge, as {@link
-   * #create(AgentType, Class, Class, Customizer)} describes it.
+   * HarnessBuilder.Facts#facts} describes it.
    *
    * <p>An answer is checked for its shape only, not for whether it is true. A model may answer
    * without using a tool it was given, so an application that depends on one checks {@code
@@ -229,16 +201,16 @@ public final class HarnessFactory implements AutoCloseable {
     return askHarness(type, inputType, outputType, FactFamily.of(factType), customizer);
   }
 
-  private synchronized <I, F> TellHarness<I> tellHarness(
-      AgentType type,
-      Class<I> inputType,
-      FactFamily<F> family,
-      Customizer<HarnessConfig<I, F>> customizer) {
-    var config = configure(type, inputType, family, customizer, Optional.empty());
-    if (config.answersKept != null) {
-      throw new IllegalArgumentException(
-          type.value() + " is told, so it has no answers to keep: use createAsk(..)");
-    }
+  /**
+   * What {@link HarnessBuilder.Finish#build} does for agents that are told.
+   *
+   * @param factType the family of their facts, or null if they have no knowledge
+   */
+  synchronized <I, F> TellHarness<I> tellHarness(
+      AgentType type, Class<I> inputType, Class<F> factType, HarnessConfig<I, F> config) {
+    var family = factType == null ? null : FactFamily.of(factType);
+    requireFree(type);
+    check(type, family, config, Optional.empty());
     return start(type, inputType, family, config, answers(type, ANSWERS_KEPT), Reports.NONE);
   }
 
@@ -260,7 +232,12 @@ public final class HarnessFactory implements AutoCloseable {
       schema = Optional.of(shape.schema());
       reading = shape::read;
     }
-    var config = configure(type, inputType, family, customizer, schema);
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(inputType, "inputType");
+    requireFree(type);
+    var config = new HarnessConfig<I, F>();
+    customizer.customize(config);
+    check(type, family, config, schema);
     var answers = answers(type, config.answersKept == null ? ANSWERS_KEPT : config.answersKept);
     answers.probe();
     var agents = start(type, inputType, family, config, answers, new Reports(true, false, false));
@@ -286,18 +263,7 @@ public final class HarnessFactory implements AutoCloseable {
     return new Answers(jdbc, type, transactions, mailboxes, kept);
   }
 
-  /**
-   * @param family its facts, or null if it has no knowledge
-   * @param answerSchema the shape its answers must have, if they are not plain text
-   */
-  private <I, F> HarnessConfig<I, F> configure(
-      AgentType type,
-      Class<I> inputType,
-      FactFamily<F> family,
-      Customizer<HarnessConfig<I, F>> customizer,
-      Optional<Schema> answerSchema) {
-    Objects.requireNonNull(type, "type");
-    Objects.requireNonNull(inputType, "inputType");
+  private void requireFree(AgentType type) {
     if (closed) {
       throw new IllegalStateException("the factory is closed");
     }
@@ -305,8 +271,17 @@ public final class HarnessFactory implements AutoCloseable {
     if (harnesses.containsKey(type)) {
       throw new IllegalArgumentException("there is already a harness for " + type.value());
     }
-    var config = new HarnessConfig<I, F>();
-    customizer.customize(config);
+  }
+
+  /**
+   * @param family its facts, or null if it has no knowledge
+   * @param answerSchema the shape its answers must have, if they are not plain text
+   */
+  private <I, F> void check(
+      AgentType type,
+      FactFamily<F> family,
+      HarnessConfig<I, F> config,
+      Optional<Schema> answerSchema) {
     if (config.instructions == null || config.instructions.isBlank()) {
       throw new IllegalArgumentException(type.value() + " needs instructions");
     }
@@ -328,7 +303,6 @@ public final class HarnessFactory implements AutoCloseable {
     }
     answerSchema.ifPresent(shape -> config.options = config.options.withAnswerSchema(shape));
     config.provider.validate(config.options);
-    return config;
   }
 
   private <I, F> RunningTellHarness<I> start(

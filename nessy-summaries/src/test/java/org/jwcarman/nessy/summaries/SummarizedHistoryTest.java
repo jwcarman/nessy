@@ -48,7 +48,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
-import org.jwcarman.nessy.harness.HarnessConfig;
+import org.jwcarman.nessy.harness.HarnessBuilder;
 import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.PastTurn;
 import org.jwcarman.nessy.harness.TellHarness;
@@ -213,20 +213,19 @@ class SummarizedHistoryTest {
     return harness(config -> config.history(history.history(), history.summaries()));
   }
 
-  private TellHarness<String> harness(Customizer<HarnessConfig<String, Void>> more) {
+  private TellHarness<String> harness(Customizer<HarnessBuilder.Settings<String, Void>> more) {
     var factory = HarnessFactory.of(Database.dataSource(), transactions());
     factory.start();
     started.add(factory);
-    return factory.create(
-        type,
-        String.class,
-        config -> {
-          config
-              .instructions("You take notes.")
-              .inference(model, OPTIONS)
-              .whenTurnEnds((id, turn) -> heard.add(turn));
-          more.customize(config);
-        });
+    var settings =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You take notes.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds((id, turn) -> heard.add(turn));
+    more.customize(settings);
+    return settings.build();
   }
 
   /** Tells the agent the next turn, about 100 tokens of it, and waits until it is over. */

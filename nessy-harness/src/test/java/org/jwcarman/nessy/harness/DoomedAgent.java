@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
@@ -252,15 +253,14 @@ final class DoomedAgent {
     var factory = HarnessFactory.of(dataSource, transactions, SHORT);
     factory.start();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            PaymentFact.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .tools(payments(dataSource, agent, afterPaying), Approver.allow()));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(PaymentFact.class, Customizer.withDefaults())
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .tools(payments(dataSource, agent, afterPaying), Approver.allow())
+            .build();
     harness.tell(agent, "one");
     harness.tell(agent, "two");
     toldBoth.countDown();

@@ -86,10 +86,13 @@ class StartingTest {
   }
 
   private TellHarness<String> clerk(HarnessFactory factory, AgentType of) {
-    return factory.create(
-        of,
-        String.class,
-        config -> config.instructions("You answer.").inference(model, OPTIONS).whenTurnEnds(turns));
+    return factory
+        .harness(of.value())
+        .input(String.class)
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .whenTurnEnds(turns)
+        .build();
   }
 
   private Approver askingAPerson() {
@@ -104,15 +107,14 @@ class StartingTest {
     List<Narrated> heard = new CopyOnWriteArrayList<>();
     var factory = unstarted();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You answer.")
-                    .inference(model, OPTIONS)
-                    .listener(heard::add)
-                    .whenTurnEnds(turns));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You answer.")
+            .inference(model, OPTIONS)
+            .listener(heard::add)
+            .whenTurnEnds(turns)
+            .build();
 
     harness.tell(agent, "one");
 
@@ -162,28 +164,25 @@ class StartingTest {
     var first = unstarted();
     first.start();
     first
-        .create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(payer, OPTIONS)
-                    .tools(pay, askingAPerson()))
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You pay bills.")
+        .inference(payer, OPTIONS)
+        .tools(pay, askingAPerson())
+        .build()
         .tell(agent, "pay it");
     await().atMost(LIMIT).until(() -> !inbox.isEmpty());
     first.close();
 
     var second = unstarted();
-    second.create(
-        type,
-        String.class,
-        config ->
-            config
-                .instructions("You pay bills.")
-                .inference(payer, OPTIONS)
-                .tools(pay, askingAPerson())
-                .whenTurnEnds(turns));
+    second
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You pay bills.")
+        .inference(payer, OPTIONS)
+        .tools(pay, askingAPerson())
+        .whenTurnEnds(turns)
+        .build();
 
     assertThat(
             second
@@ -257,19 +256,19 @@ class StartingTest {
   }
 
   private TellHarness<String> parent(Server server, AskHarness<Check, String> child) {
-    return server.factory.create(
-        type,
-        String.class,
-        config ->
-            config
-                .instructions("You handle returns.")
-                .inference(
-                    new ScriptedModel(
-                        Harnesses.callingThenAnswering(
-                            new Block.ToolCall("f", "check", "{\"order\":\"A1\"}"))),
-                    OPTIONS)
-                .subagent("check", "Checks an order.", child, Approver.allow())
-                .whenTurnEnds(turns));
+    return server
+        .factory
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You handle returns.")
+        .inference(
+            new ScriptedModel(
+                Harnesses.callingThenAnswering(
+                    new Block.ToolCall("f", "check", "{\"order\":\"A1\"}"))),
+            OPTIONS)
+        .subagent("check", "Checks an order.", child, Approver.allow())
+        .whenTurnEnds(turns)
+        .build();
   }
 
   @Test

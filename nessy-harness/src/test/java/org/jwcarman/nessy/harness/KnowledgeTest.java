@@ -248,16 +248,15 @@ class KnowledgeTest {
   }
 
   private <F> TellHarness<String> harness(Class<F> facts, Object tools) {
-    return factory.create(
-        type,
-        String.class,
-        facts,
-        config ->
-            config
-                .instructions("You take returns.")
-                .inference(model, OPTIONS)
-                .whenTurnEnds(turns)
-                .tools(annotated(tools), Approver.allow()));
+    return factory
+        .harness(type.value())
+        .input(String.class)
+        .facts(facts, Customizer.withDefaults())
+        .instructions("You take returns.")
+        .inference(model, OPTIONS)
+        .whenTurnEnds(turns)
+        .tools(annotated(tools), Approver.allow())
+        .build();
   }
 
   private TellHarness<String> harness(Object tools) {
@@ -265,16 +264,15 @@ class KnowledgeTest {
   }
 
   private TellHarness<String> harness(Object tools, TaskPolicy policy) {
-    return factory.create(
-        type,
-        String.class,
-        ReturnFact.class,
-        config ->
-            config
-                .instructions("You take returns.")
-                .inference(model, OPTIONS)
-                .whenTurnEnds(turns)
-                .tools(annotated(tools), Approver.allow(), policy));
+    return factory
+        .harness(type.value())
+        .input(String.class)
+        .facts(ReturnFact.class, Customizer.withDefaults())
+        .instructions("You take returns.")
+        .inference(model, OPTIONS)
+        .whenTurnEnds(turns)
+        .tools(annotated(tools), Approver.allow(), policy)
+        .build();
   }
 
   /** Tells the agent, and waits for the turn to be over. */
@@ -437,16 +435,15 @@ class KnowledgeTest {
   void two_tools_side_by_side_both_establish_theirs() {
     var both = new ScriptedModel(callingThenAnswering(call("a", "first"), call("b", "second")));
     var harness =
-        factory.create(
-            type,
-            String.class,
-            ReturnFact.class,
-            config ->
-                config
-                    .instructions("You take returns.")
-                    .inference(both, OPTIONS)
-                    .whenTurnEnds(turns)
-                    .tools(annotated(new Two()), Approver.allow()));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(ReturnFact.class, Customizer.withDefaults())
+            .instructions("You take returns.")
+            .inference(both, OPTIONS)
+            .whenTurnEnds(turns)
+            .tools(annotated(new Two()), Approver.allow())
+            .build();
 
     turn(harness);
 
@@ -697,15 +694,14 @@ class KnowledgeTest {
   void a_harness_without_knowledge_still_gives_a_tool_its_agent_turn_and_key() {
     var tool = new Looking();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You take returns.")
-                    .inference(model, OPTIONS)
-                    .whenTurnEnds(turns)
-                    .tools(annotated(tool), Approver.allow()));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You take returns.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns)
+            .tools(annotated(tool), Approver.allow())
+            .build();
 
     turn(harness);
 
@@ -787,16 +783,14 @@ class KnowledgeTest {
 
   private TellHarness<String> partsFromInput(
       BiConsumer<String, InputContext<PartsFact>> fromInput) {
-    return factory.create(
-        type,
-        String.class,
-        PartsFact.class,
-        config ->
-            config
-                .instructions("You take returns.")
-                .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
-                .whenTurnEnds(turns)
-                .factsFromInput(fromInput));
+    return factory
+        .harness(type.value())
+        .input(String.class)
+        .facts(PartsFact.class, facts -> facts.fromInput(fromInput))
+        .instructions("You take returns.")
+        .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
+        .whenTurnEnds(turns)
+        .build();
   }
 
   @Test
@@ -910,27 +904,24 @@ class KnowledgeTest {
     private TellHarness<String> harness(
         HarnessFactory on,
         ScriptedModel scripted,
-        Customizer<HarnessConfig<String, ReturnFact>> knowledge,
+        Customizer<FactsConfig<String, ReturnFact>> knowledge,
         Customizer<ToolsConfig<ReturnFact>> offering,
         Object... tools) {
-      return on.create(
-          type,
-          String.class,
-          ReturnFact.class,
-          config -> {
-            config
-                .instructions("You take returns.")
-                .inference(scripted, OPTIONS)
-                .whenTurnEnds(turns);
-            knowledge.customize(config);
-            for (Object tool : tools) {
-              config.tools(annotated(tool), Approver.allow(), offering);
-            }
-          });
+      var settings =
+          on.harness(type.value())
+              .input(String.class)
+              .facts(ReturnFact.class, knowledge)
+              .instructions("You take returns.")
+              .inference(scripted, OPTIONS)
+              .whenTurnEnds(turns);
+      for (Object tool : tools) {
+        settings.tools(annotated(tool), Approver.allow(), offering);
+      }
+      return settings.build();
     }
 
-    private Customizer<HarnessConfig<String, ReturnFact>> byName() {
-      return config -> config.knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
+    private Customizer<FactsConfig<String, ReturnFact>> byName() {
+      return facts -> facts.shownAs(KnowledgeRenderer.eachFact(Object::toString));
     }
 
     private Customizer<ToolsConfig<ReturnFact>> sendingBackConfirmedOrders() {
@@ -1038,8 +1029,8 @@ class KnowledgeTest {
           harness(
               factory,
               scripted,
-              config ->
-                  config.factsFromInput((input, context) -> {
+              facts ->
+                  facts.fromInput((input, context) -> {
                     if (no.get()) {
                       context.clearKnowledge();
                     }
@@ -1159,16 +1150,14 @@ class KnowledgeTest {
 
     private TellHarness<String> harness(
         ScriptedModel scripted, BiConsumer<String, InputContext<ReturnFact>> fromInput) {
-      return factory.create(
-          type,
-          String.class,
-          ReturnFact.class,
-          config ->
-              config
-                  .instructions("You take returns.")
-                  .inference(scripted, OPTIONS)
-                  .whenTurnEnds(turns)
-                  .factsFromInput(fromInput));
+      return factory
+          .harness(type.value())
+          .input(String.class)
+          .facts(ReturnFact.class, facts -> facts.fromInput(fromInput))
+          .instructions("You take returns.")
+          .inference(scripted, OPTIONS)
+          .whenTurnEnds(turns)
+          .build();
     }
 
     private TellHarness<String> harness(BiConsumer<String, InputContext<ReturnFact>> fromInput) {
@@ -1301,15 +1290,14 @@ class KnowledgeTest {
     void are_neither_read_nor_saved_without_a_way_to_make_them() {
       storeOneThatCannotBeRead();
       var harness =
-          factory.create(
-              type,
-              String.class,
-              ReturnFact.class,
-              config ->
-                  config
-                      .instructions("You take returns.")
-                      .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
-                      .whenTurnEnds(turns));
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .facts(ReturnFact.class, Customizer.withDefaults())
+              .instructions("You take returns.")
+              .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
+              .whenTurnEnds(turns)
+              .build();
 
       say(harness, "one");
 
@@ -1424,8 +1412,12 @@ class KnowledgeTest {
   void reading_the_knowledge_of_an_unknown_type_or_of_other_facts_is_refused() {
     harness(new Act(context -> "done"));
     var plain = Harnesses.freshType();
-    factory.create(
-        plain, String.class, config -> config.instructions("Hi.").inference(model, OPTIONS));
+    factory
+        .harness(plain.value())
+        .input(String.class)
+        .instructions("Hi.")
+        .inference(model, OPTIONS)
+        .build();
     var unknown = new AgentType("nobody-" + UUID.randomUUID());
 
     assertThatThrownBy(() -> factory.knowledge(unknown, agent, ReturnFact.class))

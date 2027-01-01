@@ -44,6 +44,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentState;
@@ -226,16 +227,15 @@ class CrashTest {
   private TellHarness<String> takeUp() {
     factory = Harnesses.factory(SHORT);
     var payments = DoomedAgent.payments(Harnesses.dataSource(), agent, () -> {});
-    return factory.create(
-        type,
-        String.class,
-        PaymentFact.class,
-        config ->
-            config
-                .instructions("You pay bills.")
-                .inference(model, OPTIONS)
-                .tools(payments, Approver.allow())
-                .whenTurnEnds(turns));
+    return factory
+        .harness(type.value())
+        .input(String.class)
+        .facts(PaymentFact.class, Customizer.withDefaults())
+        .instructions("You pay bills.")
+        .inference(model, OPTIONS)
+        .tools(payments, Approver.allow())
+        .whenTurnEnds(turns)
+        .build();
   }
 
   /**

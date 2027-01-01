@@ -144,44 +144,44 @@ class KnowledgeExampleTest {
                   ? ApprovalResult.approved()
                   : ApprovalResult.denied("The order is not confirmed."));
         };
-    return harnesses.create(
-        type,
-        ReturnRequest.class,
-        ReturnFact.class,
-        config ->
-            config
-                .instructions("You take returns.")
-                .inference(model, OPTIONS)
-                .tools(
-                    AnnotatedTools.of(
-                        new Lookups(), tools -> tools.resolver(ToolContexts.resolver())),
-                    Approver.allow())
-                .tools(
-                    AnnotatedTools.of(new Returns()),
-                    onConfirmedOrders,
-                    tools ->
-                        tools
-                            .offerWhen((tool, context) ->
-                                context.knowledge().has(OrderConfirmed.class)
-                                    && context.knowledge().has(CustomerVerified.class))
-                            .enricher((request, context) ->
-                                context
-                                    .knowledge()
-                                    .latest(OrderConfirmed.class)
-                                    .ifPresent(fact ->
-                                        request.evidence(
-                                            "order.confirmed", fact.order().toString()))))
-                .whenTurnEnds(turns)
-                .knowledgeRenderer(
-                    KnowledgeRenderer.eachFact(fact ->
-                        switch (fact) {
-                          case ReasonGiven(var reason) ->
-                              "The customer says the reason is: " + reason;
-                          case OrderConfirmed(var order) -> "Order " + order + " is confirmed.";
-                          case CustomerVerified() -> "The customer's identity is verified.";
-                        }))
-                .factsFromInput(
-                    (input, context) -> context.establish(new ReasonGiven(input.reason()))));
+    return harnesses
+        .harness(type.value())
+        .input(ReturnRequest.class)
+        .facts(
+            ReturnFact.class,
+            facts ->
+                facts
+                    .shownAs(
+                        KnowledgeRenderer.eachFact(fact ->
+                            switch (fact) {
+                              case ReasonGiven(var reason) ->
+                                  "The customer says the reason is: " + reason;
+                              case OrderConfirmed(var order) -> "Order " + order + " is confirmed.";
+                              case CustomerVerified() -> "The customer's identity is verified.";
+                            }))
+                    .fromInput(
+                        (input, context) -> context.establish(new ReasonGiven(input.reason()))))
+        .instructions("You take returns.")
+        .inference(model, OPTIONS)
+        .tools(
+            AnnotatedTools.of(new Lookups(), tools -> tools.resolver(ToolContexts.resolver())),
+            Approver.allow())
+        .tools(
+            AnnotatedTools.of(new Returns()),
+            onConfirmedOrders,
+            tools ->
+                tools
+                    .offerWhen((tool, context) ->
+                        context.knowledge().has(OrderConfirmed.class)
+                            && context.knowledge().has(CustomerVerified.class))
+                    .enricher((request, context) ->
+                        context
+                            .knowledge()
+                            .latest(OrderConfirmed.class)
+                            .ifPresent(fact ->
+                                request.evidence("order.confirmed", fact.order().toString()))))
+        .whenTurnEnds(turns)
+        .build();
   }
 
   private static List<String> offered(InferenceContext context) {

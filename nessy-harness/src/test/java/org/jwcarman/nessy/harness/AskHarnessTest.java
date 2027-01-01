@@ -663,14 +663,14 @@ class AskHarnessTest {
         var server = server();
         var turns = new Turns();
         var told =
-            server.factory.create(
-                type,
-                String.class,
-                config ->
-                    config
-                        .instructions("You listen.")
-                        .inference(new ScriptedModel(saying("ok")), OPTIONS)
-                        .whenTurnEnds(turns));
+            server
+                .factory
+                .harness(type.value())
+                .input(String.class)
+                .instructions("You listen.")
+                .inference(new ScriptedModel(saying("ok")), OPTIONS)
+                .whenTurnEnds(turns)
+                .build();
 
         told.tell(agent, "hello");
         turns.atLeast(1);
@@ -712,20 +712,6 @@ class AskHarnessTest {
               + " AND position(convert_to(?, 'UTF8') IN body) > 0",
           agent.value().toString(),
           name);
-    }
-
-    @Test
-    void a_told_agent_cannot_keep_answers() {
-      var factory = server().factory;
-      Customizer<HarnessConfig<String, Void>> config =
-          settings ->
-              settings
-                  .instructions("You listen.")
-                  .inference(new ScriptedModel(saying("ok")), OPTIONS)
-                  .keepAnswersFor(Duration.ofDays(1));
-
-      assertThatThrownBy(() -> factory.create(type, String.class, config))
-          .isInstanceOf(IllegalArgumentException.class);
     }
   }
 

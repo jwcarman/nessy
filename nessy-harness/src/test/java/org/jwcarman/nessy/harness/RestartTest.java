@@ -184,13 +184,17 @@ class RestartTest {
   }
 
   private TellHarness<String> harness(
-      HarnessFactory factory, ScriptedModel model, Customizer<HarnessConfig<String, Void>> more) {
-    return factory.create(
-        type,
-        String.class,
-        config -> {
-          config.instructions("You pay bills.").inference(model, OPTIONS).whenTurnEnds(turns);
-          more.customize(config);
-        });
+      HarnessFactory factory,
+      ScriptedModel model,
+      Customizer<HarnessBuilder.Settings<String, Void>> more) {
+    var settings =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns);
+    more.customize(settings);
+    return settings.build();
   }
 }

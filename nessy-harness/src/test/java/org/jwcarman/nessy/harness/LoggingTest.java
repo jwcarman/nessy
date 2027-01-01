@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
@@ -127,27 +128,26 @@ class LoggingTest {
           return Samples.answer("SECRET-answer");
         });
     var harness =
-        factory.create(
-            Harnesses.freshType(),
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .whenTurnEnds(turns)
-                    .tools(
-                        tool("pay", it -> ToolResult.of(it, "SECRET-result")),
-                        request -> Awaited.ready(ApprovalResult.denied("SECRET-reason")))
-                    .tools(
-                        tool("read", it -> ToolResult.failed(it, "SECRET-said-failed")),
-                        request -> Awaited.ready(ApprovalResult.approved()))
-                    .tools(
-                        tool(
-                            "look",
-                            it -> {
-                              throw new IllegalStateException("SECRET-thrown");
-                            }),
-                        request -> Awaited.ready(ApprovalResult.approved())));
+        factory
+            .harness(Harnesses.freshType().value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns)
+            .tools(
+                tool("pay", it -> ToolResult.of(it, "SECRET-result")),
+                request -> Awaited.ready(ApprovalResult.denied("SECRET-reason")))
+            .tools(
+                tool("read", it -> ToolResult.failed(it, "SECRET-said-failed")),
+                request -> Awaited.ready(ApprovalResult.approved()))
+            .tools(
+                tool(
+                    "look",
+                    it -> {
+                      throw new IllegalStateException("SECRET-thrown");
+                    }),
+                request -> Awaited.ready(ApprovalResult.approved()))
+            .build();
     var agent = AgentId.random();
 
     harness.tell(agent, "SECRET-input");
@@ -191,26 +191,25 @@ class LoggingTest {
                 ? Samples.calls(call("a", "look"), call("b", "pay"))
                 : Samples.answer("done"));
     var harness =
-        factory.create(
-            Harnesses.freshType(),
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .whenTurnEnds(turns)
-                    .tools(
-                        tool(
-                            "look",
-                            it -> {
-                              throw new IllegalStateException("SECRET-argument");
-                            }),
-                        request -> Awaited.ready(ApprovalResult.approved()))
-                    .tools(
-                        tool("pay", it -> ToolResult.of(it, "paid")),
-                        request -> {
-                          throw new IllegalStateException("SECRET-argument");
-                        }));
+        factory
+            .harness(Harnesses.freshType().value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns)
+            .tools(
+                tool(
+                    "look",
+                    it -> {
+                      throw new IllegalStateException("SECRET-argument");
+                    }),
+                request -> Awaited.ready(ApprovalResult.approved()))
+            .tools(
+                tool("pay", it -> ToolResult.of(it, "paid")),
+                request -> {
+                  throw new IllegalStateException("SECRET-argument");
+                })
+            .build();
 
     var said =
         saidAnywhereWhile(() -> {
@@ -237,21 +236,21 @@ class LoggingTest {
         });
     var refused = new AtomicInteger();
     var harness =
-        factory.create(
-            Harnesses.freshType(),
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .whenTurnEnds(turns)
-                    .inputRenderer(input -> {
-                      if (broken.get()) {
-                        refused.incrementAndGet();
-                        throw new IllegalStateException("cannot render " + input);
-                      }
-                      return List.of(new Block.Text(input));
-                    }));
+        factory
+            .harness(Harnesses.freshType().value())
+            .input(
+                String.class,
+                input -> {
+                  if (broken.get()) {
+                    refused.incrementAndGet();
+                    throw new IllegalStateException("cannot render " + input);
+                  }
+                  return List.of(new Block.Text(input));
+                })
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns)
+            .build();
     var agent = AgentId.random();
 
     var said =
@@ -272,18 +271,16 @@ class LoggingTest {
     var tool = new Keeping();
     var model = new ScriptedModel(Harnesses.callingThenAnswering(call("a", "act")));
     var harness =
-        factory.create(
-            Harnesses.freshType(),
-            String.class,
-            HeldFact.class,
-            config ->
-                config
-                    .instructions("You keep things.")
-                    .inference(model, OPTIONS)
-                    .whenTurnEnds(turns)
-                    .tools(
-                        AnnotatedTools.of(tool, c -> c.resolver(ToolContexts.resolver())),
-                        Approver.allow()));
+        factory
+            .harness(Harnesses.freshType().value())
+            .input(String.class)
+            .facts(HeldFact.class, Customizer.withDefaults())
+            .instructions("You keep things.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns)
+            .tools(
+                AnnotatedTools.of(tool, c -> c.resolver(ToolContexts.resolver())), Approver.allow())
+            .build();
     var agent = AgentId.random();
     var database = JdbcClient.create(Harnesses.dataSource());
 
@@ -326,16 +323,16 @@ class LoggingTest {
     var type = Harnesses.freshType();
     var agent = AgentId.random();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            HeldFact.class,
-            config ->
-                config
-                    .instructions("You keep things.")
-                    .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
-                    .whenTurnEnds(turns)
-                    .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString)));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(
+                HeldFact.class,
+                facts -> facts.shownAs(KnowledgeRenderer.eachFact(Object::toString)))
+            .instructions("You keep things.")
+            .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
+            .whenTurnEnds(turns)
+            .build();
     storeOneThatCannotBeRead(type, agent);
 
     var said =
@@ -356,19 +353,16 @@ class LoggingTest {
     var type = Harnesses.freshType();
     var agent = AgentId.random();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            HeldFact.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(
-                        new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))),
-                        OPTIONS)
-                    .whenTurnEnds(turns)
-                    .enricher((request, context) -> {})
-                    .tools(tool("pay", it -> ToolResult.of(it, "paid")), Approver.allow()));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(HeldFact.class, Customizer.withDefaults())
+            .instructions("You pay bills.")
+            .inference(new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))), OPTIONS)
+            .whenTurnEnds(turns)
+            .enricher((request, context) -> {})
+            .tools(tool("pay", it -> ToolResult.of(it, "paid")), Approver.allow())
+            .build();
     storeOneThatCannotBeRead(type, agent);
 
     var said =
@@ -387,21 +381,18 @@ class LoggingTest {
   @Test
   void names_only_the_kind_of_failure_when_it_gives_up_on_an_approval_for_another_cause() {
     var harness =
-        factory.create(
-            Harnesses.freshType(),
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(
-                        new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))),
-                        OPTIONS)
-                    .whenTurnEnds(turns)
-                    .tools(
-                        tool("pay", it -> ToolResult.of(it, "paid")),
-                        request -> {
-                          throw new IllegalStateException("SECRET-argument");
-                        }));
+        factory
+            .harness(Harnesses.freshType().value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))), OPTIONS)
+            .whenTurnEnds(turns)
+            .tools(
+                tool("pay", it -> ToolResult.of(it, "paid")),
+                request -> {
+                  throw new IllegalStateException("SECRET-argument");
+                })
+            .build();
 
     var said =
         saidAnywhereWhile(() -> {

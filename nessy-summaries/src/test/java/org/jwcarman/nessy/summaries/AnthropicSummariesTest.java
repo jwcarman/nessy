@@ -126,20 +126,18 @@ class AnthropicSummariesTest {
     factory = HarnessFactory.of(Database.dataSource(), transactions);
     factory.start();
     clerk =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions(
-                        "You keep notes for an office. Reply in one short sentence. When you are"
-                            + " asked about something you were told earlier, give names and numbers"
-                            + " exactly as they were given.")
-                    .inference(
-                        printing("agent", provider),
-                        InferenceOptions.of(MODEL).withMaxOutputTokens(4000))
-                    .history(summaries.history(), summaries.summaries())
-                    .whenTurnEnds((id, turn) -> heard.add(turn)));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions(
+                "You keep notes for an office. Reply in one short sentence. When you are"
+                    + " asked about something you were told earlier, give names and numbers"
+                    + " exactly as they were given.")
+            .inference(
+                printing("agent", provider), InferenceOptions.of(MODEL).withMaxOutputTokens(4000))
+            .history(summaries.history(), summaries.summaries())
+            .whenTurnEnds((id, turn) -> heard.add(turn))
+            .build();
   }
 
   @AfterEach

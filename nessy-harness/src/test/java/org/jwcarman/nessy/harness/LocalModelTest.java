@@ -109,18 +109,17 @@ class LocalModelTest {
       factory.start();
       var recorded = recording(provider);
       var clerk =
-          factory.create(
-              type,
-              String.class,
-              config ->
-                  config
-                      .instructions(
-                          "You settle invoices. When asked to pay one, read it, then pay it, then"
-                              + " say what you paid.")
-                      .inference(recorded, InferenceOptions.of(model).withMaxOutputTokens(4000))
-                      .tools(read, Approver.allow())
-                      .tools(pay, askingAPerson)
-                      .whenTurnEnds(turns));
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions(
+                  "You settle invoices. When asked to pay one, read it, then pay it, then"
+                      + " say what you paid.")
+              .inference(recorded, InferenceOptions.of(model).withMaxOutputTokens(4000))
+              .tools(read, Approver.allow())
+              .tools(pay, askingAPerson)
+              .whenTurnEnds(turns)
+              .build();
 
       clerk.tell(agent, "Please pay invoice INV-4471.");
       await().atMost(A_TURN).until(() -> !inbox.isEmpty() || !turns.heard.isEmpty());

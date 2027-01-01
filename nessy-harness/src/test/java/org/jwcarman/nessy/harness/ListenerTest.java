@@ -84,16 +84,18 @@ class ListenerTest {
   }
 
   private TellHarness<String> told(
-      ScriptedModel model, Customizer<HarnessConfig<String, Void>> more) {
+      ScriptedModel model, Customizer<HarnessBuilder.Settings<String, Void>> more) {
     factory = Harnesses.factory();
-    return factory.create(
-        type,
-        String.class,
-        config -> {
-          config.instructions("You pay bills.").inference(model, OPTIONS).whenTurnEnds(turns);
-          config.tools(Harnesses.echo("pay"), Approver.allow());
-          more.customize(config);
-        });
+    var settings =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns)
+            .tools(Harnesses.echo("pay"), Approver.allow());
+    more.customize(settings);
+    return settings.build();
   }
 
   private TellHarness<String> listened(ScriptedModel model) {

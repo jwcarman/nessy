@@ -98,22 +98,25 @@ class AfterTurnTest {
     root.detachAppender(logged);
   }
 
-  private TellHarness<String> harness(Timing timing, Customizer<HarnessConfig<String, Void>> more) {
+  private TellHarness<String> harness(
+      Timing timing, Customizer<HarnessBuilder.Settings<String, Void>> more) {
     return harness(Harnesses.freshType(), timing, more);
   }
 
   private TellHarness<String> harness(
-      AgentType type, Timing timing, Customizer<HarnessConfig<String, Void>> more) {
+      AgentType type, Timing timing, Customizer<HarnessBuilder.Settings<String, Void>> more) {
     var factory = Harnesses.factory(timing);
     started.add(factory);
     var model = new ScriptedModel(context -> Samples.answer("done"));
-    return factory.create(
-        type,
-        String.class,
-        config -> {
-          config.instructions("You take notes.").inference(model, OPTIONS).whenTurnEnds(turns);
-          more.customize(config);
-        });
+    var settings =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You take notes.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns);
+    more.customize(settings);
+    return settings.build();
   }
 
   private TellHarness<String> summarized(Consumer<PastTurns> work) {
@@ -304,7 +307,7 @@ class AfterTurnTest {
           waitForRelease();
           running.decrementAndGet();
         };
-    Customizer<HarnessConfig<String, Void>> summarizing =
+    Customizer<HarnessBuilder.Settings<String, Void>> summarizing =
         config -> config.history(PastTurns::turns, new Working(work));
     var servers =
         List.of(
@@ -388,13 +391,14 @@ class AfterTurnTest {
     var factory = Harnesses.factory();
     started.add(factory);
     var type = new AgentType(Harnesses.freshType().value() + " after turns");
-    Customizer<HarnessConfig<String, Void>> plain =
-        config ->
-            config
-                .instructions("You take notes.")
-                .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS);
+    var plain =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You take notes.")
+            .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS);
 
-    assertThatThrownBy(() -> factory.create(type, String.class, plain))
+    assertThatThrownBy(plain::build)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("after turns");
   }

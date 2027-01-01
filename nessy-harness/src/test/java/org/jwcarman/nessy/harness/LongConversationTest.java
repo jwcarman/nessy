@@ -105,20 +105,23 @@ class LongConversationTest {
   }
 
   private RunningTellHarness<String> harness(
-      ScriptedModel model, Customizer<HarnessConfig<String, Void>> more) {
+      ScriptedModel model, Customizer<HarnessBuilder.Settings<String, Void>> more) {
     return harness(start(), model, more);
   }
 
   private RunningTellHarness<String> harness(
-      HarnessFactory factory, ScriptedModel model, Customizer<HarnessConfig<String, Void>> more) {
-    return running(
-        factory.create(
-            type,
-            String.class,
-            config -> {
-              config.instructions("You take notes.").inference(model, OPTIONS).whenTurnEnds(turns);
-              more.customize(config);
-            }));
+      HarnessFactory factory,
+      ScriptedModel model,
+      Customizer<HarnessBuilder.Settings<String, Void>> more) {
+    var settings =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You take notes.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns);
+    more.customize(settings);
+    return running(settings.build());
   }
 
   /** Tells the agent, and waits until the turn is over. */
@@ -870,31 +873,33 @@ class LongConversationTest {
 
     private final ScriptedModel model = new ScriptedModel(context -> Samples.answer("done"));
 
-    private TellHarness<String> returning(Customizer<HarnessConfig<String, ReturnFact>> history) {
-      return start()
-          .create(
-              type,
-              String.class,
-              ReturnFact.class,
-              config -> {
-                config
-                    .instructions("You take returns.")
-                    .inference(model, OPTIONS)
-                    .whenTurnEnds(turns)
-                    .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString))
-                    .factsFromInput((input, context) -> {
-                      if (input.equals("confirm")) {
-                        context.establish(new OrderConfirmed("A-1"));
-                      } else if (input.equals("cancel")) {
-                        context.refute(new OrderConfirmed("A-1"));
-                      }
-                    });
-                history.customize(config);
-              });
+    private TellHarness<String> returning(
+        Customizer<HarnessBuilder.Settings<String, ReturnFact>> history) {
+      var settings =
+          start()
+              .harness(type.value())
+              .input(String.class)
+              .facts(
+                  ReturnFact.class,
+                  facts ->
+                      facts
+                          .shownAs(KnowledgeRenderer.eachFact(Object::toString))
+                          .fromInput((input, context) -> {
+                            if (input.equals("confirm")) {
+                              context.establish(new OrderConfirmed("A-1"));
+                            } else if (input.equals("cancel")) {
+                              context.refute(new OrderConfirmed("A-1"));
+                            }
+                          }))
+              .instructions("You take returns.")
+              .inference(model, OPTIONS)
+              .whenTurnEnds(turns);
+      history.customize(settings);
+      return settings.build();
     }
 
     private List<Section> stateOfTheThirdTurn(
-        Customizer<HarnessConfig<String, ReturnFact>> history) {
+        Customizer<HarnessBuilder.Settings<String, ReturnFact>> history) {
       var harness = returning(history);
       say(harness, "confirm");
       say(harness, "cancel");
@@ -979,23 +984,21 @@ class LongConversationTest {
       var harness =
           running(
               start()
-                  .create(
-                      type,
-                      String.class,
+                  .harness(type.value())
+                  .input(String.class)
+                  .facts(
                       ReturnFact.class,
-                      config ->
-                          config
-                              .instructions("You take returns.")
-                              .inference(model, OPTIONS)
-                              .whenTurnEnds(turns)
-                              .history(shortening)
-                              .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString))
-                              .tools(
-                                  AnnotatedTools.of(
-                                      new Noting(),
-                                      tools -> tools.resolver(ToolContexts.resolver())),
-                                  Approver.allow())
-                              .tools(Harnesses.echo("look"), Approver.allow())));
+                      facts -> facts.shownAs(KnowledgeRenderer.eachFact(Object::toString)))
+                  .instructions("You take returns.")
+                  .inference(model, OPTIONS)
+                  .whenTurnEnds(turns)
+                  .history(shortening)
+                  .tools(
+                      AnnotatedTools.of(
+                          new Noting(), tools -> tools.resolver(ToolContexts.resolver())),
+                      Approver.allow())
+                  .tools(Harnesses.echo("look"), Approver.allow())
+                  .build());
       for (int turn = 1; turn <= 14; turn++) {
         say(harness, padded((turn % 3 == 0 ? "work " : "turn ") + turn, 100));
       }

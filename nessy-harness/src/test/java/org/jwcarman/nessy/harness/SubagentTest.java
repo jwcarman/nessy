@@ -277,15 +277,15 @@ class SubagentTest {
     var child = fraud(server, _ -> Samples.answer(VERDICT));
     var model = relaying(ASK_A1);
     var harness =
-        server.factory.create(
-            parentType,
-            String.class,
-            config ->
-                config
-                    .instructions("You handle returns.")
-                    .inference(model, OPTIONS)
-                    .subagent("check_fraud", "Checks an order for fraud.", child, YES)
-                    .whenTurnEnds(turns));
+        server
+            .factory
+            .harness(parentType.value())
+            .input(String.class)
+            .instructions("You handle returns.")
+            .inference(model, OPTIONS)
+            .subagent("check_fraud", "Checks an order for fraud.", child, YES)
+            .whenTurnEnds(turns)
+            .build();
 
     harness.tell(agent, "A1");
     var turn = turns.atLeast(1).getFirst();

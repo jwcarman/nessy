@@ -47,6 +47,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
@@ -109,16 +110,15 @@ class ApprovalTest {
               paid.incrementAndGet();
               return ToolResult.of(it, "paid");
             });
-    return factory.create(
-        type,
-        String.class,
-        config ->
-            config
-                .instructions("You pay bills.")
-                .inference(model, OPTIONS)
-                .tools(pay, approver)
-                .enricher(enricher)
-                .whenTurnEnds(turns));
+    return factory
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You pay bills.")
+        .inference(model, OPTIONS)
+        .tools(pay, approver)
+        .enricher(enricher)
+        .whenTurnEnds(turns)
+        .build();
   }
 
   private TellHarness<String> harness(Approver approver) {
@@ -230,14 +230,13 @@ class ApprovalTest {
   void an_unknown_tool_is_denied() {
     factory = Harnesses.factory();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .whenTurnEnds(turns));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns)
+            .build();
 
     harness.tell(agent, "pay it");
 
@@ -406,16 +405,15 @@ class ApprovalTest {
               return ToolResult.of(it, "found");
             });
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(both, OPTIONS)
-                    .tools(Harnesses.echo("pay"), askingAPerson())
-                    .tools(slow, Approver.allow())
-                    .whenTurnEnds(turns));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(both, OPTIONS)
+            .tools(Harnesses.echo("pay"), askingAPerson())
+            .tools(slow, Approver.allow())
+            .whenTurnEnds(turns)
+            .build();
 
     harness.tell(agent, "pay it");
     theRequest();
@@ -446,15 +444,14 @@ class ApprovalTest {
       factory = HarnessFactory.of(pool, new DataSourceTransactionManager(pool), QUICK);
       factory.start();
       var harness =
-          factory.create(
-              type,
-              String.class,
-              config ->
-                  config
-                      .instructions("You pay bills.")
-                      .inference(model, OPTIONS)
-                      .tools(Harnesses.echo("pay"), askingAPerson())
-                      .whenTurnEnds(turns));
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You pay bills.")
+              .inference(model, OPTIONS)
+              .tools(Harnesses.echo("pay"), askingAPerson())
+              .whenTurnEnds(turns)
+              .build();
 
       harness.tell(agent, "pay it");
       var request = theRequest();
@@ -507,25 +504,26 @@ class ApprovalTest {
     var seen = new CopyOnWriteArrayList<AgentContext<ReturnFact>>();
     factory = Harnesses.factory();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            ReturnFact.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .tools(Harnesses.echo("pay"), askingAPerson())
-                    .whenTurnEnds(turns)
-                    .enricher(request -> ran.add("first plain"))
-                    .factsFromInput((input, context) -> context.establish(new CustomerVerified()))
-                    .enricher((request, context) -> {
-                      ran.add("first typed");
-                      enriched.add(request);
-                      seen.add(context);
-                    })
-                    .enricher((request, context) -> ran.add("second typed"))
-                    .enricher(request -> ran.add("second plain")));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(
+                ReturnFact.class,
+                facts ->
+                    facts.fromInput((input, context) -> context.establish(new CustomerVerified())))
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .tools(Harnesses.echo("pay"), askingAPerson())
+            .whenTurnEnds(turns)
+            .enricher(request -> ran.add("first plain"))
+            .enricher((request, context) -> {
+              ran.add("first typed");
+              enriched.add(request);
+              seen.add(context);
+            })
+            .enricher((request, context) -> ran.add("second typed"))
+            .enricher(request -> ran.add("second plain"))
+            .build();
 
     harness.tell(agent, "pay it");
     var request = theRequest();
@@ -545,31 +543,31 @@ class ApprovalTest {
     factory = Harnesses.factory();
     var both = new ScriptedModel(callingThenAnswering(PAY, call("b", "read")));
     var harness =
-        factory.create(
-            type,
-            String.class,
-            ReturnFact.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(both, OPTIONS)
-                    .tools(
-                        Harnesses.echo("pay"),
-                        Approver.allow(),
-                        tools ->
-                            tools
-                                .enricher((request, context) ->
-                                    ran.add(
-                                        request.toolName()
-                                            + " first of pay "
-                                            + context.knowledge().has(CustomerVerified.class)))
-                                .enricher(
-                                    request -> ran.add(request.toolName() + " second of pay")))
-                    .tools(Harnesses.echo("read"), Approver.allow())
-                    .whenTurnEnds(turns)
-                    .enricher((request, context) -> ran.add(request.toolName() + " typed"))
-                    .enricher(request -> ran.add(request.toolName() + " plain"))
-                    .factsFromInput((input, context) -> context.establish(new CustomerVerified())));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(
+                ReturnFact.class,
+                facts ->
+                    facts.fromInput((input, context) -> context.establish(new CustomerVerified())))
+            .instructions("You pay bills.")
+            .inference(both, OPTIONS)
+            .tools(
+                Harnesses.echo("pay"),
+                Approver.allow(),
+                tools ->
+                    tools
+                        .enricher((request, context) ->
+                            ran.add(
+                                request.toolName()
+                                    + " first of pay "
+                                    + context.knowledge().has(CustomerVerified.class)))
+                        .enricher(request -> ran.add(request.toolName() + " second of pay")))
+            .tools(Harnesses.echo("read"), Approver.allow())
+            .whenTurnEnds(turns)
+            .enricher((request, context) -> ran.add(request.toolName() + " typed"))
+            .enricher(request -> ran.add(request.toolName() + " plain"))
+            .build();
 
     harness.tell(agent, "pay it");
     turns.atLeast(1);
@@ -606,21 +604,18 @@ class ApprovalTest {
     var limit = new Limit();
     factory = Harnesses.factory();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .tools(
-                        Harnesses.echo("pay"),
-                        limit,
-                        tools ->
-                            tools
-                                .enricher(request -> request.evidence("risk", "high"))
-                                .enricher(limit))
-                    .whenTurnEnds(turns));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .tools(
+                Harnesses.echo("pay"),
+                limit,
+                tools ->
+                    tools.enricher(request -> request.evidence("risk", "high")).enricher(limit))
+            .whenTurnEnds(turns)
+            .build();
 
     harness.tell(agent, "pay it");
 
@@ -638,19 +633,18 @@ class ApprovalTest {
     var tried = new AtomicInteger();
     factory = Harnesses.factory();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .tools(Harnesses.echo("pay"), askingAPerson())
-                    .whenTurnEnds(turns)
-                    .enricher(request -> {
-                      tried.incrementAndGet();
-                      throw new IllegalStateException("the risk service is down");
-                    }));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .tools(Harnesses.echo("pay"), askingAPerson())
+            .whenTurnEnds(turns)
+            .enricher(request -> {
+              tried.incrementAndGet();
+              throw new IllegalStateException("the risk service is down");
+            })
+            .build();
 
     harness.tell(agent, "pay it");
 
@@ -669,17 +663,16 @@ class ApprovalTest {
     var enriched = new AtomicInteger();
     factory = Harnesses.factory();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            ReturnFact.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .tools(Harnesses.echo("pay"), askingAPerson())
-                    .whenTurnEnds(turns)
-                    .enricher((request, context) -> enriched.incrementAndGet()));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(ReturnFact.class, Customizer.withDefaults())
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .tools(Harnesses.echo("pay"), askingAPerson())
+            .whenTurnEnds(turns)
+            .enricher((request, context) -> enriched.incrementAndGet())
+            .build();
     JdbcClient.create(Harnesses.dataSource())
         .sql(
             "INSERT INTO nessy_fact (agent_type, agent_id, fact_type, body, turn,"
@@ -731,35 +724,35 @@ class ApprovalTest {
                     : ApprovalResult.denied("The order is not confirmed."));
     factory = Harnesses.factory();
     var harness =
-        factory.create(
-            type,
-            String.class,
-            OrderFact.class,
-            config ->
-                config
-                    .instructions("You take returns.")
-                    .inference(returns, OPTIONS)
-                    .whenTurnEnds(turns)
-                    .tools(Harnesses.echo("create_return"), confirmedOnly)
-                    .tools(
-                        AnnotatedTools.of(
-                            new Orders(), tools -> tools.resolver(ToolContexts.resolver())),
-                        Approver.allow())
-                    .factsFromInput((input, context) -> {
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(
+                OrderFact.class,
+                facts ->
+                    facts.fromInput((input, context) -> {
                       if (input.startsWith("return ")) {
                         context.establish(new OrderFact.OrderClaimed(input.substring(7)));
                       }
-                    })
-                    .enricher((request, context) -> {
-                      context
-                          .knowledge()
-                          .latest(OrderFact.OrderClaimed.class)
-                          .ifPresent(fact -> request.evidence("order.claimed", fact.order()));
-                      context
-                          .knowledge()
-                          .latest(OrderFact.OrderConfirmed.class)
-                          .ifPresent(fact -> request.evidence("order.confirmed", fact.order()));
-                    }));
+                    }))
+            .instructions("You take returns.")
+            .inference(returns, OPTIONS)
+            .whenTurnEnds(turns)
+            .tools(Harnesses.echo("create_return"), confirmedOnly)
+            .tools(
+                AnnotatedTools.of(new Orders(), tools -> tools.resolver(ToolContexts.resolver())),
+                Approver.allow())
+            .enricher((request, context) -> {
+              context
+                  .knowledge()
+                  .latest(OrderFact.OrderClaimed.class)
+                  .ifPresent(fact -> request.evidence("order.claimed", fact.order()));
+              context
+                  .knowledge()
+                  .latest(OrderFact.OrderConfirmed.class)
+                  .ifPresent(fact -> request.evidence("order.confirmed", fact.order()));
+            })
+            .build();
 
     harness.tell(agent, "return A-1");
     turns.atLeast(1);
@@ -798,16 +791,15 @@ class ApprovalTest {
           return Awaited.deferred();
         };
     var harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, OPTIONS)
-                    .tools(Harnesses.echo("pay"), answersItself)
-                    .whenTurnEnds(turns)
-                    .enricher(request -> request.evidence("risk", "high")));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, OPTIONS)
+            .tools(Harnesses.echo("pay"), answersItself)
+            .whenTurnEnds(turns)
+            .enricher(request -> request.evidence("risk", "high"))
+            .build();
 
     harness.tell(agent, "pay it");
     turns.atLeast(1);

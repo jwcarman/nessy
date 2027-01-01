@@ -316,42 +316,41 @@ class AnthropicModelTest {
         HarnessFactory.of(Harnesses.dataSource(), Harnesses.transactions().getTransactionManager());
     factory.start();
     clerk =
-        factory.create(
-            type,
-            String.class,
-            InvoiceFact.class,
-            config ->
-                config
-                    .instructions(
-                        "You are the clerk who settles the invoices of a small company. Do what you"
-                            + " are asked and no more. Never pay an invoice you were not asked to"
-                            + " pay, and never ask for a payment again once it was denied. Keep"
-                            + " your answers short.")
-                    .inference(
-                        recording(provider),
-                        InferenceOptions.of(MODEL)
-                            .withMaxOutputTokens(8000)
-                            .withProperty(
-                                AnthropicProperties.THINKING_TYPE, AnthropicThinkingType.ADAPTIVE)
-                            .withProperty(AnthropicProperties.EFFORT, AnthropicEffort.HIGH))
-                    .tools(
-                        AnnotatedTools.of(office, tools -> tools.resolver(ToolContexts.resolver())),
-                        Approver.allow())
-                    .tools(AnnotatedTools.of(new Bank(office)), ofPayments, ofBank)
-                    .whenTurnEnds(turns)
-                    .knowledgeRenderer(
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .facts(
+                InvoiceFact.class,
+                facts ->
+                    facts.shownAs(
                         KnowledgeRenderer.eachFact(fact ->
                             switch (fact) {
                               case InvoiceRead(var number, var supplier, var amount) ->
                                   "Invoice %s from %s is for %s EUR."
                                       .formatted(number, supplier, amount);
-                            }))
-                    .enricher((request, context) ->
-                        context.knowledge().all(InvoiceRead.class).stream()
-                            .filter(read -> request.arguments().contains(read.number()))
-                            .forEach(read ->
-                                request.evidence(
-                                    "invoice.amount", read.amount().toPlainString()))));
+                            })))
+            .instructions(
+                "You are the clerk who settles the invoices of a small company. Do what you"
+                    + " are asked and no more. Never pay an invoice you were not asked to"
+                    + " pay, and never ask for a payment again once it was denied. Keep"
+                    + " your answers short.")
+            .inference(
+                recording(provider),
+                InferenceOptions.of(MODEL)
+                    .withMaxOutputTokens(8000)
+                    .withProperty(AnthropicProperties.THINKING_TYPE, AnthropicThinkingType.ADAPTIVE)
+                    .withProperty(AnthropicProperties.EFFORT, AnthropicEffort.HIGH))
+            .tools(
+                AnnotatedTools.of(office, tools -> tools.resolver(ToolContexts.resolver())),
+                Approver.allow())
+            .tools(AnnotatedTools.of(new Bank(office)), ofPayments, ofBank)
+            .whenTurnEnds(turns)
+            .enricher((request, context) ->
+                context.knowledge().all(InvoiceRead.class).stream()
+                    .filter(read -> request.arguments().contains(read.number()))
+                    .forEach(
+                        read -> request.evidence("invoice.amount", read.amount().toPlainString())))
+            .build();
   }
 
   private Turn told(String input) {

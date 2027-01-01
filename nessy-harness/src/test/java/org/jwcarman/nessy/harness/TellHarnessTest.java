@@ -95,18 +95,23 @@ class TellHarnessTest {
   }
 
   private TellHarness<Note> harness(
-      ScriptedModel model, Customizer<HarnessConfig<Note, Void>> more) {
-    return factory.create(
-        Harnesses.freshType(),
-        Note.class,
-        config -> {
-          config
-              .instructions("You take notes.")
-              .inference(model, OPTIONS)
-              .inputRenderer(RENDERER)
-              .whenTurnEnds(turns);
-          more.customize(config);
-        });
+      ScriptedModel model, Customizer<HarnessBuilder.Settings<Note, Void>> more) {
+    return harness(model, RENDERER, more);
+  }
+
+  private TellHarness<Note> harness(
+      ScriptedModel model,
+      InputRenderer<Note> renderer,
+      Customizer<HarnessBuilder.Settings<Note, Void>> more) {
+    var settings =
+        factory
+            .harness(Harnesses.freshType().value())
+            .input(Note.class, renderer)
+            .instructions("You take notes.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns);
+    more.customize(settings);
+    return settings.build();
   }
 
   private TellHarness<Note> harness(ScriptedModel model, ToolSource... tools) {
@@ -545,7 +550,7 @@ class TellHarnessTest {
       var changed = new AtomicBoolean();
       InputRenderer<Note> changing =
           told -> List.of(new Block.Text((changed.get() ? "new " : "old ") + told.body()));
-      var harness = harness(held(go), config -> config.inputRenderer(changing));
+      var harness = harness(held(go), changing, settings -> {});
 
       harness.tell(agent, note("one"));
       harness.tell(agent, note("two"));
@@ -583,7 +588,7 @@ class TellHarnessTest {
                 case "empty" -> List.of();
                 default -> RENDERER.render(told);
               };
-      var harness = harness(answering(), config -> config.inputRenderer(picky));
+      var harness = harness(answering(), picky, settings -> {});
       var fails = note("fails");
       var empty = note("empty");
 
@@ -600,10 +605,12 @@ class TellHarnessTest {
     @Test
     void refuses_an_input_that_cannot_be_read_back() {
       var harness =
-          factory.create(
-              Harnesses.freshType(),
-              Shape.class,
-              config -> config.instructions("Shapes.").inference(answering(), OPTIONS));
+          factory
+              .harness(Harnesses.freshType().value())
+              .input(Shape.class)
+              .instructions("Shapes.")
+              .inference(answering(), OPTIONS)
+              .build();
       Shape square = new Square(2);
 
       assertThatThrownBy(() -> harness.tell(agent, square)).isInstanceOf(RuntimeException.class);
@@ -625,7 +632,7 @@ class TellHarnessTest {
             }
             return RENDERER.render(told);
           };
-      var harness = harness(held(go), config -> config.inputRenderer(fragile));
+      var harness = harness(held(go), fragile, settings -> {});
 
       harness.tell(agent, note("one"));
       harness.tell(agent, note("two"));
@@ -657,7 +664,7 @@ class TellHarnessTest {
             }
             return RENDERER.render(told);
           };
-      var harness = harness(answering(), config -> config.inputRenderer(flaky));
+      var harness = harness(answering(), flaky, settings -> {});
       var one = note("one");
 
       try {
@@ -729,7 +736,7 @@ class TellHarnessTest {
       InputRenderer<Note> careless =
           told ->
               told.body().equals("two") ? Collections.singletonList(null) : RENDERER.render(told);
-      var harness = harness(held(go), config -> config.inputRenderer(careless));
+      var harness = harness(held(go), careless, settings -> {});
       var unusable = note("two");
       harness.tell(agent, note("one"));
       harness.tell(agent, note("next"));
@@ -749,7 +756,7 @@ class TellHarnessTest {
               broken.get() && told.body().equals("two")
                   ? Collections.singletonList(null)
                   : RENDERER.render(told);
-      var harness = harness(held(go), config -> config.inputRenderer(fragile));
+      var harness = harness(held(go), fragile, settings -> {});
       harness.tell(agent, note("one"));
       harness.tell(agent, note("two"));
       broken.set(true);
@@ -772,14 +779,12 @@ class TellHarnessTest {
             HarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
           its.start();
           var harness =
-              its.create(
-                  Harnesses.freshType(),
-                  Note.class,
-                  config ->
-                      config
-                          .instructions("You take notes.")
-                          .inference(answering(), OPTIONS)
-                          .whenTurnEnds(turns));
+              its.harness(Harnesses.freshType().value())
+                  .input(Note.class)
+                  .instructions("You take notes.")
+                  .inference(answering(), OPTIONS)
+                  .whenTurnEnds(turns)
+                  .build();
 
           harness.tell(agent, note("one"));
           harness.tell(agent, note("two"));
@@ -802,14 +807,12 @@ class TellHarnessTest {
             HarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
           its.start();
           var harness =
-              its.create(
-                  Harnesses.freshType(),
-                  Note.class,
-                  config ->
-                      config
-                          .instructions("You take notes.")
-                          .inference(answering(), OPTIONS)
-                          .whenTurnEnds(turns));
+              its.harness(Harnesses.freshType().value())
+                  .input(Note.class)
+                  .instructions("You take notes.")
+                  .inference(answering(), OPTIONS)
+                  .whenTurnEnds(turns)
+                  .build();
 
           harness.tell(agent, note("one"));
 
@@ -953,18 +956,14 @@ class TellHarnessTest {
     private List<AgentEvent.ToolFailed> failedWith(
         AgentType type, ScriptedModel model, List<Block.ToolResultContent> content) {
       var harness =
-          factory.create(
-              type,
-              Note.class,
-              config ->
-                  config
-                      .instructions("You take notes.")
-                      .inference(model, OPTIONS)
-                      .inputRenderer(RENDERER)
-                      .whenTurnEnds(turns)
-                      .tools(
-                          tool("pay", it -> new ToolResult(it.id(), content, true)),
-                          Approver.allow()));
+          factory
+              .harness(type.value())
+              .input(Note.class, RENDERER)
+              .instructions("You take notes.")
+              .inference(model, OPTIONS)
+              .whenTurnEnds(turns)
+              .tools(tool("pay", it -> new ToolResult(it.id(), content, true)), Approver.allow())
+              .build();
 
       harness.tell(agent, note("one"));
       turns.atLeast(1);

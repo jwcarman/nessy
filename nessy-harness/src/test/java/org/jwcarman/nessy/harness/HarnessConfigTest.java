@@ -58,12 +58,14 @@ class HarnessConfigTest {
   }
 
   private static void assertRefused(
-      Customizer<HarnessConfig<String, Void>> customizer, String message) {
+      String instructions, Customizer<HarnessBuilder.Settings<String, Void>> more, String message) {
     var source = nothing();
     try (var factory = HarnessFactory.of(source, new DataSourceTransactionManager(source))) {
       factory.start();
+      var settings = factory.harness(TYPE.value()).input(String.class).instructions(instructions);
+      more.customize(settings);
 
-      assertThatThrownBy(() -> factory.create(TYPE, String.class, customizer))
+      assertThatThrownBy(settings::build)
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining(message);
     }
@@ -73,34 +75,28 @@ class HarnessConfigTest {
   class A_harness_is_refused {
 
     @Test
-    void without_instructions() {
-      assertRefused(config -> config.inference(model, OPTIONS), "instructions");
-    }
-
-    @Test
     void with_blank_instructions() {
-      assertRefused(config -> config.instructions("  ").inference(model, OPTIONS), "instructions");
+      assertRefused("  ", settings -> settings.inference(model, OPTIONS), "instructions");
     }
 
     @Test
     void without_a_model() {
-      assertRefused(config -> config.instructions("Hi."), "inference");
+      assertRefused("Hi.", settings -> {}, "inference");
     }
 
     @Test
     void with_options_its_model_will_not_take() {
       var fussy = new Fussy();
 
-      assertRefused(
-          config -> config.instructions("Hi.").inference(fussy, OPTIONS), "not that model");
+      assertRefused("Hi.", settings -> settings.inference(fussy, OPTIONS), "not that model");
     }
 
     @Test
     void with_two_tools_of_one_name() {
       assertRefused(
-          config ->
-              config
-                  .instructions("Hi.")
+          "Hi.",
+          settings ->
+              settings
                   .inference(model, OPTIONS)
                   .tools(echo("pay"), Approver.allow())
                   .tools(echo("pay"), Approver.allow()),
@@ -156,35 +152,18 @@ class HarnessConfigTest {
     @Test
     void of_a_family_that_is_not_sealed() {
       try (var factory = Harnesses.factory()) {
-        Customizer<HarnessConfig<String, Runnable>> customizer =
-            config -> config.instructions("Hi.").inference(model, OPTIONS);
+        var settings =
+            factory
+                .harness(TYPE.value())
+                .input(String.class)
+                .facts(Runnable.class, Customizer.withDefaults())
+                .instructions("Hi.")
+                .inference(model, OPTIONS);
 
-        assertThatThrownBy(() -> factory.create(TYPE, String.class, Runnable.class, customizer))
+        assertThatThrownBy(settings::build)
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("not sealed");
       }
-    }
-
-    @Test
-    void from_input_without_a_type_of_facts() {
-      assertRefused(
-          config ->
-              config
-                  .instructions("Hi.")
-                  .inference(model, OPTIONS)
-                  .factsFromInput((input, context) -> {}),
-          "names no type of facts");
-    }
-
-    @Test
-    void shown_without_a_type_of_facts() {
-      assertRefused(
-          config ->
-              config
-                  .instructions("Hi.")
-                  .inference(model, OPTIONS)
-                  .knowledgeRenderer((known, refuted) -> "nothing"),
-          "names no type of facts");
     }
   }
 
@@ -220,11 +199,15 @@ class HarnessConfigTest {
     @Test
     void makes_one_harness_for_each_type() {
       var type = Harnesses.freshType();
-      Customizer<HarnessConfig<String, Void>> customizer =
-          config -> config.instructions("Hi.").inference(model, OPTIONS);
-      factory.create(type, String.class, customizer);
+      var settings =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("Hi.")
+              .inference(model, OPTIONS);
+      settings.build();
 
-      assertThatThrownBy(() -> factory.create(type, String.class, customizer))
+      assertThatThrownBy(settings::build)
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining(type.value());
     }
@@ -238,11 +221,13 @@ class HarnessConfigTest {
             return List.of(echo("read"), echo("pay"));
           };
 
-      factory.create(
-          Harnesses.freshType(),
-          String.class,
-          config ->
-              config.instructions("Hi.").inference(model, OPTIONS).tools(source, Approver.allow()));
+      factory
+          .harness(Harnesses.freshType().value())
+          .input(String.class)
+          .instructions("Hi.")
+          .inference(model, OPTIONS)
+          .tools(source, Approver.allow())
+          .build();
 
       assertThat(asked).hasValue(1);
     }
@@ -256,10 +241,12 @@ class HarnessConfigTest {
             HarnessFactory.of(source, new DataSourceTransactionManager(source), Harnesses.QUICK)) {
           wrapped.start();
           var harness =
-              wrapped.create(
-                  Harnesses.freshType(),
-                  String.class,
-                  config -> config.instructions("Hi.").inference(model, OPTIONS));
+              wrapped
+                  .harness(Harnesses.freshType().value())
+                  .input(String.class)
+                  .instructions("Hi.")
+                  .inference(model, OPTIONS)
+                  .build();
 
           assertThat(harness.tell(agent, "one")).isEqualTo(new TellOutcome.Accepted());
         }
@@ -278,10 +265,12 @@ class HarnessConfigTest {
                 Harnesses.QUICK)) {
           mismatched.start();
           var harness =
-              mismatched.create(
-                  Harnesses.freshType(),
-                  String.class,
-                  config -> config.instructions("Hi.").inference(model, OPTIONS));
+              mismatched
+                  .harness(Harnesses.freshType().value())
+                  .input(String.class)
+                  .instructions("Hi.")
+                  .inference(model, OPTIONS)
+                  .build();
 
           assertThatThrownBy(() -> harness.tell(agent, "one"))
               .isInstanceOf(IllegalStateException.class)
@@ -302,10 +291,12 @@ class HarnessConfigTest {
               Harnesses.QUICK)) {
         mismatched.start();
         var harness =
-            mismatched.create(
-                Harnesses.freshType(),
-                String.class,
-                config -> config.instructions("Hi.").inference(model, OPTIONS));
+            mismatched
+                .harness(Harnesses.freshType().value())
+                .input(String.class)
+                .instructions("Hi.")
+                .inference(model, OPTIONS)
+                .build();
 
         assertThatThrownBy(() -> harness.tell(agent, "one"))
             .isInstanceOf(IllegalStateException.class)

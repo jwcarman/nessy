@@ -278,15 +278,14 @@ class ResumedPageTest {
   void a_page_that_resumes_gets_exactly_what_came_after_the_last_event_it_saw() throws Exception {
     factory.start();
     TellHarness<String> harness =
-        factory.create(
-            type,
-            String.class,
-            config ->
-                config
-                    .instructions("You pay bills.")
-                    .inference(model, InferenceOptions.of("script"))
-                    .tools(new Pay(), Approver.allow())
-                    .listener(new OdysseyNarrator(streams)));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(model, InferenceOptions.of("script"))
+            .tools(new Pay(), Approver.allow())
+            .listener(new OdysseyNarrator(streams))
+            .build();
     MvcResult page = open(null);
 
     harness.tell(agent, "pay it");

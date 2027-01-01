@@ -16,6 +16,8 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Function;
 import org.jwcarman.varve.Block;
 
 /**
@@ -34,5 +36,11 @@ public interface InputRenderer<I> {
   /** For an input whose string is what the model should read. */
   static <I> InputRenderer<I> asString() {
     return input -> List.of(new Block.Text(String.valueOf(input)));
+  }
+
+  /** For an input that is shown as one piece of text. */
+  static <I> InputRenderer<I> text(Function<? super I, String> text) {
+    Objects.requireNonNull(text, "text");
+    return input -> List.of(new Block.Text(text.apply(input)));
   }
 }

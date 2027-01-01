@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.jwcarman.nessy.api.Customizer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -61,12 +60,13 @@ class AskedThenToldTest {
 
     try (var server = Harnesses.server()) {
       var factory = server.factory;
-      Customizer<HarnessConfig<String, Void>> told =
-          config ->
-              config
-                  .instructions("You listen.")
-                  .inference(new ScriptedModel(_ -> Samples.answer("ok")), OPTIONS);
-      assertThatThrownBy(() -> factory.create(type, String.class, told))
+      var told =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You listen.")
+              .inference(new ScriptedModel(_ -> Samples.answer("ok")), OPTIONS);
+      assertThatThrownBy(told::build)
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining(type.value())
           .hasMessageContaining("its agents were asked and 1 questions are still to be answered");
