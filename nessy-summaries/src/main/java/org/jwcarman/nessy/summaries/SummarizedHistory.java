@@ -17,6 +17,7 @@ package org.jwcarman.nessy.summaries;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -52,10 +53,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>The limit is on the input tokens of a whole model call, and is 100,000 unless set. After a
  * turn whose last call was over it, the turns older than the newest quarter of the limit are
- * summarized, in runs of up to a quarter each. When the summaries together pass a quarter, the
- * older half of them is folded into one. Where summaries cannot be written, the turns stay whole
- * until twice the limit, and then the oldest are left out and the model is told. <b>The model must
- * be able to read more than twice the limit.</b>
+ * summarized, in runs of up to a quarter each. A turn that a call left out is summarized too,
+ * however small it is. A turn is measured by its text, or by the vendor's counts where they give it
+ * more. When the summaries together pass a quarter, the older half of them is folded into one.
+ * Where summaries cannot be written, the turns stay whole until twice the limit, and then the
+ * oldest are left out and the model is told. <b>The model must be able to read more than twice the
+ * limit.</b>
  *
  * <p>The two contributors belong together. With {@link #history} alone, nothing is ever summarized:
  * turns are only left out at twice the limit. With {@link #summaries} beside another history, the
@@ -128,6 +131,11 @@ public final class SummarizedHistory {
   }
 
   /**
+   * Sets the limit on the input tokens of a model call. It should be well over twice what the
+   * instructions and tools take. The history is cut to make room under the limit, and where they
+   * take near half of it there is little room left to grow into, so a summary is written after
+   * almost every turn.
+   *
    * @param tokens the limit on a model call, from 4 through half of {@link Integer#MAX_VALUE}
    * @return the same with this limit
    * @throws IllegalArgumentException if the limit is outside that range
@@ -180,37 +188,56 @@ public final class SummarizedHistory {
 
   private void writeWhatIsDue(PastTurns past) {
     var timeline = timeline(past);
-    var runs = rules.due(past, timeline);
-    if (runs.isEmpty()) {
-      return;
-    }
+    var runs = rules.runsDue(past, timeline);
     var round = new Round();
+    long began = nanoTime.getAsLong();
     // An error goes on to the caller, and what was written before it is saved all the same.
     try {
-      write(past, timeline, runs, round);
+      if (summarize(past, runs, round, began)) {
+        fold(past, timeline, round, began);
+      }
     } finally {
       save(past, timeline, round);
     }
   }
 
-  /** Writes until done, out of time, interrupted or failed, and adds to the round as it goes. */
-  private void write(PastTurns past, Timeline timeline, List<List<PastTurn>> runs, Round round) {
-    long began = nanoTime.getAsLong();
+  /**
+   * Reads and summarizes the runs until they are done, or the time or the thread says to stop.
+   *
+   * @return false if a turn could not be read or a summary could not be written
+   */
+  private boolean summarize(
+      PastTurns past, Iterator<List<PastTurn>> runs, Round round, long began) {
     try {
-      for (var run : runs) {
+      while (!stopped(began) && runs.hasNext()) {
+        var run = runs.next();
+        // Reading the run may have taken what was left of the time.
         if (stopped(began)) {
-          return;
+          break;
         }
         var written = checked(writing.summarize(run));
         round.summaries.add(
             new Written(run.getFirst().id(), run.getLast().id(), written.text(), written.usage()));
       }
-      var older =
-          rules.toFold(
-              Stream.concat(timeline.summaries().stream(), round.summaries.stream()).toList());
-      if (older.isEmpty() || stopped(began)) {
-        return;
-      }
+      return true;
+    } catch (Exception e) {
+      failed(past, "a summary could not be written, and the turns not summarized stay whole", e);
+      return false;
+    }
+  }
+
+  /** A fold goes only with a summary written in the same round. */
+  private void fold(PastTurns past, Timeline timeline, Round round, long began) {
+    if (round.summaries.isEmpty()) {
+      return;
+    }
+    var older =
+        rules.toFold(
+            Stream.concat(timeline.summaries().stream(), round.summaries.stream()).toList());
+    if (older.isEmpty() || stopped(began)) {
+      return;
+    }
+    try {
       var fold = checked(writing.fold(older.stream().map(Written::text).toList()));
       if (Timelines.tokens(fold.text()) > LONGEST_FOLD) {
         throw new IllegalStateException("the fold is longer than " + LONGEST_FOLD + " tokens");
@@ -220,16 +247,21 @@ public final class SummarizedHistory {
               new Written(
                   older.getFirst().from(), older.getLast().through(), fold.text(), fold.usage()));
     } catch (Exception e) {
-      if (e instanceof InterruptedException) {
-        Thread.currentThread().interrupt();
-      }
-      // The kind alone: a message may quote what was said.
-      LOG.warn(
-          "{}/{}: a summary could not be written, and the turns stay whole: {}",
-          past.agentType().value(),
-          past.agentId().value(),
-          e.getClass().getName());
+      failed(past, "the summaries could not be folded, and are kept as they are", e);
     }
+  }
+
+  /** Logs the kind of failure alone: a message may quote what was said. */
+  private static void failed(PastTurns past, String what, Exception e) {
+    if (e instanceof InterruptedException) {
+      Thread.currentThread().interrupt();
+    }
+    LOG.warn(
+        "{}/{}: {}: {}",
+        past.agentType().value(),
+        past.agentId().value(),
+        what,
+        e.getClass().getName());
   }
 
   private static Writing.Text checked(Writing.Text written) {

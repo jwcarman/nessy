@@ -378,6 +378,45 @@ class SummarizedHistoryTest {
       assertThat(notes.everyTurnGiven()).doesNotHaveDuplicates();
     }
 
+    @Test
+    void an_agent_that_was_shown_only_its_newest_turns_is_caught_up_with_in_one_round() {
+      var plain = harness(config -> config.history(past -> past.last(3)));
+      for (int turn = 1; turn <= 20; turn++) {
+        say(plain);
+      }
+      settle();
+      started.removeLast().close();
+      var harness = harness(history().limit(4000));
+
+      say(harness);
+      settle();
+      for (int turn = 1; turn <= 5; turn++) {
+        say(harness);
+        settle();
+      }
+
+      assertThat(stored(type, agent).version()).isEqualTo(1);
+      assertThat(model.shown.subList(21, 26))
+          .allSatisfy(call -> covers_every_turn_exactly_once(call));
+    }
+
+    @Test
+    void a_run_is_no_longer_than_a_quarter_of_the_limit_where_the_past_moved_every_turn() {
+      var plain = harness(config -> config.history(past -> past.last(3)));
+      for (int turn = 1; turn <= 160; turn++) {
+        say(plain);
+      }
+      settle();
+      started.removeLast().close();
+      var harness = harness(history().limit(800));
+
+      say(harness);
+      settle();
+
+      // A turn is about 100 tokens of text, and a quarter of the limit is 200.
+      assertThat(notes.given).isNotEmpty().allSatisfy(run -> assertThat(run).hasSizeLessThan(4));
+    }
+
     private void awaited(CountDownLatch latch) {
       try {
         assertThat(latch.await(LIMIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
@@ -510,9 +549,93 @@ class SummarizedHistoryTest {
       assertThat(stored(past).through()).contains(TurnId.of(2));
     }
 
+    @Test
+    void a_turn_that_cannot_be_read_ends_the_round_and_what_was_written_is_saved() {
+      var turns = new ArrayList<>(past.turns());
+      turns.set(
+          4,
+          new Pasts.Watched(
+              turns.get(4),
+              () -> {
+                throw new IllegalStateException("could not read: the-secret");
+              }));
+
+      afterTurn(history, past.with(turns));
+
+      assertThat(stored(past).through()).contains(TurnId.of(2));
+      assertThat(logged(Level.WARN))
+          .singleElement()
+          .asString()
+          .contains("a summary could not be written")
+          .doesNotContain("the-secret");
+    }
+
+    @Test
+    void a_fold_that_fails_is_warned_of_as_the_fold() {
+      notes.fold =
+          older -> {
+            throw new IllegalStateException("could not fold: the-secret");
+          };
+
+      afterTurn(history, past);
+
+      assertThat(stored(past).summaries()).hasSize(4);
+      assertThat(logged(Level.WARN))
+          .singleElement()
+          .asString()
+          .contains("could not be folded")
+          .doesNotContain("a summary could not be written")
+          .doesNotContain("the-secret");
+    }
+
     private void nothing_was_saved_and_one_warning_was_logged() {
       assertThat(stored(past).version()).isZero();
       assertThat(logged(Level.WARN)).hasSize(1);
+    }
+  }
+
+  @Nested
+  class Reading_turns {
+
+    private final List<Long> read = new CopyOnWriteArrayList<>();
+
+    private Pasts watched(Pasts past) {
+      return past.with(
+          past.turns().stream()
+              .<PastTurn>map(turn -> new Pasts.Watched(turn, () -> read.add(turn.id().value())))
+              .toList());
+    }
+
+    @Test
+    void is_not_done_while_a_context_is_built() {
+      var history = history().limit(1000);
+      var past = watched(tenTurns());
+
+      history.history().history(past);
+      history.summaries().summaries(past);
+
+      assertThat(read).isEmpty();
+    }
+
+    @Test
+    void goes_no_further_than_the_round_had_time_for() {
+      var clock = new AtomicLong();
+      notes.before = () -> clock.addAndGet(Duration.ofMinutes(3).toNanos());
+      var history =
+          new SummarizedHistory(
+                  Database.dataSource(),
+                  transactions(),
+                  model,
+                  OPTIONS,
+                  Duration.ofMinutes(5),
+                  clock::get)
+              .summarizer(notes)
+              .limit(1000);
+
+      afterTurn(history, watched(Pasts.of(100, 100).called(1, 1001)));
+
+      assertThat(notes.given).hasSize(2);
+      assertThat(read).isNotEmpty().allMatch(turn -> turn <= 7 || turn >= 98);
     }
   }
 

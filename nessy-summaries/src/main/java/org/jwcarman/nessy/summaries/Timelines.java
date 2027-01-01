@@ -16,16 +16,26 @@
 package org.jwcarman.nessy.summaries;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.OptionalInt;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.harness.HistoryContributor;
 import org.jwcarman.nessy.harness.PastTurn;
 import org.jwcarman.nessy.harness.PastTurns;
+import org.jwcarman.varve.Block;
+import org.jwcarman.varve.Exchange;
 import org.jwcarman.varve.Section;
+import org.jwcarman.varve.Turn;
 
 /**
- * What an agent's timeline says is to be shown, summarized and folded. Nothing here reads or
- * writes.
+ * What an agent's timeline says is to be shown, summarized and folded. Nothing here writes, and a
+ * turn is read only to measure it, when what is due is worked out.
  *
  * <p>Summaries cover the turns from the first through {@link Timeline#through}. Every later turn is
  * unsummarized, and is shown whole or said to be left out.
@@ -38,9 +48,6 @@ final class Timelines {
           "earlier-turns", "Some turns between these summaries and what follows are not shown.");
 
   private static final int CHARACTERS_PER_TOKEN = 4;
-
-  /** A turn of unknown size counts as one of this many that fill a run. */
-  private static final int UNSIZED_TURNS_PER_RUN = 20;
 
   private static final int SMALLEST_LIMIT = 4;
 
@@ -77,12 +84,17 @@ final class Timelines {
   }
 
   /**
-   * The turns to summarize now, in runs, oldest first. There are none unless the last call was made
-   * with the newest summaries, and was over the limit or left out a turn that is not summarized.
+   * The turns to summarize now, in runs of whole turns, oldest first. There are none unless the
+   * last call was made with the newest summaries, and was over the limit or left out a turn that is
+   * not summarized. The newest turns that the call showed and that fit in a quarter of the limit
+   * stay whole, and always the last turn. Every older one is due.
+   *
+   * <p>No turn is read until a run is asked for. A run is then made as it is asked for, and reads
+   * the turns up to the first one that does not fit in it.
    */
-  List<List<PastTurn>> due(PastTurns past, Timeline timeline) {
+  Iterator<List<PastTurn>> runsDue(PastTurns past, Timeline timeline) {
     if (!current(past, timeline)) {
-      return List.of();
+      return Collections.emptyIterator();
     }
     var unsummarized = unsummarized(past, timeline);
     boolean over = past.lastInput().isPresent() && past.lastInput().getAsInt() > limit;
@@ -91,9 +103,16 @@ final class Timelines {
             .map(from -> unsummarized.stream().anyMatch(turn -> before(turn, from)))
             .orElse(false);
     if (!(over || leftOut) || unsummarized.isEmpty()) {
-      return List.of();
+      return Collections.emptyIterator();
     }
-    return runs(unsummarized.subList(0, unsummarized.size() - keptWhole(unsummarized)));
+    return new Runs(unsummarized, past.shownFrom());
+  }
+
+  /** All of {@link #runsDue}. */
+  List<List<PastTurn>> due(PastTurns past, Timeline timeline) {
+    var due = new ArrayList<List<PastTurn>>();
+    runsDue(past, timeline).forEachRemaining(due::add);
+    return due;
   }
 
   /**
@@ -158,41 +177,110 @@ final class Timelines {
     return turn.id().compareTo(from) < 0;
   }
 
-  private int size(PastTurn turn) {
-    return turn.tokens().orElse(Math.max(1, quarter / UNSIZED_TURNS_PER_RUN));
+  /**
+   * The size of a turn: its text as the history holds it, or what the vendor's counts give it where
+   * that is more. Those counts can leave out what was said to begin the turn.
+   */
+  private static int measure(PastTurn turn) {
+    return Math.max(Math.max(1, textTokens(turn.turn())), turn.tokens().orElse(0));
   }
 
-  /** How many of the newest turns fit in a quarter of the limit, and never fewer than one. */
-  private int keptWhole(List<PastTurn> turns) {
-    int kept = 1;
-    long size = size(turns.getLast());
-    while (kept < turns.size()) {
-      size += size(turns.get(turns.size() - 1 - kept));
-      if (size > quarter) {
-        break;
-      }
-      kept++;
+  /** What was said and done, with nothing cut. Ambient information and vendor data are left out. */
+  private static int textTokens(Turn turn) {
+    var said = new StringBuilder();
+    turn.input().forEach(block -> said.append(text(block)));
+    for (Exchange exchange : turn.exchanges()) {
+      exchange.request().forEach(block -> said.append(text(block)));
+      exchange
+          .results()
+          .forEach(result -> result.content().forEach(block -> said.append(text(block))));
     }
-    return kept;
+    if (turn.result().orElse(null) instanceof Turn.Result.Answered(var answer)) {
+      answer.forEach(block -> said.append(text(block)));
+    }
+    return tokens(said.toString());
   }
 
-  /** Whole turns, up to a quarter of the limit to a run. A turn bigger than that is a run. */
-  private List<List<PastTurn>> runs(List<PastTurn> turns) {
-    var runs = new ArrayList<List<PastTurn>>();
-    int first = 0;
-    long size = 0;
-    for (int i = 0; i < turns.size(); i++) {
-      int next = size(turns.get(i));
-      if (i > first && size + next > quarter) {
-        runs.add(turns.subList(first, i));
-        first = i;
-        size = 0;
+  private static String text(Block block) {
+    return switch (block) {
+      case Block.Text(String text) -> text;
+      case Block.Commentary(String text) -> text;
+      case Block.ToolCall call -> call.tool() + call.arguments();
+      case Block.Media _, Block.VendorData _ -> "";
+    };
+  }
+
+  /**
+   * The runs of one round. Each turn is measured once, and what it measured goes with the round.
+   */
+  private final class Runs implements Iterator<List<PastTurn>> {
+
+    private final List<PastTurn> turns;
+
+    /** The oldest turn the last call showed. */
+    private final Optional<TurnId> shownFrom;
+
+    private final Map<TurnId, Integer> sizes = new HashMap<>();
+
+    private int next;
+
+    /** How many of the turns are due. Known once the newest have been measured. */
+    private OptionalInt end = OptionalInt.empty();
+
+    Runs(List<PastTurn> turns, Optional<TurnId> shownFrom) {
+      this.turns = turns;
+      this.shownFrom = shownFrom;
+    }
+
+    @Override
+    public boolean hasNext() {
+      if (end.isEmpty()) {
+        end = OptionalInt.of(turns.size() - keptWhole());
       }
-      size += next;
+      return next < end.getAsInt();
     }
-    if (first < turns.size()) {
-      runs.add(turns.subList(first, turns.size()));
+
+    /** Whole turns, up to a quarter of the limit to a run. A turn bigger than that is a run. */
+    @Override
+    public List<PastTurn> next() {
+      if (!hasNext()) {
+        throw new NoSuchElementException("no more turns are due");
+      }
+      int first = next;
+      long size = size(turns.get(next++));
+      while (next < end.getAsInt()) {
+        size += size(turns.get(next));
+        if (size > quarter) {
+          break;
+        }
+        next++;
+      }
+      return turns.subList(first, next);
     }
-    return runs;
+
+    /**
+     * How many of the newest turns stay whole: the last one, and before it those the last call
+     * showed that fit in a quarter of the limit with it.
+     */
+    private int keptWhole() {
+      int kept = 1;
+      long size = size(turns.getLast());
+      while (kept < turns.size()) {
+        var turn = turns.get(turns.size() - 1 - kept);
+        if (shownFrom.map(from -> before(turn, from)).orElse(false)) {
+          break;
+        }
+        size += size(turn);
+        if (size > quarter) {
+          break;
+        }
+        kept++;
+      }
+      return kept;
+    }
+
+    private int size(PastTurn turn) {
+      return sizes.computeIfAbsent(turn.id(), id -> measure(turn));
+    }
   }
 }

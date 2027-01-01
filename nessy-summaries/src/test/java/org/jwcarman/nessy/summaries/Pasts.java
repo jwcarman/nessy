@@ -52,6 +52,40 @@ record Pasts(
     }
   }
 
+  /** A turn with these words, which the vendor counted at this many tokens, if it counted. */
+  record Worded(TurnId id, OptionalInt tokens, Turn turn) implements PastTurn {
+
+    @Override
+    public PastTurn showing(Turn instead) {
+      throw new UnsupportedOperationException("no test shows a turn differently");
+    }
+  }
+
+  /** A turn that says when it is read. */
+  record Watched(PastTurn watched, Runnable reading) implements PastTurn {
+
+    @Override
+    public TurnId id() {
+      return watched.id();
+    }
+
+    @Override
+    public OptionalInt tokens() {
+      return watched.tokens();
+    }
+
+    @Override
+    public Turn turn() {
+      reading.run();
+      return watched.turn();
+    }
+
+    @Override
+    public PastTurn showing(Turn instead) {
+      throw new UnsupportedOperationException("no test shows a turn differently");
+    }
+  }
+
   static PastTurn turn(long number, int tokens) {
     return new Numbered(TurnId.of(number), OptionalInt.of(tokens));
   }

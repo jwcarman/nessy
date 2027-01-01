@@ -22,7 +22,9 @@ import static org.jwcarman.nessy.summaries.Pasts.range;
 import static org.jwcarman.nessy.summaries.Pasts.turn;
 import static org.jwcarman.nessy.summaries.Pasts.unsized;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -34,7 +36,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.harness.HistoryContributor;
+import org.jwcarman.nessy.harness.PastTurn;
+import org.jwcarman.varve.Block;
+import org.jwcarman.varve.Exchange;
 import org.jwcarman.varve.Section;
+import org.jwcarman.varve.ToolResult;
+import org.jwcarman.varve.Turn;
 
 /** The rules, with a limit of 1,000: 250 is kept whole, 250 is a run and 250 is when to fold. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -89,6 +96,14 @@ class TimelinesTest {
     }
 
     @Test
+    void is_every_turn_that_was_left_out_even_where_it_would_fit_in_the_newest_quarter() {
+      // The newest 25 fit in 250, but only 51 through 60 are shown.
+      var due = due(Pasts.of(60, 10).called(51, 300), nothing());
+
+      assertThat(due.stream().flatMap(List::stream).toList()).containsAll(range(1, 50));
+    }
+
+    @Test
     void is_a_run_of_its_own_for_a_turn_bigger_than_a_run() {
       var past = Pasts.of(100, 100, 400, 100, 100, 100, 100).called(1, 1001);
 
@@ -115,15 +130,65 @@ class TimelinesTest {
       assertThat(due(Pasts.of(10, 100).calledUnsized(9), nothing())).hasSize(4);
     }
 
+    /** Twenty turns whose words come to about 100 tokens each. */
+    private static Pasts wordy(OptionalInt reported) {
+      return Pasts.of()
+          .with(
+              LongStream.rangeClosed(1, 20)
+                  .mapToObj(n -> worded(n, reported, Turn.of("x".repeat(400))))
+                  .toList());
+    }
+
+    private static PastTurn worded(long number, OptionalInt reported, Turn turn) {
+      return new Pasts.Worded(TurnId.of(number), reported, turn.ended(new Turn.Result.Failed()));
+    }
+
     @Test
-    void counts_a_turn_of_unknown_size_as_a_twentieth_of_a_quarter() {
+    void measures_a_turn_of_unknown_size_by_its_text() {
+      var due = due(wordy(OptionalInt.empty()).called(1, 2000), nothing());
+
+      assertThat(due).hasSize(9).allSatisfy(run -> assertThat(run).hasSize(2));
+    }
+
+    @Test
+    void measures_a_turn_by_its_text_where_the_reported_size_is_smaller() {
+      var due = due(wordy(OptionalInt.of(3)).called(1, 2000), nothing());
+
+      assertThat(due).hasSize(9).allSatisfy(run -> assertThat(run).hasSize(2));
+    }
+
+    @Test
+    void counts_the_arguments_and_results_of_calls_uncut() {
+      var call = new Block.ToolCall("1", "read", "a".repeat(600));
+      var calls =
+          new Exchange(List.of(call), List.of(ToolResult.of(call, "r".repeat(600))), List.of());
       var past =
           Pasts.of()
-              .with(LongStream.rangeClosed(1, 45).mapToObj(Pasts::unsized).toList())
-              .calledUnsized(26);
+              .with(
+                  Stream.of(1L, 2L, 3L)
+                      .map(n -> worded(n, OptionalInt.of(1), Turn.of("go").with(calls)))
+                      .toList())
+              .called(1, 1001);
 
-      // 12 tokens each: 20 fit in the 250 kept whole, and 20 make a run.
-      assertThat(due(past, nothing())).containsExactly(range(1, 20), range(21, 25));
+      // Each is over 300 tokens, so none shares a run and only the last stays.
+      assertThat(due(past, nothing())).containsExactly(List.of(1L), List.of(2L));
+    }
+
+    @Test
+    void reads_no_turn_until_a_run_is_asked_for_and_none_twice() {
+      var read = new ArrayList<Long>();
+      var turns =
+          LongStream.rangeClosed(1, 100)
+              .<PastTurn>mapToObj(n -> new Pasts.Watched(turn(n, 100), () -> read.add(n)))
+              .toList();
+      var runs = rules.runsDue(Pasts.of().with(turns).called(1, 1001), nothing());
+
+      assertThat(read).isEmpty();
+      runs.next();
+      runs.next();
+
+      // The three newest tell what stays whole, and the fifth that the second run is full.
+      assertThat(read).containsExactly(100L, 99L, 98L, 1L, 2L, 3L, 4L, 5L);
     }
 
     @Test
