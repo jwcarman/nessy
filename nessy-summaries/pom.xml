@@ -31,10 +31,6 @@
   <name>Nessy Summaries</name>
   <description>Long conversations for the Nessy harness: older turns are summarized.</description>
 
-  <properties>
-    <varve.version>0.1.0</varve.version>
-  </properties>
-
   <dependencies>
     <dependency>
       <groupId>org.jwcarman.nessy</groupId>

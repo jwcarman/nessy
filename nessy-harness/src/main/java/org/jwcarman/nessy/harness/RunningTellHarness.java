@@ -134,6 +134,7 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                         id -> started.join().takeNext(id),
                         (id, command, ifRecorded) ->
                             started.join().complete(id, command, ifRecorded),
+                        // A task may be left from a time when there was a summaries contributor.
                         id ->
                             after.ifPresent(work ->
                                 work.tell(
@@ -346,7 +347,8 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     // Before the machine, which an answer is given to.
     subagentCalls.close();
     machine.close();
-    // After the machine, so that what a last turn tells it is saved.
+    // After the agents' machine, so that this server may still do the work of a last turn,
+    // rather than leave it for another server or a restart.
     afterTurns.ifPresent(StateMachine::close);
     // After the machine, so that nothing is handed to a closed audience. What still waits to be
     // told may be dropped.

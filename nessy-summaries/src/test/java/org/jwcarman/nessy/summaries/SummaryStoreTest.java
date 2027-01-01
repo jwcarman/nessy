@@ -190,6 +190,40 @@ class SummaryStoreTest {
   }
 
   @Nested
+  class Two_agents_of_one_type {
+
+    @Test
+    void do_not_mix() {
+      var other = AgentId.random();
+      save(read(), written(1, 2, "mine"));
+      store.save(
+          type, other, store.read(type, other), List.of(written(1, 2, "theirs")), Optional.empty());
+
+      fold(read(), written(1, 2, "my fold"));
+
+      assertThat(read().summaries()).extracting(Written::text).containsExactly("my fold");
+      assertThat(read().version()).isEqualTo(2);
+      assertThat(store.read(type, other).summaries())
+          .extracting(Written::text)
+          .containsExactly("theirs");
+      assertThat(store.read(type, other).version()).isEqualTo(1);
+    }
+  }
+
+  @Nested
+  class A_fold_that_starts_after_the_first_turn {
+
+    @Test
+    void leaves_the_summaries_before_it_and_one_that_straddles_its_end_shown() {
+      save(read(), written(1, 2, "a"), written(3, 4, "b"), written(5, 8, "c"));
+
+      fold(read(), written(3, 6, "fold"));
+
+      assertThat(read().summaries()).extracting(Written::text).containsExactly("a", "fold", "c");
+    }
+  }
+
+  @Nested
   class A_save_over_somebody_elses {
 
     @Test

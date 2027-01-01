@@ -46,10 +46,13 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
+import org.jwcarman.pawl.Pawl;
+import org.jwcarman.pawl.postgres.PostgresStorage;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Section;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** What a summaries contributor does once a turn is over. */
@@ -394,6 +397,92 @@ class AfterTurnTest {
     assertThatThrownBy(() -> factory.create(type, String.class, plain))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("after turns");
+  }
+
+  /** What another run of the application has saved about the work after the agent's turns. */
+  private void leaveWorkWithOneMoreTurnEnded(AgentType type) {
+    var left =
+        Pawl.on(
+                new PostgresStorage(
+                    Harnesses.dataSource(),
+                    new DataSourceTransactionManager(Harnesses.dataSource())),
+                StoredJson.CODECS)
+            .testable()
+            .stateMachine(AfterTurns.nameFor(type), new AfterTurns())
+            .taskHandler(
+                new AfterTurnWork(type, new Working(past -> {}), id -> List.of(), null, LIMIT))
+            .start();
+    left.tell(agent.value().toString(), new AfterTurns.Command.TurnEnded());
+    left.tell(agent.value().toString(), new AfterTurns.Command.TurnEnded());
+  }
+
+  @Test
+  void one_that_died_with_its_server_is_followed_by_one_for_the_turn_that_ended_meanwhile() {
+    var type = Harnesses.freshType();
+    var calls = new AtomicInteger();
+    leaveWorkWithOneMoreTurnEnded(type);
+    int died =
+        JdbcClient.create(Harnesses.dataSource())
+            .sql(
+                "UPDATE pawl_task SET status = 'RUNNING', attempts_made = 1, actionable_at = now()"
+                    + " WHERE instance_id = ?")
+            .param(agent.value().toString())
+            .update();
+
+    harness(
+        type,
+        Harnesses.QUICK,
+        config -> config.history(PastTurns::turns, new Working(past -> calls.incrementAndGet())));
+    awaitOpenTasks(agent, 0);
+
+    assertThat(died).isEqualTo(1);
+    assertThat(calls).hasValue(1);
+    assertThat(warnings()).singleElement().asString().contains("It never came back.");
+  }
+
+  @Test
+  void work_left_while_there_was_no_contributor_is_done_when_there_is_one_again() {
+    var type = Harnesses.freshType();
+    var calls = new AtomicInteger();
+    leaveWorkWithOneMoreTurnEnded(type);
+    var without = harness(type, Harnesses.QUICK, config -> {});
+    say(without, agent, 1);
+    awaitOpenTasks(agent, 1);
+
+    harness(
+        type,
+        Harnesses.QUICK,
+        config -> config.history(PastTurns::turns, new Working(past -> calls.incrementAndGet())));
+    awaitOpenTasks(agent, 0);
+
+    assertThat(calls).hasValue(2);
+  }
+
+  @Test
+  void news_of_a_turn_left_from_a_time_with_a_contributor_is_dropped_without_one() {
+    var type = Harnesses.freshType();
+    var without = harness(type, Harnesses.QUICK, config -> {});
+    say(without, agent, 1);
+    awaitOpenTasks(agent, 0);
+
+    JdbcClient.create(Harnesses.dataSource())
+        .sql(
+            """
+            INSERT INTO pawl_task
+              (id, state_machine, instance_id, position, body, max_attempts, attempt_timeout_ms,
+               backoff_ms, backoff_multiplier, max_backoff_ms, created_at, first_due_at, deadline,
+               status, attempts_made, actionable_at)
+            VALUES (gen_random_uuid(), ?, ?, 0, convert_to('{"type":"after-turn"}', 'UTF8'), 100,
+              30000, 1000, 2, 1000, now(), now(), now() + INTERVAL '1 day', 'PENDING', 0, now())
+            """)
+        .params(type.value(), agent.value().toString())
+        .update();
+
+    awaitOpenTasks(agent, 0);
+    assertThat(logged.list)
+        .filteredOn(event -> event.getLevel().isGreaterOrEqual(Level.WARN))
+        .filteredOn(event -> event.getFormattedMessage().contains(agent.value().toString()))
+        .isEmpty();
   }
 
   /** Every task that is saved for the agent while the work is done. */

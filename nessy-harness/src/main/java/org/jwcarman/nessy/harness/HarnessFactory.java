@@ -365,7 +365,9 @@ public final class HarnessFactory implements AutoCloseable {
   /**
    * Waits for the attempts that are running to end or to be out of time, which may take 10 minutes,
    * or as long as a tool's own attempt timeout. The harnesses are closed one after another, and
-   * those not yet reached go on taking work. Then nobody listens for answers any more.
+   * those not yet reached go on taking work. Then nobody listens for answers any more. A harness
+   * with a summaries contributor waits twice, first for what its agents are doing and then for the
+   * work after turns, each for up to one attempt's time.
    */
   @Override
   public synchronized void close() {

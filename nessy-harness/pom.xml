@@ -32,7 +32,6 @@
   <description>A durable agent harness: Varve talks to the model, Pawl makes the work survive.</description>
 
   <properties>
-    <varve.version>0.1.0</varve.version>
     <!-- Varve's own. The parent's is older, and Varve does not run on it. -->
     <anthropic.version>3.27.0</anthropic.version>
     <pawl.version>0.2.0</pawl.version>
