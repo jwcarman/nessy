@@ -53,7 +53,7 @@ final class Facts<F> {
     return new FactLog<>(
         jdbc.sql(
                 """
-                SELECT fact_type, body, turn, established_at, refuted_at, cleared_at
+                SELECT fact_type, body, established_at, refuted_at, cleared_at
                 FROM nessy_fact WHERE agent_type = ? AND agent_id = ? ORDER BY id
                 """)
             .params(type.value(), agentId.value())
@@ -93,7 +93,6 @@ final class Facts<F> {
     byte[] body = row.getBytes("body");
     return new FactLog.Row<>(
         () -> family.read(name, body),
-        TurnId.of(row.getLong("turn")),
         Seq.of(row.getLong("established_at")),
         event(row, "refuted_at"),
         event(row, "cleared_at"));

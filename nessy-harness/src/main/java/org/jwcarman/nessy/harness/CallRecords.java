@@ -44,8 +44,8 @@ import tools.jackson.databind.node.ObjectNode;
  * Writes what a model call was shown, each part stored and named by reference, and reads the past
  * back from it.
  *
- * <p>A run of turns stands for the turns between its ends that are over and not refused. A refused
- * turn does not end a run, and a turn left out does.
+ * <p>A run of turns stands for the turns between its ends that {@link TurnEvents#mayBeShown may be
+ * shown}. A refused turn does not end a run, and a turn left out does.
  *
  * <p>The documents are built field by field in a fixed order, so the same part always has the same
  * reference.
@@ -172,11 +172,11 @@ final class CallRecords {
     return new ShownTurns(new TurnRange(from, through), Optional.empty());
   }
 
-  /** The turns that may be shown: those that are over and were not refused. */
+  /** The turns that {@link TurnEvents#mayBeShown may be shown}, by id. */
   private static NavigableMap<TurnId, TurnEvents> handedOn(List<TurnEvents> turns) {
     NavigableMap<TurnId, TurnEvents> handedOn = new TreeMap<>();
     for (TurnEvents turn : turns) {
-      if (turn.over() && !turn.refused()) {
+      if (turn.mayBeShown()) {
         handedOn.put(turn.id(), turn);
       }
     }

@@ -80,6 +80,15 @@ record TurnEvents(TurnId id, List<AgentEvent> events) {
     return events.stream().anyMatch(AgentEvent.InferenceRefused.class::isInstance);
   }
 
+  /**
+   * Whether a model may be shown this turn: it is over and was not refused. A run of turns in a
+   * call's record stands for the turns between its ends that pass this test, so changing it changes
+   * what saved records mean.
+   */
+  boolean mayBeShown() {
+    return over() && !refused();
+  }
+
   /** The calls that hold a record, in order, failed and retried attempts included. */
   List<Call> calls() {
     return events.stream().flatMap(event -> call(event).stream()).toList();

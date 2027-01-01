@@ -21,7 +21,6 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jwcarman.nessy.api.Seq;
-import org.jwcarman.nessy.api.TurnId;
 
 /**
  * Every fact an agent has had, oldest first, with the events each was established, refuted and
@@ -34,14 +33,9 @@ record FactLog<F>(List<Row<F>> rows) {
    * One fact as it was saved.
    *
    * @param fact reads the fact, and throws {@link FactFamily.UnreadableFact} if it cannot
-   * @param turn the turn that established it
    */
   record Row<F>(
-      Supplier<F> fact,
-      TurnId turn,
-      Seq establishedAt,
-      Optional<Seq> refutedAt,
-      Optional<Seq> clearedAt) {
+      Supplier<F> fact, Seq establishedAt, Optional<Seq> refutedAt, Optional<Seq> clearedAt) {
 
     private boolean knownAt(Seq at) {
       return reached(establishedAt, at) && !refutedBy(at) && !clearedBy(at);

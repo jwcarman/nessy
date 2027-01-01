@@ -24,7 +24,7 @@ final class CappedHistory implements HistoryContributor {
 
   private static final Logger LOG = LoggerFactory.getLogger(CappedHistory.class);
 
-  /** Where no size was ever reported, turns are counted: past the first, cut to the second. */
+  /** While no size is reported, turns are counted: past the first, cut to the second. */
   private static final int MOST_TURNS = 40;
 
   private static final int TURNS_KEPT = 20;

@@ -77,7 +77,7 @@ final class StoredPastTurns implements PastTurns {
     this.sizes = TurnSizes.of(turns);
     this.turns =
         turns.stream()
-            .filter(turn -> turn.over() && !turn.refused())
+            .filter(TurnEvents::mayBeShown)
             .<PastTurn>map(turn ->
                 new StoredPastTurn(this, turn, sizes.added().get(turn.id()), Optional.empty()))
             .toList();

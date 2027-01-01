@@ -25,7 +25,6 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.Seq;
-import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.harness.FactFamily.UnreadableFact;
 import org.jwcarman.nessy.harness.FactLog.Row;
 import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
@@ -40,37 +39,32 @@ class FactLogTest {
   private static final ReturnFact ORDER = new OrderConfirmed("A-1");
   private static final ReturnFact VERIFIED = new CustomerVerified();
 
-  private static final TurnId FIRST = TurnId.of(1);
-  private static final TurnId SECOND = TurnId.of(10);
-
-  private static Row<ReturnFact> row(ReturnFact fact, TurnId turn, long established) {
-    return new Row<>(() -> fact, turn, Seq.of(established), Optional.empty(), Optional.empty());
+  private static Row<ReturnFact> row(ReturnFact fact, long established) {
+    return new Row<>(() -> fact, Seq.of(established), Optional.empty(), Optional.empty());
   }
 
-  private static Row<ReturnFact> refuted(
-      ReturnFact fact, TurnId turn, long established, long refuted) {
+  private static Row<ReturnFact> refuted(ReturnFact fact, long established, long refuted) {
     return new Row<>(
-        () -> fact, turn, Seq.of(established), Optional.of(Seq.of(refuted)), Optional.empty());
+        () -> fact, Seq.of(established), Optional.of(Seq.of(refuted)), Optional.empty());
   }
 
-  private static Row<ReturnFact> cleared(
-      ReturnFact fact, TurnId turn, long established, long cleared) {
+  private static Row<ReturnFact> cleared(ReturnFact fact, long established, long cleared) {
     return new Row<>(
-        () -> fact, turn, Seq.of(established), Optional.empty(), Optional.of(Seq.of(cleared)));
+        () -> fact, Seq.of(established), Optional.empty(), Optional.of(Seq.of(cleared)));
   }
 
   /** A row whose body no longer says what it did. */
   private static Row<ReturnFact> unreadable(Optional<Seq> cleared) {
     var family = FactFamily.of(ReturnFact.class);
     return new Row<>(
-        () -> family.read("NoSuchFact", new byte[0]), FIRST, Seq.of(2), Optional.empty(), cleared);
+        () -> family.read("NoSuchFact", new byte[0]), Seq.of(2), Optional.empty(), cleared);
   }
 
   private static FactLog.Span span(long began, long last) {
     return new FactLog.Span(Seq.of(began), Seq.of(last));
   }
 
-  /** The turns that TurnId 1 and TurnId 10 name. */
+  /** The events of two turns. */
   private static final FactLog.Span FIRST_TURN = span(1, 9);
 
   private static final FactLog.Span SECOND_TURN = span(10, 14);
@@ -83,7 +77,7 @@ class FactLogTest {
   @Nested
   class What_is_known {
 
-    private final FactLog<ReturnFact> log = log(refuted(DAMAGED, FIRST, 3, 7));
+    private final FactLog<ReturnFact> log = log(refuted(DAMAGED, 3, 7));
 
     @Test
     void does_not_hold_a_fact_before_it_is_established() {
@@ -104,7 +98,7 @@ class FactLogTest {
 
     @Test
     void does_not_hold_a_fact_from_when_it_is_cleared() {
-      var cleared = log(cleared(DAMAGED, FIRST, 3, 7));
+      var cleared = log(cleared(DAMAGED, 3, 7));
 
       assertThat(cleared.known(Seq.of(6))).containsExactly(DAMAGED);
       assertThat(cleared.known(Seq.of(7))).isEmpty();
@@ -113,7 +107,7 @@ class FactLogTest {
 
     @Test
     void is_in_the_order_of_the_rows() {
-      var three = log(row(ORDER, FIRST, 2), row(DAMAGED, FIRST, 2), row(VERIFIED, SECOND, 11));
+      var three = log(row(ORDER, 2), row(DAMAGED, 2), row(VERIFIED, 11));
 
       assertThat(three.knownNow()).containsExactly(ORDER, DAMAGED, VERIFIED);
       assertThat(three.known(Seq.of(10))).containsExactly(ORDER, DAMAGED);
@@ -123,7 +117,7 @@ class FactLogTest {
   @Nested
   class What_was_refuted {
 
-    private final FactLog<ReturnFact> log = log(refuted(DAMAGED, FIRST, 3, 12));
+    private final FactLog<ReturnFact> log = log(refuted(DAMAGED, 3, 12));
 
     @Test
     void is_not_given_before_it_is_refuted() {
@@ -147,7 +141,7 @@ class FactLogTest {
 
     @Test
     void is_not_given_once_it_is_established_again() {
-      var again = log(refuted(DAMAGED, FIRST, 3, 12), row(DAMAGED, SECOND, 14));
+      var again = log(refuted(DAMAGED, 3, 12), row(DAMAGED, 14));
 
       assertThat(again.refuted(Seq.of(13), Seq.of(10), List.of(FIRST_TURN)))
           .containsExactly(DAMAGED);
@@ -156,7 +150,7 @@ class FactLogTest {
 
     @Test
     void is_given_if_it_was_known_only_in_the_middle_of_a_shown_turn() {
-      var brief = log(refuted(DAMAGED, FIRST, 12, 13));
+      var brief = log(refuted(DAMAGED, 12, 13));
 
       assertThat(brief.refuted(Seq.of(25), Seq.of(20), List.of(SECOND_TURN)))
           .containsExactly(DAMAGED);
@@ -164,25 +158,21 @@ class FactLogTest {
 
     @Test
     void is_not_given_if_the_event_that_began_the_shown_turn_refuted_it() {
-      var atTheStart = log(refuted(DAMAGED, FIRST, 3, 10));
+      var atTheStart = log(refuted(DAMAGED, 3, 10));
 
       assertThat(atTheStart.refuted(Seq.of(25), Seq.of(20), List.of(SECOND_TURN))).isEmpty();
     }
 
     @Test
     void is_not_given_if_it_was_known_only_before_every_shown_turn() {
-      var earlier = log(refuted(DAMAGED, FIRST, 3, 7));
+      var earlier = log(refuted(DAMAGED, 3, 7));
 
       assertThat(earlier.refuted(Seq.of(25), Seq.of(20), List.of(SECOND_TURN))).isEmpty();
     }
 
     @Test
     void is_in_the_order_it_was_refuted_with_each_equal_fact_once() {
-      var several =
-          log(
-              refuted(DAMAGED, FIRST, 2, 9),
-              refuted(ORDER, FIRST, 3, 5),
-              refuted(DAMAGED, SECOND, 11, 13));
+      var several = log(refuted(DAMAGED, 2, 9), refuted(ORDER, 3, 5), refuted(DAMAGED, 11, 13));
 
       assertThat(several.refuted(Seq.of(20), Seq.of(15), List.of(FIRST_TURN, SECOND_TURN)))
           .containsExactly(ORDER, DAMAGED);
@@ -194,9 +184,8 @@ class FactLogTest {
 
     private final FactLog<ReturnFact> log =
         log(
-            new Row<>(
-                () -> DAMAGED, FIRST, Seq.of(2), Optional.of(Seq.of(4)), Optional.of(Seq.of(8))),
-            cleared(ORDER, FIRST, 3, 8));
+            new Row<>(() -> DAMAGED, Seq.of(2), Optional.of(Seq.of(4)), Optional.of(Seq.of(8))),
+            cleared(ORDER, 3, 8));
 
     @Test
     void neither_known_nor_refuted_facts_are_given() {
@@ -212,9 +201,7 @@ class FactLogTest {
     @Test
     void a_fact_refuted_at_the_same_event_is_neither() {
       var both =
-          log(
-              new Row<>(
-                  () -> DAMAGED, FIRST, Seq.of(2), Optional.of(Seq.of(8)), Optional.of(Seq.of(8))));
+          log(new Row<>(() -> DAMAGED, Seq.of(2), Optional.of(Seq.of(8)), Optional.of(Seq.of(8))));
 
       assertThat(both.known(Seq.of(8))).isEmpty();
       assertThat(both.refuted(Seq.of(8), Seq.of(1), List.of(FIRST_TURN))).isEmpty();
@@ -226,7 +213,7 @@ class FactLogTest {
 
     @Test
     void does_not_matter_once_it_is_cleared() {
-      var log = log(unreadable(Optional.of(Seq.of(5))), row(UNWANTED, SECOND, 11));
+      var log = log(unreadable(Optional.of(Seq.of(5))), row(UNWANTED, 11));
 
       assertThat(log.knownNow()).containsExactly(UNWANTED);
     }
@@ -238,7 +225,6 @@ class FactLogTest {
           log(
               new Row<>(
                   () -> family.read("NoSuchFact", new byte[0]),
-                  FIRST,
                   Seq.of(2),
                   Optional.of(Seq.of(4)),
                   Optional.empty()));
@@ -258,9 +244,7 @@ class FactLogTest {
   class Whether_anything_changed {
 
     private final FactLog<ReturnFact> log =
-        log(
-            new Row<>(
-                () -> DAMAGED, FIRST, Seq.of(3), Optional.of(Seq.of(6)), Optional.of(Seq.of(9))));
+        log(new Row<>(() -> DAMAGED, Seq.of(3), Optional.of(Seq.of(6)), Optional.of(Seq.of(9))));
 
     @Test
     void counts_establishing_refuting_and_clearing() {

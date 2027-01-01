@@ -51,7 +51,7 @@ record TurnSizes(
   static TurnSizes of(List<TurnEvents> turns) {
     NavigableSet<TurnId> handedOn = new TreeSet<>();
     for (TurnEvents turn : turns) {
-      if (turn.over() && !turn.refused()) {
+      if (turn.mayBeShown()) {
         handedOn.add(turn.id());
       }
     }

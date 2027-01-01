@@ -1008,8 +1008,10 @@ limitations under the License.]]></inlineHeader>
                 <excludeArtifact>nessy-spring-boot</excludeArtifact>
                 <excludeArtifact>nessy-prompt-parent</excludeArtifact>
                 <excludeArtifact>nessy-coverage</excludeArtifact>
-                <!-- Not yet released: it is built against Varve's snapshot. -->
+                <!-- Not yet released: the harness needs Substrate, which is still a snapshot, and
+                     the summaries module needs the harness. -->
                 <excludeArtifact>nessy-harness</excludeArtifact>
+                <excludeArtifact>nessy-summaries</excludeArtifact>
                 <excludeArtifact>nessy-examples</excludeArtifact>
                 <excludeArtifact>nessy-example-chapter-lab</excludeArtifact>
                 <excludeArtifact>nessy-example-chat-cli</excludeArtifact>

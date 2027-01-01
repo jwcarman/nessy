@@ -148,9 +148,6 @@ class FactsTest {
           .containsExactly(
               List.of(type.value(), "OrderConfirmed", "{\"order\":\"A-1\"}", 4L, "call-9", 6L),
               List.of(type.value(), "ReasonGiven", "{\"reason\":\"damaged\"}", 4L, "null", 7L));
-      assertThat(facts.read(agent).rows())
-          .isNotEmpty()
-          .allSatisfy(row -> assertThat(row.turn()).isEqualTo(turn));
     }
 
     @Test

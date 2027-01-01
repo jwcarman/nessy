@@ -193,7 +193,9 @@ With a limit of 100,000:
    rest waits for a later turn.
 4. **Aging.** When the summaries themselves pass 25,000 tokens, the older half is folded into one "long ago"
    summary of at most 2,000 tokens. The next fold includes that one. So early detail fades, and the timeline
-   still covers every turn, in order. A fold is made only after a turn that also had turns to summarize.
+   still covers every turn, in order. A fold is made only after a turn that also had turns to summarize. A fold that always
+   comes out longer than 2,000 tokens is tried and paid for again after each round of writing. The summaries go on growing
+   meanwhile, since rule 7 cuts only turns.
 5. **One change at a time.** Everything written after one turn, a fold included, is saved together, so the
    vendor's cache is broken once and not several times.
 6. **When writing fails.** The turns stay whole, a warning is logged, and the next turn's end tries again.
