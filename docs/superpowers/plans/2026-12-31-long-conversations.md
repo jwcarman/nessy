@@ -20,7 +20,7 @@ spec says so now.
 
 ## Decided here, where the spec left it open
 
-- **`lastInput` and `shownFrom` describe the same call:** the last one that got a response from the model or whose size the vendor reported, or the last one of all if there is none. (Until the review of Task 8 it was the last one with a size, so a vendor that stopped reporting sizes stopped all cutting.) Otherwise a call that failed after a cut would make the next turn cut again.
+- **`lastInput` and `shownFrom`** come from the last call that got a response from the model or whose size was reported, if its size was reported: a call that failed after a cut would otherwise make the next turn cut again. If its size was not reported, or there is no such call, turns are counted: `lastInput` is empty, and `shownFrom` is that of the last call of all. (Until the review of Task 8 it was always the last call with a size, so a vendor that stopped reporting sizes stopped all cutting.)
 - **`shownFrom` is the call's own turn when it showed no past.** So it is empty only before an agent's first call.
 - **The line about earlier turns is added when any turn handed to the contributor was not shown.** Refused turns are never handed over, so leaving them out adds no line.
 - **The line is recorded as a summary**, since that is where the model sees it. Its kind is `earlier-turns`.
