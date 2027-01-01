@@ -135,8 +135,8 @@ public final class HarnessFactory implements AutoCloseable {
    * @throws IllegalArgumentException if it has no instructions or no model, if the model will not
    *     take the options, if two tools have one name, if this factory already has the type, if it
    *     is told how long to keep answers, which only agents that are asked have, if a subagent was
-   *     not made by this factory or what it is asked cannot be described, or if the facts are not
-   *     such a family
+   *     not made by this factory or what it is asked cannot be described, if the facts are not such
+   *     a family, or if the type ends in {@code " after turns"}
    * @throws IllegalStateException if the factory is closed, or if agents of this type were asked
    *     and questions are still to be answered. Nothing is started then. Make them with {@code
    *     createAsk} until those are answered.
@@ -273,6 +273,7 @@ public final class HarnessFactory implements AutoCloseable {
     if (closed) {
       throw new IllegalStateException("the factory is closed");
     }
+    AfterTurns.requireOwnName(type);
     if (harnesses.containsKey(type)) {
       throw new IllegalArgumentException("there is already a harness for " + type.value());
     }

@@ -27,13 +27,15 @@ import org.jwcarman.pawl.Recorded;
 
 /**
  * The agents whose work is being done: where each one is, what has happened to it, how to start it
- * on its next input, and how the result of a call is saved.
+ * on its next input, how the result of a call is saved, and what hears that a turn is over for the
+ * work after it.
  */
 record Agents(
     Function<AgentId, AgentState> states,
     Function<AgentId, List<Recorded<AgentEvent>>> history,
     Consumer<AgentId> takeNext,
-    Completion complete) {
+    Completion complete,
+    Consumer<AgentId> turnEnded) {
 
   /** Saves the result of a call. */
   interface Completion {

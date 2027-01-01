@@ -29,12 +29,17 @@ public interface SummariesContributor {
 
   /**
    * Called after a turn has ended, outside any transaction, where a summary may be written. It may
-   * take as long as one attempt at a model call may, 10 minutes. It holds up no turn, so the next
-   * one may start before it is done, and the next call of this method may overlap this one.
+   * take as long as one attempt at a model call may, 10 minutes. It never delays the agent: the
+   * next turn may start before it is done.
    *
-   * <p>It is tried once. If it throws, takes too long or its server dies, a warning is logged and
-   * the next turn's end is the next chance. So look at everything that is due, not only at the turn
-   * that just ended.
+   * <p>At most five calls run at once for an agent type on one server, and the others wait. It runs
+   * one at a time for an agent, on all servers together. If turns end while it runs, it runs once
+   * more afterwards, and not once for each. The one exception is a call that ran out of time and
+   * does not stop: it may still be running when the next one starts.
+   *
+   * <p>It is tried once. If it throws, or its server dies, a warning is logged and the next turn's
+   * end is the next chance. So look at everything that is due, not only at the turn that just
+   * ended.
    *
    * @param past every finished turn of the agent, the one that just ended included unless it was
    *     refused

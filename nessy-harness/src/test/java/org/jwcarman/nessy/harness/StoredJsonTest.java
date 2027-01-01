@@ -286,6 +286,32 @@ class StoredJsonTest {
     }
 
     @Test
+    void reads_back_everything_the_work_after_turns_saves_or_is_told() {
+      List<AfterTurns.State> states =
+          List.of(
+              new AfterTurns.State.Idle(),
+              new AfterTurns.State.Working(false),
+              new AfterTurns.State.Working(true));
+      List<AfterTurns.Command> commands =
+          List.of(new AfterTurns.Command.TurnEnded(), new AfterTurns.Command.Finished());
+      List<AfterTurns.Event> events =
+          List.of(
+              new AfterTurns.Event.Began(),
+              new AfterTurns.Event.AnotherEnded(),
+              new AfterTurns.Event.Stopped());
+      List<AfterTurns.Task> tasks = List.of(new AfterTurns.Task.Work());
+
+      assertNoArmLeftOut(AfterTurns.State.class, states);
+      assertReadsBack(AfterTurns.State.class, states);
+      assertNoArmLeftOut(AfterTurns.Command.class, commands);
+      assertReadsBack(AfterTurns.Command.class, commands);
+      assertNoArmLeftOut(AfterTurns.Event.class, events);
+      assertReadsBack(AfterTurns.Event.class, events);
+      assertNoArmLeftOut(AfterTurns.Task.class, tasks);
+      assertReadsBack(AfterTurns.Task.class, tasks);
+    }
+
+    @Test
     void reads_back_a_tally_with_nothing_counted() {
       var codec = StoredJson.CODECS.create(TurnStats.class);
 

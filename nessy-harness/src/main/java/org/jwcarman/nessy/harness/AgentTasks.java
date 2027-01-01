@@ -110,6 +110,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final ShownContext shownContext;
   private final SubagentCalls subagents;
   private final Audience audience;
+  private final Consumer<AgentId> turnEnded;
 
   AgentTasks(
       AgentType type,
@@ -143,6 +144,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.approvals = tables.approvals();
     this.answers = tables.answers();
     this.takeNext = agents.takeNext();
+    this.turnEnded = agents.turnEnded();
     this.completion = agents.complete();
     this.knowledge = knowledge;
     this.subagents = subagents;
@@ -153,8 +155,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   public TaskPolicy policyFor(AgentTask task) {
     return switch (task) {
       case AgentTask.Perform(var effect) -> policyFor(effect);
-      case AgentTask.Narrate _, AgentTask.AfterTurn _ -> TaskPolicy.once(timing.attempt());
-      case AgentTask.ReportTurn _, AgentTask.TakeNext _, AgentTask.DeliverAnswer _ ->
+      case AgentTask.Narrate _ -> TaskPolicy.once(timing.attempt());
+      case AgentTask.ReportTurn _,
+          AgentTask.TakeNext _,
+          AgentTask.DeliverAnswer _,
+          AgentTask.AfterTurn _ ->
           TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
               .attemptTimeout(timing.attempt())
               .totalTimeout(AS_LONG_AS_IT_TAKES);
@@ -224,7 +229,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         yield TaskOutcome.done();
       }
       case AgentTask.AfterTurn() -> {
-        afterTurn(agentId);
+        turnEnded.accept(agentId);
         yield TaskOutcome.done();
       }
     };
@@ -232,14 +237,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   private List<AgentEvent> events(AgentId agentId) {
     return history.apply(agentId).stream().map(Recorded::event).toList();
-  }
-
-  /** Outside any transaction, so that nothing is locked however long the contributor takes. */
-  private void afterTurn(AgentId agentId) {
-    // A task may be left from a time when there was a summaries contributor.
-    if (config.summaries != null) {
-      config.summaries.afterTurn(past.turns(agentId, TurnEvents.split(events(agentId))));
-    }
   }
 
   /** Tells the listeners of the saved events with these numbers. */
@@ -287,8 +284,9 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               yield Optional.empty();
             }
             case AgentTask.AfterTurn() -> {
-              LOG.warn(
-                  "{}/{}: the summaries contributor did not finish after a turn: {}",
+              LOG.error(
+                  "{}/{}: gave up saying that a turn is over, for the work after it; the next one's"
+                      + " end will say so: {}",
                   type.value(),
                   agentId.value(),
                   why(abandoned));
@@ -951,19 +949,19 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
    * What may be logged of why a task was given up on: a failure's message may quote data, unless it
    * is that of a fact that cannot be read.
    */
-  private static String why(AbandonedTask<AgentTask> abandoned) {
+  static <T> String why(AbandonedTask<T> abandoned) {
     return switch (abandoned) {
-      case AbandonedTask.Failed<AgentTask>(_, var cause) ->
+      case AbandonedTask.Failed<T>(_, var cause) ->
           "It failed with "
               + (cause instanceof Unquoted unquoted ? unquoted.kind : cause.getClass().getName())
               + ".";
-      case AbandonedTask.Lost<AgentTask> _ -> "It never came back.";
-      case AbandonedTask.Expired<AgentTask> _ -> "It ran out of time.";
-      case AbandonedTask.Unreadable<AgentTask> _ -> "It could not be read.";
+      case AbandonedTask.Lost<T> _ -> "It never came back.";
+      case AbandonedTask.Expired<T> _ -> "It ran out of time.";
+      case AbandonedTask.Unreadable<T> _ -> "It could not be read.";
     };
   }
 
-  private static AgentId agent(TaskContext context) {
+  static AgentId agent(TaskContext context) {
     return new AgentId(UUID.fromString(context.instanceId()));
   }
 
@@ -971,7 +969,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
    * A failure with nothing of what it said: its class name and its stack trace. Only what a fact
    * that cannot be read says is kept, to be logged.
    */
-  private static final class Unquoted extends RuntimeException {
+  static final class Unquoted extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
     private final String kind;

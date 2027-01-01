@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
@@ -28,6 +29,8 @@ import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,6 +43,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
@@ -92,11 +96,16 @@ class AfterTurnTest {
   }
 
   private TellHarness<String> harness(Timing timing, Customizer<HarnessConfig<String, Void>> more) {
+    return harness(Harnesses.freshType(), timing, more);
+  }
+
+  private TellHarness<String> harness(
+      AgentType type, Timing timing, Customizer<HarnessConfig<String, Void>> more) {
     var factory = Harnesses.factory(timing);
     started.add(factory);
     var model = new ScriptedModel(context -> Samples.answer("done"));
     return factory.create(
-        Harnesses.freshType(),
+        type,
         String.class,
         config -> {
           config.instructions("You take notes.").inference(model, OPTIONS).whenTurnEnds(turns);
@@ -110,6 +119,14 @@ class AfterTurnTest {
 
   private TellHarness<String> summarized(Timing timing, Consumer<PastTurns> work) {
     return harness(timing, config -> config.history(PastTurns::turns, new Working(work)));
+  }
+
+  private static Timing shortAttempts() {
+    return new Timing(
+        SHORT_ATTEMPT,
+        Harnesses.QUICK.approvalPatience(),
+        Harnesses.QUICK.retryPauses(),
+        Harnesses.QUICK.pollEvery());
   }
 
   private void waitForRelease() {
@@ -129,7 +146,7 @@ class AfterTurnTest {
   private List<String> warnings() {
     return logged.list.stream()
         .filter(event -> event.getLevel().isGreaterOrEqual(Level.WARN))
-        .filter(event -> event.getLoggerName().equals(AgentTasks.class.getName()))
+        .filter(event -> event.getLoggerName().equals(AfterTurnWork.class.getName()))
         .map(ILoggingEvent::getFormattedMessage)
         .toList();
   }
@@ -210,7 +227,6 @@ class AfterTurnTest {
     await().atMost(LIMIT).until(() -> calls.get() == 1);
     harness.tell(agent, "two");
     turns.atLeast(2);
-    await().atMost(LIMIT).until(() -> calls.get() == 2);
 
     assertThat(returned).hasValue(0);
   }
@@ -218,15 +234,9 @@ class AfterTurnTest {
   @Test
   void one_that_takes_longer_than_an_attempt_may_is_given_up_with_one_warning() {
     var calls = new AtomicInteger();
-    var timing =
-        new Timing(
-            SHORT_ATTEMPT,
-            Harnesses.QUICK.approvalPatience(),
-            Harnesses.QUICK.retryPauses(),
-            Harnesses.QUICK.pollEvery());
     var harness =
         summarized(
-            timing,
+            shortAttempts(),
             past -> {
               calls.incrementAndGet();
               waitForRelease();
@@ -241,6 +251,149 @@ class AfterTurnTest {
         .singleElement()
         .asString()
         .contains("the summaries contributor did not finish after a turn");
+  }
+
+  private void say(TellHarness<String> harness, AgentId to, int over) {
+    harness.tell(to, "input " + over);
+    turns.atLeast(over);
+  }
+
+  private static void awaitOpenTasks(AgentId of, int count) {
+    await().atMost(LIMIT).until(() -> Harnesses.openTasks(of) == count);
+  }
+
+  @Test
+  void many_that_hang_do_not_hold_up_any_turn() {
+    var calls = new AtomicInteger();
+    Set<AgentId> called = ConcurrentHashMap.newKeySet();
+    var harness =
+        summarized(past -> {
+          calls.incrementAndGet();
+          called.add(past.agentId());
+          waitForRelease();
+        });
+    var agents = Stream.generate(AgentId::random).limit(12).toList();
+
+    agents.forEach(each -> harness.tell(each, "one"));
+    turns.atLeast(12);
+    await().atMost(LIMIT).until(() -> calls.get() == 5);
+    agents.forEach(each -> harness.tell(each, "two"));
+    turns.atLeast(24);
+    // What is left for each is its work, running or waiting for a place.
+    agents.forEach(each -> awaitOpenTasks(each, 1));
+
+    assertThat(calls).hasValue(5);
+    release.countDown();
+    agents.forEach(each -> awaitOpenTasks(each, 0));
+    assertThat(called).containsExactlyInAnyOrderElementsOf(agents);
+  }
+
+  @Test
+  void it_runs_one_at_a_time_for_an_agent_on_two_servers() {
+    var type = Harnesses.freshType();
+    var calls = new AtomicInteger();
+    var running = new AtomicInteger();
+    var most = new AtomicInteger();
+    Consumer<PastTurns> work =
+        past -> {
+          calls.incrementAndGet();
+          most.accumulateAndGet(running.incrementAndGet(), Math::max);
+          waitForRelease();
+          running.decrementAndGet();
+        };
+    Customizer<HarnessConfig<String, Void>> summarizing =
+        config -> config.history(PastTurns::turns, new Working(work));
+    var servers =
+        List.of(
+            harness(type, Harnesses.QUICK, summarizing),
+            harness(type, Harnesses.QUICK, summarizing));
+
+    for (int turn = 1; turn <= 10; turn++) {
+      say(servers.get(turn % 2), agent, turn);
+    }
+    // The one that waits is all that is left, so no other is there to start beside it.
+    awaitOpenTasks(agent, 1);
+    release.countDown();
+    awaitOpenTasks(agent, 0);
+
+    assertThat(calls).hasValue(2);
+    assertThat(most).hasValue(1);
+  }
+
+  @Test
+  void turns_that_end_meanwhile_cause_one_more_call() {
+    List<Integer> seen = new CopyOnWriteArrayList<>();
+    var harness =
+        summarized(past -> {
+          seen.add(past.turns().size());
+          waitForRelease();
+        });
+
+    say(harness, agent, 1);
+    await().atMost(LIMIT).until(() -> seen.size() == 1);
+    for (int turn = 2; turn <= 4; turn++) {
+      say(harness, agent, turn);
+    }
+    awaitOpenTasks(agent, 1);
+    release.countDown();
+    awaitOpenTasks(agent, 0);
+
+    assertThat(seen).containsExactly(1, 4);
+  }
+
+  @Test
+  void one_that_throws_is_followed_by_the_next() {
+    var calls = new AtomicInteger();
+    var harness =
+        summarized(past -> {
+          if (calls.incrementAndGet() == 1) {
+            throw new IllegalStateException("once");
+          }
+        });
+
+    say(harness, agent, 1);
+    awaitOpenTasks(agent, 0);
+    say(harness, agent, 2);
+    awaitOpenTasks(agent, 0);
+
+    assertThat(calls).hasValue(2);
+  }
+
+  @Test
+  void one_cut_off_by_its_time_is_followed_by_the_next() {
+    var calls = new AtomicInteger();
+    var harness =
+        summarized(
+            shortAttempts(),
+            past -> {
+              if (calls.incrementAndGet() == 1) {
+                waitForRelease();
+              }
+            });
+
+    say(harness, agent, 1);
+    await().atMost(LIMIT).until(() -> !warnings().isEmpty());
+    awaitOpenTasks(agent, 0);
+    say(harness, agent, 2);
+    awaitOpenTasks(agent, 0);
+
+    assertThat(calls).hasValue(2);
+  }
+
+  @Test
+  void a_type_whose_name_could_be_taken_for_that_of_the_work_is_turned_away() {
+    var factory = Harnesses.factory();
+    started.add(factory);
+    var type = new AgentType(Harnesses.freshType().value() + " after turns");
+    Customizer<HarnessConfig<String, Void>> plain =
+        config ->
+            config
+                .instructions("You take notes.")
+                .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS);
+
+    assertThatThrownBy(() -> factory.create(type, String.class, plain))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("after turns");
   }
 
   /** Every task that is saved for the agent while the work is done. */
