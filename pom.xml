@@ -62,19 +62,16 @@
     <module>nessy-api</module>
     <module>nessy-backend</module>
     <module>nessy-core</module>
-    <module>nessy-engine</module>
     <module>nessy-harness</module>
     <module>nessy-summaries</module>
     <module>nessy-prompt</module>
     <module>nessy-embedding</module>
     <module>nessy-inference</module>
-    <module>nessy-spring-boot</module>
     <module>nessy-memory</module>
     <module>nessy-planning</module>
     <module>nessy-tool-mcp</module>
     <module>nessy-narration-odyssey</module>
     <module>nessy-approval</module>
-    <module>nessy-console</module>
     <module>nessy-examples</module>
     <module>nessy-coverage</module>
 
@@ -89,25 +86,13 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>25</maven.compiler.release>
-    <anthropic.version>3.27.0</anthropic.version>
-    <openai.version>5.13.0</openai.version>
     <varve.version>0.1.0</varve.version>
-    <!-- Google's Gen AI Java SDK (Gemini Developer API + Vertex AI), GA line. Current
-         release as of this module's creation (2026-08-15); see java-genai's GitHub
-         releases for newer lines. -->
-    <google-genai.version>2.8.0</google-genai.version>
     <!-- Guava, pinned only because google-genai brings it in transitively (via
          google-auth-library-oauth2-http) at 33.4.0-android, inside the range of a deserialization
          memory-allocation advisory fixed in 33.7.2. The -jre flavour because Nessy runs only on a
          full JVM, as Google's newer auth releases also choose. Remove this pin when google-genai's
          own Guava is 33.7.2 or later. -->
     <guava.version>33.8.0-jre</guava.version>
-    <!-- AWS SDK for Java v2 (bedrockruntime, Converse/ConverseStream). Managed via the SDK's
-         own BOM (like micrometer/testcontainers below) rather than a single artifact version,
-         since bedrockruntime pulls sibling AWS modules (regions, auth, sdk-core, netty-nio-client)
-         that must resolve to one consistent line. Newest stable line on Maven Central as of this
-         module's creation (2026-08-16). -->
-    <awssdk.version>2.60.0</awssdk.version>
     <jackson.version>3.3.0</jackson.version>
     <!-- jackson-annotations diverged from jackson-databind's version scheme
          starting with the 2.22 line (no patch digit) — kept as a separate
@@ -160,16 +145,6 @@
     <!-- Micrometer Tracing (agentic-o11y spec §4): the bridge from a Micrometer Observation to a
          real OpenTelemetry span, application-side only — nessy-agent never depends on this. -->
     <micrometer-tracing.version>1.8.1</micrometer-tracing.version>
-    <!-- OpenTelemetry SDK + OTLP exporters (agentic-o11y spec §4), application-side only: the
-         examples export traces over OTLP and nothing else. Logs left with the logback appender in
-         7981f66b2; bringing them back means an appender built against exactly this version. -->
-    <opentelemetry.version>1.68.0</opentelemetry.version>
-    <!-- Browser libraries as WebJars, application-side only (chat-web example). The example
-         carries webjars-locator-lite, so its page loads them by versionless paths
-         (/webjars/markdown-it/dist/...): these properties are the only place the versions live. -->
-    <markdown-it-webjar.version>14.3.2</markdown-it-webjar.version>
-    <highlightjs-webjar.version>11.12.0</highlightjs-webjar.version>
-    <lucide-webjar.version>1.66.0</lucide-webjar.version>
     <jug.version>5.2.0</jug.version>
     <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
     <hikaricp.version>7.1.0</hikaricp.version>
@@ -179,8 +154,7 @@
          here so mimeo's Postgres and the OPA tests' GenericContainer run on the same line. -->
     <testcontainers.version>2.0.5</testcontainers.version>
     <!-- Condition-based waiting for concurrency tests (S2925: no Thread.sleep in tests). Managed
-         here directly, unlike nessy-autoconfigure, which inherits the version from its own Boot
-         BOM import — nessy-console pulls no Spring BOM at all. -->
+         here directly. -->
     <awaitility.version>4.4.0</awaitility.version>
     <postgresql.version>42.7.15</postgresql.version>
     <!-- The MCP Java SDK's 2.0.0 line splits its JSON backend into a separate artifact
@@ -189,7 +163,7 @@
          to jackson3 (com.fasterxml.jackson.core's Jackson 2 line is what the rest of this
          repo, including ToolSpec's ObjectNode, is built on). -->
     <mcp-sdk.version>2.2.0</mcp-sdk.version>
-    <!-- Spring Boot, for nessy-spring-boot-starter (watchman spec §1) and the Boot examples; the
+    <!-- Spring Boot, for the modules that own tables and for nessy-narration-odyssey; the
          line Substrate and Odyssey are built on. The spring-boot-dependencies BOM is imported near
          the end of this POM's dependencyManagement; see the comment there. -->
     <spring-boot.version>4.2.1</spring-boot.version>
@@ -204,10 +178,6 @@
          reactor through artifacts this POM does not pin. spring-jdbc brings spring-core,
          spring-beans and spring-tx transitively at its own line, which is self-consistent. -->
     <spring-framework.version>7.1.1</spring-framework.version>
-    <!-- H2, in-memory, for tests only: "in memory" is a DataSource choice rather than a second
-         store implementation, so there is exactly one store per purpose and no fake that can lie
-         about what SQL does. -->
-    <h2.version>2.5.252</h2.version>
 
     <!-- Test groups the default build skips. Override to empty to run them:
          ./mvnw test -Dnessy.excludedGroups= -->
@@ -272,13 +242,7 @@
 
     <!-- Accepted findings — review-ruled, recorded in docs/superpowers ledgers.
          Config documents them; code never suppresses. -->
-    <sonar.issue.ignore.multicriteria>e1,e2,e3,e4,e5,e6,e7,e8</sonar.issue.ignore.multicriteria>
-
-    <!-- e1: engine wiring. The handlers, the dispatcher, the harness and the tool binding are
-         built once, by the factory, from their collaborators; a parameter object would name a
-         grouping that exists nowhere else and reintroduce positional hazards. -->
-    <sonar.issue.ignore.multicriteria.e1.ruleKey>java:S107</sonar.issue.ignore.multicriteria.e1.ruleKey>
-    <sonar.issue.ignore.multicriteria.e1.resourceKey>nessy-engine/**</sonar.issue.ignore.multicriteria.e1.resourceKey>
+    <sonar.issue.ignore.multicriteria>e2,e3,e4,e7,e8</sonar.issue.ignore.multicriteria>
 
     <!-- e2..e4: phantom-typed ADT markers. O is the observation type the implementations carry;
          the sealed interface names it so a Decision<O> cannot be applied to another agent's state. -->
@@ -293,15 +257,6 @@
          the Extracted arm carries one. A refusal and a fault have no value to be typed. -->
     <sonar.issue.ignore.multicriteria.e8.ruleKey>java:S2326</sonar.issue.ignore.multicriteria.e8.ruleKey>
     <sonar.issue.ignore.multicriteria.e8.resourceKey>**/Extraction.java</sonar.issue.ignore.multicriteria.e8.resourceKey>
-
-    <!-- e5: the console writes to the console. -->
-    <sonar.issue.ignore.multicriteria.e5.ruleKey>java:S106</sonar.issue.ignore.multicriteria.e5.ruleKey>
-    <sonar.issue.ignore.multicriteria.e5.resourceKey>**/ConsoleIo.java</sonar.issue.ignore.multicriteria.e5.resourceKey>
-
-    <!-- e6: a model that takes 250ms to answer is the fixture; the test measures what happens
-         while it is busy. -->
-    <sonar.issue.ignore.multicriteria.e6.ruleKey>java:S2925</sonar.issue.ignore.multicriteria.e6.ruleKey>
-    <sonar.issue.ignore.multicriteria.e6.resourceKey>**/InFlightLimitTest.java</sonar.issue.ignore.multicriteria.e6.resourceKey>
 
     <!-- e7: the lambda dereferences an array cell that is filled in after the approver is built;
          a method reference would capture null. -->
@@ -350,11 +305,6 @@
         <version>${spring-framework.version}</version>
       </dependency>
       <dependency>
-        <groupId>com.h2database</groupId>
-        <artifactId>h2</artifactId>
-        <version>${h2.version}</version>
-      </dependency>
-      <dependency>
         <groupId>io.micrometer</groupId>
         <artifactId>micrometer-bom</artifactId>
         <version>${micrometer.version}</version>
@@ -369,38 +319,9 @@
         <scope>import</scope>
       </dependency>
       <dependency>
-        <groupId>io.opentelemetry</groupId>
-        <artifactId>opentelemetry-bom</artifactId>
-        <version>${opentelemetry.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>org.webjars.npm</groupId>
-        <artifactId>markdown-it</artifactId>
-        <version>${markdown-it-webjar.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.webjars.npm</groupId>
-        <artifactId>highlightjs__cdn-assets</artifactId>
-        <version>${highlightjs-webjar.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.webjars.npm</groupId>
-        <artifactId>lucide</artifactId>
-        <version>${lucide-webjar.version}</version>
-      </dependency>
-      <dependency>
         <groupId>org.testcontainers</groupId>
         <artifactId>testcontainers-bom</artifactId>
         <version>${testcontainers.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>software.amazon.awssdk</groupId>
-        <artifactId>bom</artifactId>
-        <version>${awssdk.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -433,32 +354,7 @@
       </dependency>
       <dependency>
         <groupId>org.jwcarman.nessy</groupId>
-        <artifactId>nessy-backend-jdbc</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.jwcarman.nessy</groupId>
-        <artifactId>nessy-backend-inmemory</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.jwcarman.nessy</groupId>
         <artifactId>nessy-testing</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.jwcarman.nessy</groupId>
-        <artifactId>nessy-engine</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.jwcarman.nessy</groupId>
-        <artifactId>nessy-spring-boot-starter</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.jwcarman.nessy</groupId>
-        <artifactId>nessy-spring-boot-autoconfigure</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -470,21 +366,6 @@
         <groupId>com.zaxxer</groupId>
         <artifactId>HikariCP</artifactId>
         <version>${hikaricp.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>com.anthropic</groupId>
-        <artifactId>anthropic-java</artifactId>
-        <version>${anthropic.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>com.openai</groupId>
-        <artifactId>openai-java</artifactId>
-        <version>${openai.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>com.google.genai</groupId>
-        <artifactId>google-genai</artifactId>
-        <version>${google-genai.version}</version>
       </dependency>
       <dependency>
         <groupId>com.google.guava</groupId>
@@ -1005,7 +886,6 @@ limitations under the License.]]></inlineHeader>
                 <excludeArtifact>nessy-approval</excludeArtifact>
                 <excludeArtifact>nessy-embedding</excludeArtifact>
                 <excludeArtifact>nessy-memory</excludeArtifact>
-                <excludeArtifact>nessy-spring-boot</excludeArtifact>
                 <excludeArtifact>nessy-prompt-parent</excludeArtifact>
                 <excludeArtifact>nessy-coverage</excludeArtifact>
                 <!-- Not yet released: the harness needs Substrate, which is still a snapshot, and
@@ -1013,12 +893,7 @@ limitations under the License.]]></inlineHeader>
                 <excludeArtifact>nessy-harness</excludeArtifact>
                 <excludeArtifact>nessy-summaries</excludeArtifact>
                 <excludeArtifact>nessy-examples</excludeArtifact>
-                <excludeArtifact>nessy-example-chapter-lab</excludeArtifact>
-                <excludeArtifact>nessy-example-chat-cli</excludeArtifact>
-                <excludeArtifact>nessy-example-chat-web</excludeArtifact>
-                <excludeArtifact>nessy-example-mcp</excludeArtifact>
                 <excludeArtifact>nessy-example-policy</excludeArtifact>
-                <excludeArtifact>nessy-example-watchman</excludeArtifact>
               </excludeArtifacts>
             </configuration>
           </plugin>

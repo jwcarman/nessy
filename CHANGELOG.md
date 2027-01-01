@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- **The old engine and everything built on it are gone**: `nessy-engine`, `nessy-backend-jdbc`,
+  `nessy-backend-inmemory`, `nessy-inference-anthropic`, `nessy-inference-openai`,
+  `nessy-inference-gemini`, `nessy-inference-bedrock`, `nessy-console`, `nessy-spring-boot-starter`,
+  `nessy-spring-boot-autoconfigure`, and the examples but `policy`. `nessy-harness` runs agents, and
+  Varve talks to the models with the vendor libraries it chooses. `DefaultEmbedderFactory` and
+  `ObservedEmbedder` keep their packages and are now in `nessy-embedding-spi`.
 - **The Odyssey stream carries `Narrated`, not `Narration`.** `AgentStreams.stream` returns
   `OdysseyStream<Narrated>`. The JSON of each entry holds `agentType`, `agentId`, `event` and
   `position`, so a page reads the event from `event`, and a saved event's number from
@@ -77,19 +83,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **anthropic-java 3.27.0** (from 2.68.0), which speaks API version `2026-10-21`. Nessy sent none
-  of what that version refuses (`temperature`, `top_p`, `top_k`, a document in an assistant message,
-  citations in a user message). An empty `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` now counts as
-  unset. The SDK is licensed under Apache 2.0 from 3.0.0, where it was MIT.
 - **migratory 0.2.0**, which declares itself to [mimeo](https://github.com/jwcarman/mimeo) so a
   test template holds Nessy's tables.
 - **`JdbcBackendAutoConfiguration.NessySchema` carries its `DataSource`**, the database whose
   tables the initializers have made. It was an empty record; how it is used is unchanged.
 - **MCP Java SDK 2.2.0.**
-- **OpenAI Java SDK 5.13.0** (`openai-java`, from 4.119.0). The OpenAI adapters behave as before.
-  An application that hands Nessy its own `OpenAIClient`, or calls the SDK itself, must compile
-  against 5.x: v5 model getters return `Optional` (`xOrThrow()` is the required read), and
-  `_additionalProperties()` is now `_allProperties()`.
+- **OpenAI Java SDK 5.13.0** (`openai-java`, from 4.119.0), now used only by
+  `nessy-embedding-openai`. An application that hands it an `OpenAIClient` must compile against 5.x.
 - **Google Gen AI Java SDK 2.8.0** (was 1.75.0). The Gemini clients Nessy builds (inference and
   embedding) now call the Gemini Developer API's `v1` rather than `v1beta`, the SDK's new default.
   On `v1` the `gemini-*-latest` aliases and some `-preview` models are not served; to keep

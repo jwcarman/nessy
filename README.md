@@ -20,6 +20,12 @@
 
 An agent harness framework for Java.
 
+> **This branch is the next generation of Nessy, and it is not finished.** `nessy-harness` and
+> `nessy-summaries` replace the engine, with [Varve](https://github.com/jwcarman/varve) talking to
+> the models. The old engine, inference adapters, JDBC and in-memory backends, console, Spring Boot
+> starter and most examples are deleted here. The rest of this page and the documentation site
+> describe the released version, on `main`.
+
 ## Read the docs
 
 The [documentation site](https://jwcarman.org/nessy/) is the manual:

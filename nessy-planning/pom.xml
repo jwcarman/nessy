@@ -58,13 +58,6 @@
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
     </dependency>
-    <!-- Test only: the backend's tables, which an application always has beside these. -->
-    <dependency>
-      <groupId>org.jwcarman.nessy</groupId>
-      <artifactId>nessy-backend-jdbc</artifactId>
-      <version>${project.version}</version>
-      <scope>test</scope>
-    </dependency>
     <!-- Test only: a CodecFactory to hand the store, which is what an application's is built on. -->
     <dependency>
       <groupId>org.jwcarman.codec</groupId>

@@ -29,8 +29,8 @@
 
   <artifactId>nessy-inference</artifactId>
   <packaging>pom</packaging>
-  <name>Nessy Inference Providers</name>
-  <description>Adapters for the model providers Nessy speaks to</description>
+  <name>Nessy Inference</name>
+  <description>The inference types nessy-core still uses; Varve speaks to the models</description>
 
   <properties>
     <!-- An AGGREGATOR, not a parent: its children still inherit from nessy-parent, so their
@@ -44,10 +44,6 @@
 
   <modules>
     <module>spi</module>
-    <module>openai</module>
-    <module>anthropic</module>
-    <module>gemini</module>
-    <module>bedrock</module>
   </modules>
 
 </project>

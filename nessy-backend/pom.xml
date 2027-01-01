@@ -44,8 +44,6 @@
 
   <modules>
     <module>spi</module>
-    <module>inmemory</module>
-    <module>jdbc</module>
   </modules>
 
 </project>
