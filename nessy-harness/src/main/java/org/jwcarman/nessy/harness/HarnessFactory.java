@@ -43,10 +43,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * also by Substrate's.
  *
  * <p>No work is taken up until {@link #start()} is called: no model call, no tool, no approval, no
- * answer from a subagent, and no listener is told. Telling and asking do not wait for it, and what
- * they save waits. So a bean or a method that runs before the start must not ask and then wait for
- * the answer. A server that never starts its factory only saves, and leaves the work to those that
- * do.
+ * answer from a subagent, and no listener is told of an agent's work. Only {@link
+ * PendingAnswer#whenAnswered} listens before then, because its caller asked it to. Telling and
+ * asking do not wait for the start, and what they save waits. So a bean or a method that runs
+ * before the start must not ask and then wait for the answer. A server that never starts its
+ * factory only saves, and leaves the work to those that do.
  *
  * <p>Closing it stops the work on every harness it made. What is saved stays, and is taken up again
  * by a started factory that makes a harness of the same type.

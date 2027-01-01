@@ -46,6 +46,7 @@ import org.jwcarman.nessy.harness.Harnesses.Server;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Nothing is taken up until the factory is started. */
 @Tag("container")
@@ -205,8 +206,6 @@ class StartingTest {
     parent(first, child(first, childType, childTurns)).tell(agent, "one");
     await().atMost(LIMIT).until(() -> !inbox.isEmpty());
     first.close();
-
-    // The other agent answers on a server that does not have the one that asked it.
     var between = opened(Harnesses.server());
     child(between, childType, childTurns);
     var request = inbox.getFirst();
@@ -218,17 +217,27 @@ class StartingTest {
     between.close();
 
     var second = opened(Harnesses.unstartedServer());
-    var harness = parent(second, child(second, childType, childTurns));
-    var calls = running(harness).subagentCalls();
+    var harness = running(parent(second, child(second, childType, childTurns)));
+    var before = harness.events(agent);
+    assertThat(openCalls()).isEqualTo(1);
 
     await()
         .during(QUIET)
-        .atMost(LIMIT)
-        .until(() -> calls.listening() == 0 && turns.heard.isEmpty());
+        .atMost(Duration.ofSeconds(2))
+        .until(() -> openCalls() == 1 && harness.events(agent).equals(before));
 
     second.factory.start();
 
     turns.atLeast(1);
+    assertThat(openCalls()).isZero();
+  }
+
+  private int openCalls() {
+    return JdbcClient.create(Harnesses.dataSource())
+        .sql("SELECT count(*) FROM nessy_subagent_call WHERE agent_type = ?")
+        .param(type.value())
+        .query(Integer.class)
+        .single();
   }
 
   private AskHarness<Check, String> child(Server server, AgentType childType, Turns childTurns) {
@@ -261,6 +270,30 @@ class StartingTest {
                     OPTIONS)
                 .subagent("check", "Checks an order.", child, Approver.allow())
                 .whenTurnEnds(turns));
+  }
+
+  @Test
+  void an_answer_that_is_already_there_is_heard_before_the_start() throws InterruptedException {
+    var first = opened(Harnesses.server());
+    var asked = answering(first).ask(agent, "one");
+    assertThat(asked.await(LIMIT)).containsInstanceOf(AskOutcome.Answered.class);
+    first.close();
+
+    var second = opened(Harnesses.unstartedServer());
+    List<AskOutcome<String>> heard = new CopyOnWriteArrayList<>();
+
+    answering(second).answer(asked.id()).whenAnswered(heard::add);
+
+    await().atMost(LIMIT).until(() -> !heard.isEmpty());
+    assertThat(heard).singleElement().isInstanceOf(AskOutcome.Answered.class);
+  }
+
+  private AskHarness<String, String> answering(Server server) {
+    return server.factory.createAsk(
+        type,
+        String.class,
+        String.class,
+        config -> config.instructions("You answer.").inference(model, OPTIONS));
   }
 
   @Test
