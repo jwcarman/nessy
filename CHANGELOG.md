@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   3.x does, like every Anthropic SDK now. Anthropic's API accepts either. A custom `baseUrl` whose
   gateway or proxy reads only `X-Api-Key` must change to read `Authorization`, or the application
   hands the adapter its own client, built with `putHeader("X-Api-Key", key)`, through `client(...)`.
+- **A record pattern over `AgentEvent.ToolFailed` or `AgentCommand.ToolOutcome.Failed` has one more
+  component**, `result`, a reference to the whole of a failed tool result.
 
 ### Added
 
@@ -57,9 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conversations on `nessy-harness`: `SummarizedHistory` has a model, or your own `Summarizer`, write
   summaries of older turns after a turn ends, and shows the newer turns whole. It keeps its own
   tables.
-- **A failed tool result is kept whole.** `ToolFailed` has a new component, `result`, that refers to
-  everything the tool returned, images and files included. The model still reads the message, which
-  is cut to 1,000 characters. A record pattern over `ToolFailed` has one more component.
+- **`nessy-harness` keeps a failed tool result whole.** `AgentEvent.ToolFailed` has a new component,
+  `result`, that refers to everything the tool returned, images and files included. The model still
+  reads the message, which is cut to 1,000 characters. `nessy-engine` leaves `result` empty.
 - **`Block.Media`** (`mediaType`, base64 `data`, optional `name`): an image or document, legal in
   input and in a tool result. The Anthropic and Bedrock adapters send it as the vendor's image or
   document block, or, for a type or size the model cannot take, a short text note in its place; the

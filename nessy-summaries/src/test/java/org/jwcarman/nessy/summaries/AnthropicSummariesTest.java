@@ -183,6 +183,10 @@ class AnthropicSummariesTest {
         .forEach(
             section -> System.out.println("LIVE shown " + section.kind() + ": " + section.text()));
     assertThat(call.summaries()).extracting(Section::kind).contains("summary");
+    // Later turns' replies are still shown, so the summaries must be seen to hold it themselves.
+    assertThat(call.summaries())
+        .extracting(section -> plain(section.text()))
+        .anySatisfy(text -> assertThat(text).contains(ACCOUNT));
     assertThat(call.history()).isNotEmpty().noneMatch(turn -> input(turn).contains(ACCOUNT));
     assertThat(plain(said(last))).contains(plain(NAME), plain(ACCOUNT));
   }

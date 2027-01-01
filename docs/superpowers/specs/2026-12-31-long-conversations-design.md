@@ -152,10 +152,9 @@ cutover.
 
 ## Failed tool results are kept whole
 
-The event of a failed tool call holds its text cut to 1,000 characters, and no images or files. So the whole
-result is also stored as content, and `ToolFailed` refers to it. The short text is what the model reads.
-Failures with no result, such as a call that was never
-run, stay as they are.
+The event of a failed tool call holds its text cut to 1,000 characters, and no images or files. So the new
+harness also stores the whole result as content, and `ToolFailed` refers to it. `nessy-engine` does not. The short
+text is what the model reads. Failures with no result, such as a call that was never run, stay as they are.
 
 This changes an event of the core. It adds a field and changes no rule.
 
