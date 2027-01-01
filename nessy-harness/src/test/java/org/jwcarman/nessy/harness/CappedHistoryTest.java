@@ -212,6 +212,21 @@ class CappedHistoryTest {
     }
 
     @Test
+    void is_not_warned_about_when_a_shown_turn_has_no_size() {
+      var past =
+          new FakePast(
+              List.of(
+                  new FakeTurn(TurnId.of(1), OptionalInt.empty()),
+                  new FakeTurn(TurnId.of(2), OptionalInt.of(100))),
+              Optional.of(TurnId.of(1)),
+              OptionalInt.of(1_200));
+
+      capped(1_000).history(past);
+
+      assertThat(logged.list).isEmpty();
+    }
+
+    @Test
     void is_not_warned_about_when_the_turns_make_up_the_difference() {
       capped(1_000).history(past(10, 1, 1_050));
 

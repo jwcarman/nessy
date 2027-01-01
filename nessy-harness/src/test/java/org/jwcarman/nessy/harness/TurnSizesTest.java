@@ -250,6 +250,21 @@ class TurnSizesTest {
   }
 
   @Nested
+  class Which_call_is_the_first {
+
+    @Test
+    void a_later_rounds_size_is_never_taken_as_the_first() {
+      var sizes =
+          sizes(
+              started(10),
+              asked(10, Usage.unreported(), showing()),
+              answered(10, input(1_400), showing()));
+
+      assertThat(added(sizes, 10)).isEmpty();
+    }
+  }
+
+  @Nested
   class The_last_call {
 
     @Test

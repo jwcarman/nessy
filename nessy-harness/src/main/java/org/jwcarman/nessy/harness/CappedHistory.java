@@ -60,8 +60,12 @@ final class CappedHistory implements HistoryContributor {
     return shown.subList(first, shown.size());
   }
 
+  /** Says nothing where a shown turn has no size: what is left over without it is then unknown. */
   private void warnIfNoCutIsEnough(PastTurns past, List<PastTurn> shown, int size) {
-    int turnsTogether = shown.stream().mapToInt(turn -> turn.tokens().orElse(0)).sum();
+    if (shown.stream().anyMatch(turn -> turn.tokens().isEmpty())) {
+      return;
+    }
+    int turnsTogether = shown.stream().mapToInt(turn -> turn.tokens().getAsInt()).sum();
     if (size - turnsTogether > cap) {
       LOG.warn(
           "Without its past, a call of {} agent {} is over the cap of {} tokens: {} were reported"

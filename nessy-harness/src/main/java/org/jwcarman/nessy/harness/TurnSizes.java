@@ -16,13 +16,13 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableSet;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.Set;
+import java.util.TreeSet;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.Tokens;
 import org.jwcarman.nessy.api.TurnId;
@@ -45,7 +45,7 @@ record TurnSizes(
   private record Shown(TurnId turn, Optional<PayloadRef> instead) {}
 
   static TurnSizes of(List<TurnEvents> turns) {
-    Set<TurnId> handedOn = new HashSet<>();
+    NavigableSet<TurnId> handedOn = new TreeSet<>();
     for (TurnEvents turn : turns) {
       if (turn.over() && !turn.refused()) {
         handedOn.add(turn.id());
@@ -72,7 +72,7 @@ record TurnSizes(
   }
 
   private static OptionalInt added(
-      TurnEvents turn, Optional<TurnEvents> next, Set<TurnId> handedOn) {
+      TurnEvents turn, Optional<TurnEvents> next, NavigableSet<TurnId> handedOn) {
     var first = firstSized(turn);
     if (first.isEmpty()) {
       return OptionalInt.empty();
@@ -114,7 +114,10 @@ record TurnSizes(
 
   /** Whether the later call was shown the past of the earlier one, followed by that one's turn. */
   private static boolean samePast(
-      TurnEvents turn, TurnEvents.Call earlier, TurnEvents.Call later, Set<TurnId> handedOn) {
+      TurnEvents turn,
+      TurnEvents.Call earlier,
+      TurnEvents.Call later,
+      NavigableSet<TurnId> handedOn) {
     if (!earlier.manifest().summaries().equals(later.manifest().summaries())) {
       return false;
     }
@@ -126,13 +129,12 @@ record TurnSizes(
   }
 
   /** A run stands for the turns between its ends that are over and not refused. */
-  private static List<Shown> shown(InferenceRequestManifest manifest, Set<TurnId> handedOn) {
+  private static List<Shown> shown(
+      InferenceRequestManifest manifest, NavigableSet<TurnId> handedOn) {
     List<Shown> shown = new ArrayList<>();
     for (ShownTurns run : manifest.history()) {
-      handedOn.stream()
-          .filter(id -> id.compareTo(run.turns().from()) >= 0)
-          .filter(id -> id.compareTo(run.turns().through()) <= 0)
-          .sorted()
+      handedOn
+          .subSet(run.turns().from(), true, run.turns().through(), true)
           .forEach(id -> shown.add(new Shown(id, run.instead())));
     }
     return shown;
