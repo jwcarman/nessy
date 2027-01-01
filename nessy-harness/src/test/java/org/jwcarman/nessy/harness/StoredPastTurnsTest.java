@@ -18,12 +18,9 @@ package org.jwcarman.nessy.harness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -39,31 +36,14 @@ import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.backend.event.InferenceRequestManifest;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Turn;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class StoredPastTurnsTest {
 
-  /** Counts the statements run through it. */
-  private static final class CountingJdbcTemplate extends JdbcTemplate {
-
-    private final AtomicInteger statements = new AtomicInteger();
-
-    CountingJdbcTemplate() {
-      super(Harnesses.dataSource());
-    }
-
-    @Override
-    protected void applyStatementSettings(Statement statement) throws SQLException {
-      statements.incrementAndGet();
-      super.applyStatementSettings(statement);
-    }
-  }
-
   private final AgentId agent = AgentId.random();
   private final AgentType type = Harnesses.freshType();
-  private final CountingJdbcTemplate jdbc = new CountingJdbcTemplate();
+  private final Harnesses.CountingJdbcTemplate jdbc = new Harnesses.CountingJdbcTemplate();
   private final Contents contents = new Contents(jdbc, type, Harnesses.transactions());
   private final Transcript transcript = new Transcript(contents);
 

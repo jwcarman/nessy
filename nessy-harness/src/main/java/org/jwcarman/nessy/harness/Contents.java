@@ -23,6 +23,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -67,29 +68,6 @@ final class Contents {
     return file(agentId, DOCUMENTS.encode(new StoredDocument(document)));
   }
 
-  /**
-   * @throws IllegalStateException if it is not there, or is not a document
-   */
-  JsonNode getDocument(AgentId agentId, PayloadRef ref) {
-    JsonNode document =
-        jdbc.sql(
-                """
-                SELECT body FROM nessy_content
-                WHERE agent_type = :type AND agent_id = :agent AND hash = :hash
-                """)
-            .param("type", type.value())
-            .param("agent", agentId.value())
-            .param("hash", HEX.parseHex(ref.value()))
-            .query((row, n) -> DOCUMENTS.decode(row.getBytes("body")))
-            .optional()
-            .orElseThrow(() -> missing(ref))
-            .document();
-    if (document == null || document.isNull()) {
-      throw new IllegalStateException("the content behind " + ref + " is not a document");
-    }
-    return document;
-  }
-
   private PayloadRef file(AgentId agentId, byte[] body) {
     byte[] hash = sha256(body);
     // Said, rather than left to the connection: a pool may not commit by itself.
@@ -110,8 +88,41 @@ final class Contents {
    * @throws IllegalStateException if any of it is not there, or is a document
    */
   Map<PayloadRef, List<Block>> get(AgentId agentId, Collection<PayloadRef> refs) {
+    return read(
+        agentId,
+        refs,
+        (ref, body) -> {
+          var blocks = CODEC.decode(body).blocks();
+          if (blocks == null) {
+            throw new IllegalStateException("the content behind " + ref + " is not blocks");
+          }
+          return blocks;
+        });
+  }
+
+  /**
+   * All the documents referred to, in one query.
+   *
+   * @throws IllegalStateException if any of it is not there, or is not a document
+   */
+  Map<PayloadRef, JsonNode> getDocuments(AgentId agentId, Collection<PayloadRef> refs) {
+    return read(
+        agentId,
+        refs,
+        (ref, body) -> {
+          var document = DOCUMENTS.decode(body).document();
+          if (document == null || document.isNull()) {
+            throw new IllegalStateException("the content behind " + ref + " is not a document");
+          }
+          return document;
+        });
+  }
+
+  /** What is filed behind each reference, as {@code decoded} makes it; no query for none. */
+  private <T> Map<PayloadRef, T> read(
+      AgentId agentId, Collection<PayloadRef> refs, BiFunction<PayloadRef, byte[], T> decoded) {
     var wanted = new LinkedHashSet<>(refs);
-    Map<PayloadRef, List<Block>> found = new HashMap<>();
+    Map<PayloadRef, T> found = new HashMap<>();
     if (wanted.isEmpty()) {
       return found;
     }
@@ -125,11 +136,7 @@ final class Contents {
         .param("hashes", wanted.stream().map(ref -> HEX.parseHex(ref.value())).toList())
         .query(row -> {
           var ref = PayloadRef.of(HEX.formatHex(row.getBytes("hash")));
-          var blocks = CODEC.decode(row.getBytes("body")).blocks();
-          if (blocks == null) {
-            throw new IllegalStateException("the content behind " + ref + " is not blocks");
-          }
-          found.put(ref, blocks);
+          found.put(ref, decoded.apply(ref, row.getBytes("body")));
         });
     for (PayloadRef ref : wanted) {
       if (!found.containsKey(ref)) {

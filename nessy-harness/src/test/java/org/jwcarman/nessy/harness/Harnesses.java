@@ -18,10 +18,13 @@ package org.jwcarman.nessy.harness;
 import static org.awaitility.Awaitility.await;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import javax.sql.DataSource;
@@ -88,6 +91,22 @@ final class Harnesses {
   }
 
   private Harnesses() {}
+
+  /** Counts the statements run through it. */
+  static final class CountingJdbcTemplate extends JdbcTemplate {
+
+    final AtomicInteger statements = new AtomicInteger();
+
+    CountingJdbcTemplate() {
+      super(Harnesses.dataSource());
+    }
+
+    @Override
+    protected void applyStatementSettings(Statement statement) throws SQLException {
+      statements.incrementAndGet();
+      super.applyStatementSettings(statement);
+    }
+  }
 
   static DataSource dataSource() {
     return Shared.DATA_SOURCE;

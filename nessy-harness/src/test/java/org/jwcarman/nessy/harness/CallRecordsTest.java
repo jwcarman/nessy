@@ -174,7 +174,7 @@ class CallRecordsTest {
   }
 
   private JsonNode document(PayloadRef ref) {
-    return contents.getDocument(agent, ref);
+    return contents.getDocuments(agent, List.of(ref)).get(ref);
   }
 
   private int rows() {
@@ -195,6 +195,22 @@ class CallRecordsTest {
 
   @Nested
   class The_past_shown {
+
+    @Test
+    void is_read_with_one_query_for_the_turns_shown_differently() {
+      var turns = turns(3, Set.of());
+      var past =
+          new ShownPast(
+              List.of(),
+              List.of(differently(1, "one"), differently(2, "two"), differently(3, "three")));
+      var manifest = write(past, turns);
+      var jdbc = new Harnesses.CountingJdbcTemplate();
+      var counted = new Contents(jdbc, type, Harnesses.transactions());
+      var reader = new CallRecords(counted, new Transcript(counted), Harnesses.transactions());
+
+      assertThat(reader.past(agent, manifest, turns)).isEqualTo(past);
+      assertThat(jdbc.statements).hasValue(1);
+    }
 
     @Test
     void reads_back_as_it_was_shown() {
@@ -437,18 +453,31 @@ class CallRecordsTest {
 
     @Test
     void that_is_blocks_cannot_be_read_as_a_document() {
-      var ref = stored("words");
+      var refs = List.of(stored("words"));
 
-      assertThatThrownBy(() -> contents.getDocument(agent, ref))
+      assertThatThrownBy(() -> contents.getDocuments(agent, refs))
           .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     void that_is_not_there_cannot_be_read_as_a_document() {
-      var ref = PayloadRef.of("00");
+      var refs = List.of(PayloadRef.of("00"));
 
-      assertThatThrownBy(() -> contents.getDocument(agent, ref))
+      assertThatThrownBy(() -> contents.getDocuments(agent, refs))
           .isInstanceOf(IllegalStateException.class);
+    }
+  }
+
+  @Nested
+  class Reading_nothing {
+
+    @Test
+    void takes_no_query() {
+      var jdbc = new Harnesses.CountingJdbcTemplate();
+      var counted = new Contents(jdbc, type, Harnesses.transactions());
+
+      assertThat(counted.getDocuments(agent, List.of())).isEmpty();
+      assertThat(jdbc.statements).hasValue(0);
     }
   }
 

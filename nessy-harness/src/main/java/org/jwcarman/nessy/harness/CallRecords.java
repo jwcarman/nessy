@@ -107,12 +107,15 @@ final class CallRecords {
       }
     }
     var replayed = transcript.read(agentId, unchanged);
+    var documents =
+        contents.getDocuments(
+            agentId, manifest.history().stream().flatMap(run -> run.instead().stream()).toList());
     List<ShownPast.Shown> shown = new ArrayList<>();
     for (ShownTurns run : manifest.history()) {
       var from = run.turns().from();
       run.instead()
           .ifPresentOrElse(
-              ref -> shown.add(new ShownPast.Shown(from, turn(agentId, ref), true)),
+              ref -> shown.add(new ShownPast.Shown(from, turn(documents.get(ref)), true)),
               () ->
                   handedOn
                       .subMap(from, true, run.turns().through(), true)
@@ -134,8 +137,8 @@ final class CallRecords {
         .toList();
   }
 
-  private Turn turn(AgentId agentId, PayloadRef ref) {
-    return StoredJson.MAPPER.treeToValue(contents.getDocument(agentId, ref), Turn.class);
+  private static Turn turn(JsonNode document) {
+    return StoredJson.MAPPER.treeToValue(document, Turn.class);
   }
 
   private List<ShownTurns> runs(AgentId agentId, ShownPast past, List<TurnEvents> turns) {
