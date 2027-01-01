@@ -281,6 +281,45 @@ class TurnSizesTest {
     }
 
     @Test
+    void an_answer_that_reported_no_size_is_the_last_call() {
+      var sizes =
+          sizes(
+              started(10),
+              answered(10, input(120_000), showing(run(1, 9))),
+              started(20),
+              answered(20, Usage.unreported(), showing(run(4, 10))));
+
+      assertThat(sizes.lastInput()).isEmpty();
+      assertThat(sizes.shownFrom()).contains(TurnId.of(4));
+    }
+
+    @Test
+    void a_request_for_actions_that_reported_no_size_is_the_last_call() {
+      var sizes =
+          sizes(
+              started(10),
+              answered(10, input(120_000), showing(run(1, 9))),
+              started(20),
+              asked(20, Usage.unreported(), showing(run(4, 10))));
+
+      assertThat(sizes.lastInput()).isEmpty();
+      assertThat(sizes.shownFrom()).contains(TurnId.of(4));
+    }
+
+    @Test
+    void a_refusal_that_reported_no_size_is_the_last_call() {
+      var sizes =
+          sizes(
+              started(10),
+              answered(10, input(120_000), showing(run(1, 9))),
+              started(20),
+              refused(20, Usage.unreported(), showing(run(4, 10))));
+
+      assertThat(sizes.lastInput()).isEmpty();
+      assertThat(sizes.shownFrom()).contains(TurnId.of(4));
+    }
+
+    @Test
     void where_nothing_ever_reported_the_last_call_says_where_the_past_began() {
       var sizes =
           sizes(

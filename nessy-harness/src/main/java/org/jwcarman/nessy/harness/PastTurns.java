@@ -43,11 +43,16 @@ public interface PastTurns {
   List<PastTurn> last(int count);
 
   /**
-   * The oldest turn shown in the last model call. A call that showed no past began with its own
-   * turn. Empty before the agent's first call.
+   * The oldest turn shown in the model call that {@link #lastInput} is the size of, or in the last
+   * call of all where that is empty. A call that showed no past began with its own turn. Empty
+   * before the agent's first call.
    */
   Optional<TurnId> shownFrom();
 
-  /** How big the vendor said that call was. Empty when no call's size was ever reported. */
+  /**
+   * How big the vendor said the last call was that got a response from the model or had its size
+   * reported. A call that failed with no size is passed over. Empty when that call has no reported
+   * size, or there is no such call: turns are then to be counted.
+   */
   OptionalInt lastInput();
 }

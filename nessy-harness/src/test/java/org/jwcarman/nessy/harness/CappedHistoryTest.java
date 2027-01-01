@@ -22,6 +22,8 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -34,7 +36,15 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.PayloadRef;
+import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.Usage;
+import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.backend.event.InferenceRequestManifest;
+import org.jwcarman.nessy.backend.event.InferenceRequestManifest.ShownTurns;
+import org.jwcarman.nessy.backend.event.InferenceRequestManifest.TurnRange;
+import org.jwcarman.nessy.inference.Failure;
 import org.jwcarman.varve.Turn;
 import org.slf4j.LoggerFactory;
 
@@ -82,6 +92,71 @@ class CappedHistoryTest {
 
   private static PastTurns past(int count, int shownFrom, int lastInput) {
     return new FakePast(turns(count), Optional.of(TurnId.of(shownFrom)), OptionalInt.of(lastInput));
+  }
+
+  /** The past as it is read from these events. No turn's words are asked for. */
+  private static PastTurns stored(List<AgentEvent> events) {
+    return new StoredPastTurns(
+        new AgentType("fake"), AgentId.random(), TurnEvents.split(events), null);
+  }
+
+  /** One turn of one call, which showed all the turns before it. */
+  private static List<AgentEvent> answeredTurn(long turn, Usage usage) {
+    return List.of(
+        started(turn),
+        new AgentEvent.InferenceAnswered(
+            Seq.of(turn * 2 + 1),
+            TurnId.of(turn),
+            PayloadRef.of("ref"),
+            false,
+            usage,
+            Optional.of(showing(1, turn - 1))));
+  }
+
+  /** One turn whose only call showed these turns and failed, with no size reported. */
+  private static List<AgentEvent> failedTurn(long turn, long from, long through) {
+    return List.of(
+        started(turn),
+        new AgentEvent.InferenceFailed(
+            Seq.of(turn * 2 + 1),
+            TurnId.of(turn),
+            new Failure.Unknown("lost"),
+            Usage.unreported(),
+            Optional.of(showing(from, through))));
+  }
+
+  private static AgentEvent started(long turn) {
+    return new AgentEvent.TurnStarted(
+        Seq.of(turn * 2),
+        TurnId.of(turn),
+        PayloadRef.of("ref"),
+        "String",
+        Instant.EPOCH,
+        Instant.EPOCH);
+  }
+
+  /** A record of a call that showed these turns, or none where they end before they begin. */
+  private static InferenceRequestManifest showing(long from, long through) {
+    var history =
+        through < from
+            ? List.<ShownTurns>of()
+            : List.of(
+                new ShownTurns(
+                    new TurnRange(TurnId.of(from), TurnId.of(through)), Optional.empty()));
+    var ref = PayloadRef.of("ref");
+    return new InferenceRequestManifest(
+        "1",
+        ref,
+        ref,
+        Optional.empty(),
+        ref,
+        Optional.empty(),
+        Optional.empty(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        history);
   }
 
   private static PastTurns unsized(int count, int shownFrom) {
@@ -169,6 +244,32 @@ class CappedHistoryTest {
     @Test
     void forty_one_become_the_newest_twenty() {
       assertThat(ids(capped(1_000).history(unsized(41, 1)))).isEqualTo(range(22, 41));
+    }
+
+    @Test
+    void turns_are_counted_again_once_a_vendor_stops_reporting_sizes() {
+      var events = new ArrayList<AgentEvent>();
+      events.addAll(answeredTurn(1, Usage.of("script", 900, 10)));
+      for (int turn = 2; turn <= 41; turn++) {
+        events.addAll(answeredTurn(turn, Usage.unreported()));
+      }
+      assertThat(ids(capped(1_000).history(stored(events)))).isEqualTo(range(22, 41));
+    }
+
+    @Test
+    void a_failed_call_after_a_cut_by_counting_does_not_cut_again_once_sizes_have_stopped() {
+      var events = new ArrayList<AgentEvent>();
+      events.addAll(answeredTurn(1, Usage.of("script", 900, 10)));
+      for (int turn = 2; turn <= 41; turn++) {
+        events.addAll(answeredTurn(turn, Usage.unreported()));
+      }
+      var cut = capped(1_000).history(stored(events));
+      events.addAll(failedTurn(42, ids(cut).getFirst(), 41));
+
+      var next = capped(1_000).history(stored(events));
+
+      assertThat(ids(cut)).isEqualTo(range(22, 41));
+      assertThat(ids(next)).isEqualTo(range(22, 42));
     }
 
     @Test

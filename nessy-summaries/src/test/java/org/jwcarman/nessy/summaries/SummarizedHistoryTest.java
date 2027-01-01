@@ -340,6 +340,33 @@ class SummarizedHistoryTest {
     }
 
     @Test
+    void a_vendor_that_stops_reporting_sizes_leaves_the_agent_covered() {
+      var harness = harness(history().limit(1000));
+      for (int turn = 1; turn <= 30; turn++) {
+        say(harness);
+        settle();
+      }
+      var before = stored(type, agent).through().orElseThrow();
+      model.reporting = false;
+
+      for (int turn = 1; turn <= 100; turn++) {
+        say(harness);
+        settle();
+      }
+
+      assertThat(stored(type, agent).through())
+          .hasValueSatisfying(through -> assertThat(through).isGreaterThan(before));
+      assertThat(model.shown)
+          .allSatisfy(call -> assertThat(call.history()).hasSizeLessThanOrEqualTo(40));
+      // A call that cuts by counting says so, until its turn is over and they are summarized.
+      assertThat(model.shown.stream().filter(call -> leftOut(call)).count()).isBetween(1L, 10L);
+      assertThat(model.shown)
+          .filteredOn(call -> !leftOut(call))
+          .isNotEmpty()
+          .allSatisfy(call -> assertThat(covered(call)).isEqualTo(upTo(number(call.activeTurn()))));
+    }
+
+    @Test
     void an_old_agent_is_caught_up_with_a_piece_at_a_time() {
       var plain = harness(config -> config.history(past -> past.turns()));
       for (int turn = 1; turn <= 200; turn++) {

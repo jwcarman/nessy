@@ -32,6 +32,9 @@ final class SizedModel implements InferenceProvider {
 
   final List<InferenceContext> shown = new CopyOnWriteArrayList<>();
 
+  /** Whether it says how big a call was. A vendor may stop. */
+  volatile boolean reporting = true;
+
   @Override
   public String vendor() {
     return "script";
@@ -47,7 +50,13 @@ final class SizedModel implements InferenceProvider {
     shown.add(context);
     var none = OptionalInt.empty();
     var usage =
-        new Usage("script", OptionalInt.of(tokens(context)), OptionalInt.of(2), none, none, none);
+        new Usage(
+            "script",
+            reporting ? OptionalInt.of(tokens(context)) : none,
+            OptionalInt.of(2),
+            none,
+            none,
+            none);
     return new InferenceResult.Answer(List.of(new Block.Text("noted")), usage);
   }
 

@@ -26,8 +26,12 @@ import org.jwcarman.nessy.backend.event.InferenceRequestManifest;
 /** One turn's events, oldest first, the one that started it included. */
 record TurnEvents(TurnId id, List<AgentEvent> events) {
 
-  /** A model call that left a record of what it was shown. */
-  record Call(TurnId turn, Usage usage, InferenceRequestManifest manifest) {}
+  /**
+   * A model call that left a record of what it was shown.
+   *
+   * @param responded whether the model answered, asked for actions or refused
+   */
+  record Call(TurnId turn, Usage usage, InferenceRequestManifest manifest, boolean responded) {}
 
   TurnEvents {
     events = List.copyOf(events);
@@ -81,11 +85,11 @@ record TurnEvents(TurnId id, List<AgentEvent> events) {
 
   private Optional<Call> call(AgentEvent event) {
     return switch (event) {
-      case AgentEvent.InferenceAnswered e -> call(e.usage(), e.manifest());
-      case AgentEvent.InferenceRefused e -> call(e.usage(), e.manifest());
-      case AgentEvent.InferenceFailed e -> call(e.usage(), e.manifest());
-      case AgentEvent.InferenceAttempted e -> call(e.usage(), e.manifest());
-      case AgentEvent.ActionsRequested e -> call(e.usage(), e.manifest());
+      case AgentEvent.InferenceAnswered e -> call(e.usage(), e.manifest(), true);
+      case AgentEvent.InferenceRefused e -> call(e.usage(), e.manifest(), true);
+      case AgentEvent.InferenceFailed e -> call(e.usage(), e.manifest(), false);
+      case AgentEvent.InferenceAttempted e -> call(e.usage(), e.manifest(), false);
+      case AgentEvent.ActionsRequested e -> call(e.usage(), e.manifest(), true);
       case AgentEvent.TurnStarted _,
           AgentEvent.TurnStopped _,
           AgentEvent.ToolApproved _,
@@ -99,7 +103,8 @@ record TurnEvents(TurnId id, List<AgentEvent> events) {
     };
   }
 
-  private Optional<Call> call(Usage usage, Optional<InferenceRequestManifest> manifest) {
-    return manifest.map(shown -> new Call(id, usage, shown));
+  private Optional<Call> call(
+      Usage usage, Optional<InferenceRequestManifest> manifest, boolean responded) {
+    return manifest.map(shown -> new Call(id, usage, shown, responded));
   }
 }

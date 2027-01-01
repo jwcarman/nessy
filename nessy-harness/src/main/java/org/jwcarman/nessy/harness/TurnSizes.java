@@ -34,9 +34,11 @@ import org.jwcarman.nessy.backend.event.InferenceRequestManifest.ShownTurns;
  * Sizes as the vendor reported them.
  *
  * @param added what each turn added, where it can be told
- * @param shownFrom the oldest turn shown in the call that {@code lastInput} is the size of, which
- *     is the call's own turn when it showed no past; empty before the first call
- * @param lastInput the size of the last call whose size was reported
+ * @param shownFrom the oldest turn shown in the call that {@code lastInput} is the size of, or in
+ *     the last call of all where {@code lastInput} is empty. It is the call's own turn when it
+ *     showed no past, and empty before the first call
+ * @param lastInput the size of the last call that got a response from the model or had its size
+ *     reported. Empty when that call has no reported size, or there is no such call
  */
 record TurnSizes(
     Map<TurnId, OptionalInt> added, Optional<TurnId> shownFrom, OptionalInt lastInput) {
@@ -60,15 +62,14 @@ record TurnSizes(
 
     List<TurnEvents.Call> calls = new ArrayList<>();
     turns.forEach(turn -> calls.addAll(turn.calls()));
-    var last =
-        calls.reversed().stream()
-            .filter(TurnSizes::sized)
-            .findFirst()
-            .or(() -> calls.reversed().stream().findFirst());
-    return new TurnSizes(
-        added,
-        last.map(TurnSizes::from),
-        last.map(call -> count(call.usage().inputTokens())).orElse(OptionalInt.empty()));
+    // A call that failed with no size says nothing of whether the vendor still reports them.
+    var telling =
+        calls.reversed().stream().filter(call -> call.responded() || sized(call)).findFirst();
+    var lastInput =
+        telling.map(call -> count(call.usage().inputTokens())).orElse(OptionalInt.empty());
+    // Where turns are counted, a failed call counts: it may be the one that showed a cut.
+    var shown = lastInput.isPresent() ? telling : calls.reversed().stream().findFirst();
+    return new TurnSizes(added, shown.map(TurnSizes::from), lastInput);
   }
 
   private static OptionalInt added(

@@ -37,8 +37,9 @@ public interface HistoryContributor {
    *
    * <p>The past goes on from the oldest turn shown in the last call, until the vendor reports more
    * than {@code tokens} input tokens for a call. Then the oldest turns are left out until the next
-   * call should come to about half of {@code tokens}. The last turn always stays. While no size has
-   * been reported, turns are counted instead: past 40, the newest 20 are shown.
+   * call should come to about half of {@code tokens}. The last turn always stays. While the vendor
+   * reports no size, whether it never did or has stopped, turns are counted instead: past 40, the
+   * newest 20 are shown.
    *
    * @param tokens the cap, which is more than zero
    */
