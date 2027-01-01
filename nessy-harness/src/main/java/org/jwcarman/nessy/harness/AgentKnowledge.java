@@ -17,7 +17,6 @@ package org.jwcarman.nessy.harness;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jwcarman.nessy.api.AgentId;
@@ -139,11 +138,11 @@ final class AgentKnowledge<I, F> {
    * or to choose with it.
    *
    * @param turnBegan the event that started the turn
-   * @param inContext the turns the model is shown, the one under way included
+   * @param past the turns before it whose facts are told of
    * @throws FactFamily.UnreadableFact from here or from what is returned, if a fact that is needed
    *     cannot be read
    */
-  Reading reading(AgentId agentId, TurnId turn, Seq turnBegan, Set<TurnId> inContext) {
+  Reading reading(AgentId agentId, TurnId turn, Seq turnBegan, List<FactLog.Span> past) {
     boolean choosing = bindings.anyHidden();
     if (renderer == null && !choosing) {
       return NOTHING;
@@ -158,8 +157,7 @@ final class AgentKnowledge<I, F> {
           return Optional.empty();
         }
         var text =
-            renderer.render(
-                new Known<>(log.known(event)), log.refuted(event, turnBegan, inContext));
+            renderer.render(new Known<>(log.known(event)), log.refuted(event, turnBegan, past));
         return text.isBlank() ? Optional.empty() : Optional.of(new Section(KIND, text));
       }
 

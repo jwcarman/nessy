@@ -89,28 +89,18 @@ final class ShownContext {
   }
 
   /**
-   * The turns whose facts are told of: those shown and the one under way. A summary may repeat a
+   * The turns before the one under way whose facts are told of: those shown. A summary may repeat a
    * fact from any turn, so with summaries it is every turn that was not refused.
    */
-  private static Set<TurnId> factsFrom(TurnId turn, List<AgentEvent> events, ShownPast past) {
-    if (past.summarized()) {
-      return notRefused(events);
-    }
-    return Stream.concat(past.turns().stream().map(ShownPast.Shown::id), Stream.of(turn))
-        .collect(Collectors.toSet());
-  }
-
-  private static Set<TurnId> notRefused(List<AgentEvent> events) {
-    var refused =
-        events.stream()
-            .filter(AgentEvent.InferenceRefused.class::isInstance)
-            .map(event -> ((AgentEvent.InferenceRefused) event).turn())
-            .collect(Collectors.toSet());
-    return events.stream()
-        .filter(AgentEvent.TurnStarted.class::isInstance)
-        .map(event -> ((AgentEvent.TurnStarted) event).turn())
-        .filter(turn -> !refused.contains(turn))
-        .collect(Collectors.toSet());
+  private static List<FactLog.Span> factsFrom(
+      TurnId turn, List<AgentEvent> events, ShownPast past) {
+    var shown = past.turns().stream().map(ShownPast.Shown::id).collect(Collectors.toSet());
+    return TurnEvents.split(events).stream()
+        .filter(each -> !each.id().equals(turn))
+        .filter(each -> past.summarized() ? !each.refused() : shown.contains(each.id()))
+        .map(
+            each -> new FactLog.Span(each.events().getFirst().seq(), each.events().getLast().seq()))
+        .toList();
   }
 
   /** The names of the tools called in the turns the model is shown, in the order first called. */

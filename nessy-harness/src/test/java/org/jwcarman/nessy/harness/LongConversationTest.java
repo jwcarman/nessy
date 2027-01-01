@@ -870,29 +870,32 @@ class LongConversationTest {
 
     private final ScriptedModel model = new ScriptedModel(context -> Samples.answer("done"));
 
+    private TellHarness<String> returning(Customizer<HarnessConfig<String, ReturnFact>> history) {
+      return start()
+          .create(
+              type,
+              String.class,
+              ReturnFact.class,
+              config -> {
+                config
+                    .instructions("You take returns.")
+                    .inference(model, OPTIONS)
+                    .whenTurnEnds(turns)
+                    .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString))
+                    .factsFromInput((input, context) -> {
+                      if (input.equals("confirm")) {
+                        context.establish(new OrderConfirmed("A-1"));
+                      } else if (input.equals("cancel")) {
+                        context.refute(new OrderConfirmed("A-1"));
+                      }
+                    });
+                history.customize(config);
+              });
+    }
+
     private List<Section> stateOfTheThirdTurn(
         Customizer<HarnessConfig<String, ReturnFact>> history) {
-      var harness =
-          start()
-              .create(
-                  type,
-                  String.class,
-                  ReturnFact.class,
-                  config -> {
-                    config
-                        .instructions("You take returns.")
-                        .inference(model, OPTIONS)
-                        .whenTurnEnds(turns)
-                        .knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString))
-                        .factsFromInput((input, context) -> {
-                          if (input.equals("confirm")) {
-                            context.establish(new OrderConfirmed("A-1"));
-                          } else if (input.equals("cancel")) {
-                            context.refute(new OrderConfirmed("A-1"));
-                          }
-                        });
-                    history.customize(config);
-                  });
+      var harness = returning(history);
       say(harness, "confirm");
       say(harness, "cancel");
       say(harness, "and now");
@@ -903,6 +906,20 @@ class LongConversationTest {
     void is_told_of_while_the_turn_that_saw_it_is_shown() {
       assertThat(stateOfTheThirdTurn(config -> config.history(past -> past.turns())))
           .containsExactly(NO_LONGER);
+    }
+
+    @Test
+    void is_told_of_while_any_turn_that_read_it_is_shown() {
+      var harness = returning(config -> config.history(past -> past.last(1)));
+      say(harness, "confirm");
+      say(harness, "is it confirmed");
+      assertThat(model.shown.getLast().state())
+          .containsExactly(new Section("knowledge", new OrderConfirmed("A-1").toString()));
+
+      say(harness, "cancel");
+
+      assertThat(inputs(model.shown.getLast())).containsExactly("is it confirmed");
+      assertThat(model.shown.getLast().state()).containsExactly(NO_LONGER);
     }
 
     @Test

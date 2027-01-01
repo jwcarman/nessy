@@ -20,7 +20,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -66,6 +65,15 @@ class FactLogTest {
     return new Row<>(
         () -> family.read("NoSuchFact", new byte[0]), FIRST, Seq.of(2), Optional.empty(), cleared);
   }
+
+  private static FactLog.Span span(long began, long last) {
+    return new FactLog.Span(Seq.of(began), Seq.of(last));
+  }
+
+  /** The turns that TurnId 1 and TurnId 10 name. */
+  private static final FactLog.Span FIRST_TURN = span(1, 9);
+
+  private static final FactLog.Span SECOND_TURN = span(10, 14);
 
   @SafeVarargs
   private static FactLog<ReturnFact> log(Row<ReturnFact>... rows) {
@@ -119,35 +127,53 @@ class FactLogTest {
 
     @Test
     void is_not_given_before_it_is_refuted() {
-      assertThat(log.refuted(Seq.of(11), Seq.of(10), Set.of(FIRST))).isEmpty();
+      assertThat(log.refuted(Seq.of(11), Seq.of(10), List.of(FIRST_TURN))).isEmpty();
     }
 
     @Test
     void is_given_while_the_turn_that_established_it_is_in_the_context() {
-      assertThat(log.refuted(Seq.of(25), Seq.of(20), Set.of(FIRST))).containsExactly(DAMAGED);
+      assertThat(log.refuted(Seq.of(25), Seq.of(20), List.of(FIRST_TURN))).containsExactly(DAMAGED);
     }
 
     @Test
     void is_not_given_once_that_turn_has_left_the_context() {
-      assertThat(log.refuted(Seq.of(25), Seq.of(20), Set.of(SECOND))).isEmpty();
+      assertThat(log.refuted(Seq.of(25), Seq.of(20), List.of(span(13, 19)))).isEmpty();
     }
 
     @Test
     void is_given_if_it_was_known_when_the_turn_began_though_its_own_turn_is_not_there() {
-      assertThat(log.refuted(Seq.of(15), Seq.of(10), Set.of())).containsExactly(DAMAGED);
-    }
-
-    @Test
-    void is_not_given_if_it_was_established_after_the_turn_began_by_a_turn_that_is_not_there() {
-      assertThat(log.refuted(Seq.of(15), Seq.of(2), Set.of())).isEmpty();
+      assertThat(log.refuted(Seq.of(15), Seq.of(10), List.of())).containsExactly(DAMAGED);
     }
 
     @Test
     void is_not_given_once_it_is_established_again() {
       var again = log(refuted(DAMAGED, FIRST, 3, 12), row(DAMAGED, SECOND, 14));
 
-      assertThat(again.refuted(Seq.of(13), Seq.of(10), Set.of(FIRST))).containsExactly(DAMAGED);
-      assertThat(again.refuted(Seq.of(14), Seq.of(10), Set.of(FIRST))).isEmpty();
+      assertThat(again.refuted(Seq.of(13), Seq.of(10), List.of(FIRST_TURN)))
+          .containsExactly(DAMAGED);
+      assertThat(again.refuted(Seq.of(14), Seq.of(10), List.of(FIRST_TURN))).isEmpty();
+    }
+
+    @Test
+    void is_given_if_it_was_known_only_in_the_middle_of_a_shown_turn() {
+      var brief = log(refuted(DAMAGED, FIRST, 12, 13));
+
+      assertThat(brief.refuted(Seq.of(25), Seq.of(20), List.of(SECOND_TURN)))
+          .containsExactly(DAMAGED);
+    }
+
+    @Test
+    void is_not_given_if_the_event_that_began_the_shown_turn_refuted_it() {
+      var atTheStart = log(refuted(DAMAGED, FIRST, 3, 10));
+
+      assertThat(atTheStart.refuted(Seq.of(25), Seq.of(20), List.of(SECOND_TURN))).isEmpty();
+    }
+
+    @Test
+    void is_not_given_if_it_was_known_only_before_every_shown_turn() {
+      var earlier = log(refuted(DAMAGED, FIRST, 3, 7));
+
+      assertThat(earlier.refuted(Seq.of(25), Seq.of(20), List.of(SECOND_TURN))).isEmpty();
     }
 
     @Test
@@ -158,7 +184,7 @@ class FactLogTest {
               refuted(ORDER, FIRST, 3, 5),
               refuted(DAMAGED, SECOND, 11, 13));
 
-      assertThat(several.refuted(Seq.of(20), Seq.of(15), Set.of(FIRST, SECOND)))
+      assertThat(several.refuted(Seq.of(20), Seq.of(15), List.of(FIRST_TURN, SECOND_TURN)))
           .containsExactly(ORDER, DAMAGED);
     }
   }
@@ -175,12 +201,12 @@ class FactLogTest {
     @Test
     void neither_known_nor_refuted_facts_are_given() {
       assertThat(log.knownNow()).isEmpty();
-      assertThat(log.refuted(Seq.of(8), Seq.of(1), Set.of(FIRST))).isEmpty();
+      assertThat(log.refuted(Seq.of(8), Seq.of(1), List.of(FIRST_TURN))).isEmpty();
     }
 
     @Test
     void what_was_refuted_is_still_given_as_of_before_it() {
-      assertThat(log.refuted(Seq.of(7), Seq.of(1), Set.of(FIRST))).containsExactly(DAMAGED);
+      assertThat(log.refuted(Seq.of(7), Seq.of(1), List.of(FIRST_TURN))).containsExactly(DAMAGED);
     }
 
     @Test
@@ -191,7 +217,7 @@ class FactLogTest {
                   () -> DAMAGED, FIRST, Seq.of(2), Optional.of(Seq.of(8)), Optional.of(Seq.of(8))));
 
       assertThat(both.known(Seq.of(8))).isEmpty();
-      assertThat(both.refuted(Seq.of(8), Seq.of(1), Set.of(FIRST))).isEmpty();
+      assertThat(both.refuted(Seq.of(8), Seq.of(1), List.of(FIRST_TURN))).isEmpty();
     }
   }
 
@@ -217,7 +243,7 @@ class FactLogTest {
                   Optional.of(Seq.of(4)),
                   Optional.empty()));
 
-      assertThat(log.refuted(Seq.of(20), Seq.of(15), Set.of(SECOND))).isEmpty();
+      assertThat(log.refuted(Seq.of(20), Seq.of(15), List.of(SECOND_TURN))).isEmpty();
     }
 
     @Test

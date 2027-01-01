@@ -21,7 +21,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -50,6 +49,9 @@ class FactsTest {
   private static final ReturnFact VERIFIED = new CustomerVerified();
 
   private static final TurnId TURN = TurnId.of(1);
+
+  /** The events of that turn. */
+  private static final FactLog.Span TURN_EVENTS = new FactLog.Span(Seq.of(1), Seq.of(2));
 
   private final JdbcTemplate operations = new JdbcTemplate(Harnesses.dataSource());
   private final AgentType type = Harnesses.freshType();
@@ -199,7 +201,7 @@ class FactsTest {
 
       assertThat(log.knownNow()).containsExactly(DAMAGED);
       assertThat(log.known(Seq.of(4))).containsExactly(ORDER, DAMAGED);
-      assertThat(log.refuted(Seq.of(5), Seq.of(4), Set.of(TURN))).containsExactly(ORDER);
+      assertThat(log.refuted(Seq.of(5), Seq.of(4), List.of(TURN_EVENTS))).containsExactly(ORDER);
     }
 
     @Test
@@ -248,7 +250,7 @@ class FactsTest {
       assertThat(log.rows()).hasSize(3);
       assertThat(log.rows().getFirst().refutedAt()).contains(Seq.of(7));
       assertThat(log.knownNow()).containsExactly(UNWANTED, DAMAGED);
-      assertThat(log.refuted(Seq.of(7), Seq.of(6), Set.of(TURN))).isEmpty();
+      assertThat(log.refuted(Seq.of(7), Seq.of(6), List.of(TURN_EVENTS))).isEmpty();
     }
 
     @Test
@@ -291,8 +293,8 @@ class FactsTest {
 
       var log = facts.read(agent);
 
-      assertThat(log.refuted(Seq.of(8), Seq.of(4), Set.of(TURN))).containsExactly(ORDER);
-      assertThat(log.refuted(Seq.of(9), Seq.of(4), Set.of(TURN))).isEmpty();
+      assertThat(log.refuted(Seq.of(8), Seq.of(4), List.of(TURN_EVENTS))).containsExactly(ORDER);
+      assertThat(log.refuted(Seq.of(9), Seq.of(4), List.of(TURN_EVENTS))).isEmpty();
     }
 
     @Test

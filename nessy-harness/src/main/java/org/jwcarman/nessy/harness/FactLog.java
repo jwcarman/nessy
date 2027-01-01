@@ -18,7 +18,6 @@ package org.jwcarman.nessy.harness;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jwcarman.nessy.api.Seq;
@@ -67,6 +66,16 @@ record FactLog<F>(List<Row<F>> rows) {
     }
   }
 
+  /** The events a turn runs over, from the one that began it to its last. */
+  record Span(Seq began, Seq last) {
+
+    /** Whether the fact was known at some point during these events. */
+    private boolean saw(Row<?> row) {
+      return Row.reached(row.establishedAt(), last)
+          && row.refutedAt().filter(refuted -> Row.reached(refuted, began)).isEmpty();
+    }
+  }
+
   FactLog {
     rows = List.copyOf(rows);
   }
@@ -84,15 +93,19 @@ record FactLog<F>(List<Row<F>> rows) {
   }
 
   /**
-   * The facts to say are no longer so: refuted by then, not cleared and not known again, and either
-   * established in a turn of the context or known when the turn began. They are in the order they
-   * were refuted, each equal fact once.
+   * The facts to say are no longer so: refuted by then, not cleared and not known again, and known
+   * at some point during a turn of the context. They are in the order they were refuted, each equal
+   * fact once.
+   *
+   * @param turnBegan the event that began the turn under way, which so far runs to {@code at}
+   * @param past the turns of the context before it
    */
-  List<F> refuted(Seq at, Seq turnBegan, Set<TurnId> inContext) {
+  List<F> refuted(Seq at, Seq turnBegan, List<Span> past) {
     List<F> known = known(at);
+    var underWay = new Span(turnBegan, at);
     return rows.stream()
         .filter(row -> row.refutedBy(at) && !row.clearedBy(at))
-        .filter(row -> inContext.contains(row.turn()) || row.knownAt(turnBegan))
+        .filter(row -> underWay.saw(row) || past.stream().anyMatch(turn -> turn.saw(row)))
         .sorted(Comparator.comparing((Row<F> row) -> row.refutedAt().orElseThrow()))
         .map(row -> row.fact().get())
         .filter(fact -> !known.contains(fact))
