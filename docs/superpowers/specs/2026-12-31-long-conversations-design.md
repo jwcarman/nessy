@@ -204,6 +204,9 @@ With a limit of 100,000:
 7. **When it keeps failing.** At twice the limit, the oldest turns not summarized are left out by the default
    rule from part one: cut in steps, with a line that says so. A later summary can still fill the gap.
 
+The line stands after the summaries: *Some turns between these summaries and what follows are not shown.* Where there is
+no summary yet, it is the line from part one: *Earlier turns of this conversation are not shown.*
+
 The timeline has two exceptions: turns left out by rule 7 until they are summarized, and refused turns.
 
 The model has to be able to read more than twice the limit. The limit is logged at startup.

@@ -42,6 +42,13 @@ import org.jwcarman.varve.Turn;
  */
 final class Timelines {
 
+  /**
+   * Says that turns are missing, where nothing is summarized yet. It reads as the harness's own
+   * line does.
+   */
+  private static final Section NONE_SUMMARIZED =
+      new Section("earlier-turns", "Earlier turns of this conversation are not shown.");
+
   /** Says that some turns are neither summarized nor shown. */
   private static final Section LEFT_OUT =
       new Section(
@@ -143,12 +150,15 @@ final class Timelines {
         : unsummarized(past, timeline);
   }
 
-  /** The summaries, and a line after them if {@link #history} leaves out an unsummarized turn. */
+  /**
+   * The summaries, and a line after them if {@link #history} leaves out an unsummarized turn. With
+   * no summary yet, the line says only that earlier turns are not shown.
+   */
   List<Section> summaries(PastTurns past, Timeline timeline) {
     var sections = new ArrayList<Section>();
     timeline.summaries().forEach(it -> sections.add(new Section("summary", it.text())));
     if (history(past, timeline).size() < unsummarized(past, timeline).size()) {
-      sections.add(LEFT_OUT);
+      sections.add(timeline.summaries().isEmpty() ? NONE_SUMMARIZED : LEFT_OUT);
     }
     return sections;
   }

@@ -51,6 +51,9 @@ class TimelinesTest {
       new Section(
           "earlier-turns", "Some turns between these summaries and what follows are not shown.");
 
+  private static final Section NONE_SUMMARIZED =
+      new Section("earlier-turns", "Earlier turns of this conversation are not shown.");
+
   private final Timelines rules = new Timelines(1000);
 
   private static Written written(long from, long through, String text) {
@@ -253,7 +256,7 @@ class TimelinesTest {
 
       assertThat(capped).hasSizeLessThan(10);
       assertThat(rules.history(past, nothing())).isEqualTo(capped);
-      assertThat(rules.summaries(past, nothing())).containsExactly(LINE);
+      assertThat(rules.summaries(past, nothing())).containsExactly(NONE_SUMMARIZED);
     }
 
     @Test
@@ -278,7 +281,7 @@ class TimelinesTest {
       var past = Pasts.of(10, 100).called(5, 500);
 
       assertThat(numbers(rules.history(past, nothing()))).isEqualTo(range(5, 10));
-      assertThat(rules.summaries(past, nothing())).containsExactly(LINE);
+      assertThat(rules.summaries(past, nothing())).containsExactly(NONE_SUMMARIZED);
     }
 
     @Test
