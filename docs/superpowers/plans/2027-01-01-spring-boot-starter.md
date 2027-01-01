@@ -1,5 +1,7 @@
 # Spring Boot Starter Implementation Plan
 
+> **On hold after Task 2.** Tasks 3 to 8 are to be reworked for `2027-01-01-harness-builder-design.md` once that is built. Do not carry them out as written.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A Spring Boot application gets working agents from one dependency, a few properties and one bean for each kind of agent, and stops within a bounded time.
