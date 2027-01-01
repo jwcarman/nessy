@@ -20,7 +20,7 @@ spec says so now.
 
 ## Decided here, where the spec left it open
 
-- **`lastInput` and `shownFrom` describe the same call:** the last one whose size the vendor reported, or the last one of all if none ever was. Otherwise a call that failed after a cut would make the next turn cut again.
+- **`lastInput` and `shownFrom` describe the same call:** the last one that got a response from the model or whose size the vendor reported, or the last one of all if there is none. (Until the review of Task 8 it was the last one with a size, so a vendor that stopped reporting sizes stopped all cutting.) Otherwise a call that failed after a cut would make the next turn cut again.
 - **`shownFrom` is the call's own turn when it showed no past.** So it is empty only before an agent's first call.
 - **The line about earlier turns is added when any turn handed to the contributor was not shown.** Refused turns are never handed over, so leaving them out adds no line.
 - **The line is recorded as a summary**, since that is where the model sees it. Its kind is `earlier-turns`.
@@ -31,7 +31,7 @@ spec says so now.
 - **A summary module that has a lot to catch up on starts no new summary after 5 minutes,** saves what it has, and goes on after the next turn. An attempt is stopped at 10 minutes, and would otherwise lose everything each time.
 - **All the module's sizes follow the limit:** kept whole, runs, and folding are each a quarter of it. "Long ago" is always at most 2,000 tokens.
 - **A "long ago" that is too long counts as a failure.** The model is asked for at most 1,200 words, which leaves room.
-- **The module measures a turn with no reported size** at four characters to a token of its text.
+- **The module measures a turn** at four characters to a token of its text, or at its reported size if that is larger. (Until the review of Task 8, only a turn with no reported size.)
 - **The module has two tables.** The check that nobody else has saved needs a row for each agent.
 - **Work after turns has a state machine of its own in the harness,** decided with James on 2027-01-01 while Task 5 was
   being built. Pawl shares ten places among all the work of an agent type, so slow summaries would have stopped turns.
@@ -586,7 +586,8 @@ void over_a_long_life_every_turn_is_covered_exactly_once_in_every_call() {
 boolean current = through.isEmpty() || shownFrom > through;
 boolean leftOut = some turn after through is before shownFrom;
 if (!current || !(lastInput > limit || leftOut)) return nothing;
-// keep the newest turns whose sizes add up to at most limit / 4, and always the last one; the rest are due
+// of the turns from shownFrom on, keep the newest whose sizes add up to at most limit / 4, and always the last one;
+// the rest are due
 ```
 
 `afterTurn` reads the timeline, works out what is due, writes, folds, and saves once. If the save finds that somebody else has saved, what was written is dropped, with an INFO. It logs one WARN with the kind of exception if something failed, and never the message. In `history()`, the cut by rule 7 applies only if the last call is current. Both contributors read the timeline through a `JdbcTemplate` on the `DataSource` they were given, so they join the harness's transaction.

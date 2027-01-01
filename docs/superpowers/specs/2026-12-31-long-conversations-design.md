@@ -82,7 +82,8 @@ without noticing.
 5. **The model is told.** When there is no summaries contributor and older turns are left out, the harness adds
    one line in front of the history: *Earlier turns of this conversation are not shown.* The line never varies,
    so it costs the cache nothing.
-6. **No reported size?** Then turns are counted: past 40, cut to 20.
+6. **No reported size?** Then turns are counted: past 40, cut to 20. This also goes for a vendor that stops reporting
+   sizes. A call that failed says nothing about that, so it is passed over.
 
 **The cap is on the whole call**, instructions and tools included, because that is the only size a vendor
 reports. If the instructions and tools alone are over the cap, each turn sees only the one before it, and the
@@ -178,7 +179,8 @@ With a limit of 100,000:
 1. **When.** After a turn, if the vendor reported more than 100,000 input tokens for its last call, or if that
    call left out turns that are not summarized. A call made before the newest summaries were saved does not
    count, or the same growth would be acted on twice.
-2. **What stays whole.** The newest turns that fit in 25,000 tokens, and always the last one.
+2. **What stays whole.** The newest turns that fit in 25,000 tokens, and always the last one. Only turns that the
+   last call showed can stay whole. One that was left out is always summarized, however small it is.
 3. **What is summarized.** All older turns not yet summarized, in runs of whole turns of up to 25,000 tokens
    each. A turn bigger than that is a run of its own.
 4. **Aging.** When the summaries themselves pass 25,000 tokens, the older half is folded into one "long ago"
@@ -195,7 +197,12 @@ The timeline has two exceptions: turns left out by rule 7 until they are summari
 
 The model has to be able to read more than twice the limit. The limit is logged at startup.
 
-Summaries are measured at four characters to a token. The estimate only decides when to fold.
+Summaries are measured at four characters to a token. The estimate only decides when to fold. A turn is measured
+the same way here, or at the size the vendor's counts give it if that is larger, because those counts can miss what
+the user wrote.
+
+The limit should be well over twice what the instructions and tools take. Near half the limit, there is little room
+left to grow into, and a summary is written after almost every turn. The documentation says so.
 
 ## Writing a summary
 
