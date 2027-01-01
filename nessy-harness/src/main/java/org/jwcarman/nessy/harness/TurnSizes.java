@@ -37,8 +37,9 @@ import org.jwcarman.nessy.backend.event.InferenceRequestManifest.ShownTurns;
  * @param shownFrom the oldest turn shown in the call that {@code lastInput} is the size of, or in
  *     the last call of all where {@code lastInput} is empty. It is the call's own turn when it
  *     showed no past, and empty before the first call
- * @param lastInput the size of the last call that got a response from the model or had its size
- *     reported. Empty when that call has no reported size, or there is no such call
+ * @param lastInput the size of the last call that the model answered or asked for actions in, or
+ *     that had its size reported. Empty when that call has no reported size, or there is no such
+ *     call
  */
 record TurnSizes(
     Map<TurnId, OptionalInt> added, Optional<TurnId> shownFrom, OptionalInt lastInput) {
@@ -62,9 +63,10 @@ record TurnSizes(
 
     List<TurnEvents.Call> calls = new ArrayList<>();
     turns.forEach(turn -> calls.addAll(turn.calls()));
-    // A call that failed with no size says nothing of whether the vendor still reports them.
+    // A call that failed or was refused with no size says nothing of whether the vendor reports
+    // them.
     var telling =
-        calls.reversed().stream().filter(call -> call.responded() || sized(call)).findFirst();
+        calls.reversed().stream().filter(call -> call.replied() || sized(call)).findFirst();
     var lastInput =
         telling.map(call -> count(call.usage().inputTokens())).orElse(OptionalInt.empty());
     // Where turns are counted, a failed call counts: it may be the one that showed a cut.

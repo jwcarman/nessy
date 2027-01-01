@@ -29,9 +29,11 @@ record TurnEvents(TurnId id, List<AgentEvent> events) {
   /**
    * A model call that left a record of what it was shown.
    *
-   * @param responded whether the model answered, asked for actions or refused
+   * @param replied whether the model answered or asked for actions, so that a size missing here
+   *     says the vendor does not report it. A refusal says nothing: some vendors turn a prompt away
+   *     with no usage.
    */
-  record Call(TurnId turn, Usage usage, InferenceRequestManifest manifest, boolean responded) {}
+  record Call(TurnId turn, Usage usage, InferenceRequestManifest manifest, boolean replied) {}
 
   TurnEvents {
     events = List.copyOf(events);
@@ -86,7 +88,7 @@ record TurnEvents(TurnId id, List<AgentEvent> events) {
   private Optional<Call> call(AgentEvent event) {
     return switch (event) {
       case AgentEvent.InferenceAnswered e -> call(e.usage(), e.manifest(), true);
-      case AgentEvent.InferenceRefused e -> call(e.usage(), e.manifest(), true);
+      case AgentEvent.InferenceRefused e -> call(e.usage(), e.manifest(), false);
       case AgentEvent.InferenceFailed e -> call(e.usage(), e.manifest(), false);
       case AgentEvent.InferenceAttempted e -> call(e.usage(), e.manifest(), false);
       case AgentEvent.ActionsRequested e -> call(e.usage(), e.manifest(), true);
@@ -104,7 +106,7 @@ record TurnEvents(TurnId id, List<AgentEvent> events) {
   }
 
   private Optional<Call> call(
-      Usage usage, Optional<InferenceRequestManifest> manifest, boolean responded) {
-    return manifest.map(shown -> new Call(id, usage, shown, responded));
+      Usage usage, Optional<InferenceRequestManifest> manifest, boolean replied) {
+    return manifest.map(shown -> new Call(id, usage, shown, replied));
   }
 }

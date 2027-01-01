@@ -50,9 +50,10 @@ public interface PastTurns {
   Optional<TurnId> shownFrom();
 
   /**
-   * How big the vendor said the last call was that got a response from the model or had its size
-   * reported. A call that failed with no size is passed over. Empty when that call has no reported
-   * size, or there is no such call: turns are then to be counted.
+   * How big the vendor said the last call was that the model answered or asked for actions in, or
+   * that had its size reported. A call that failed or was refused with no size is passed over.
+   * Empty when that call has no reported size, or there is no such call: turns are then to be
+   * counted.
    */
   OptionalInt lastInput();
 }

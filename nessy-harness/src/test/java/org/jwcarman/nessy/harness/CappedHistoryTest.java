@@ -113,6 +113,18 @@ class CappedHistoryTest {
             Optional.of(showing(1, turn - 1))));
   }
 
+  /** One turn that was refused before the model read it, so no size was reported. */
+  private static List<AgentEvent> refusedTurn(long turn) {
+    return List.of(
+        started(turn),
+        new AgentEvent.InferenceRefused(
+            Seq.of(turn * 2 + 1),
+            TurnId.of(turn),
+            "content_filter",
+            Usage.unreported(),
+            Optional.of(showing(1, turn - 1))));
+  }
+
   /** One turn whose only call showed these turns and failed, with no size reported. */
   private static List<AgentEvent> failedTurn(long turn, long from, long through) {
     return List.of(
@@ -254,6 +266,18 @@ class CappedHistoryTest {
         events.addAll(answeredTurn(turn, Usage.unreported()));
       }
       assertThat(ids(capped(1_000).history(stored(events)))).isEqualTo(range(22, 41));
+    }
+
+    @Test
+    void a_refusal_with_no_size_does_not_cut_a_history_that_is_under_the_cap() {
+      var events = new ArrayList<AgentEvent>();
+      for (int turn = 1; turn <= 60; turn++) {
+        events.addAll(answeredTurn(turn, Usage.of("script", 10 * turn, 10)));
+      }
+      assertThat(capped(1_000).history(stored(events))).hasSize(60);
+      events.addAll(refusedTurn(61));
+
+      assertThat(ids(capped(1_000).history(stored(events)))).isEqualTo(range(1, 60));
     }
 
     @Test

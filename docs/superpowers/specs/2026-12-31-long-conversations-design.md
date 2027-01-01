@@ -84,7 +84,7 @@ without noticing.
    one line in front of the history: *Earlier turns of this conversation are not shown.* The line never varies,
    so it costs the cache nothing.
 6. **No reported size?** Then turns are counted: past 40, cut to 20. This also goes for a vendor that stops reporting
-   sizes. A call that failed says nothing about that, so it is passed over.
+   sizes. A call that failed or was refused with no size says nothing about that, so it is passed over.
 
 **The cap is on the whole call**, instructions and tools included, because that is the only size a vendor
 reports. If the instructions and tools alone are over the cap, each turn sees only the one before it, and the
