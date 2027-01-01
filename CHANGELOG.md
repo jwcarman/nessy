@@ -45,6 +45,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   approvals may be answered later through `Replies.approve`, a tool call runs once unless its
   tools are given a policy of their own, and `whenTurnEnds` hears each finished turn. Telling or
   answering an agent joins the caller's transaction, which must be read committed.
+- **`nessy-harness` chooses what a model sees of the past, through two contributors.** A
+  `HistoryContributor` picks the turns shown, and a `SummariesContributor` says what is told of the
+  others. History alone is set with `history(...)`, and summaries only together with their history.
+  The default is `HistoryContributor.capped(100_000)`: when a call was over 100,000 input tokens,
+  the next turn leaves out the oldest turns, down to about half. The whole history is still stored.
+- **`nessy-harness` records what each model call was shown**, the summaries and the turns included,
+  in the `InferenceRequestManifest` on the event of the reply. Every later call of a turn shows the
+  past that the first one did, also on another server or after a restart.
+- **`nessy-summaries`** (not yet released as part of Nessy's API), a new module for long
+  conversations on `nessy-harness`: `SummarizedHistory` has a model, or your own `Summarizer`, write
+  summaries of older turns after a turn ends, and shows the newer turns whole. It keeps its own
+  tables.
+- **A failed tool result is kept whole.** `ToolFailed` has a new component, `result`, that refers to
+  everything the tool returned, images and files included. The model still reads the message, which
+  is cut to 1,000 characters. A record pattern over `ToolFailed` has one more component.
 - **`Block.Media`** (`mediaType`, base64 `data`, optional `name`): an image or document, legal in
   input and in a tool result. The Anthropic and Bedrock adapters send it as the vendor's image or
   document block, or, for a type or size the model cannot take, a short text note in its place; the

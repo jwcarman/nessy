@@ -80,6 +80,13 @@
       <artifactId>HikariCP</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- For the live test, which is run by hand and costs money. -->
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-anthropic</artifactId>
+      <version>${varve.version}</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>

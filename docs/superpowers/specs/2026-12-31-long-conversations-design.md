@@ -1,6 +1,7 @@
 # Long conversations
 
-Status: approved by James, 2026-12-31. Nothing here is built yet.
+Status: approved by James, 2026-12-31. Built, 2027-01-01, except the live proof: its test is written and has not been
+run.
 
 An agent can live for years, and a model can only read so much. So something has to choose what the model
 sees of the past. Nessy does not dictate that choice. It has a simple default, a place to put your own, and an
@@ -60,7 +61,7 @@ public interface PastTurn {
 | Part of the context | Who | Default |
 |---|---|---|
 | Instructions, tools, current turn | the harness | |
-| State | the harness, from what the agent knows | as today |
+| State | the harness, from what the agent knows | what is known |
 | History | one contributor | the cap |
 | Summaries | one contributor at most | none |
 
@@ -87,11 +88,11 @@ without noticing.
 
 **The cap is on the whole call**, instructions and tools included, because that is the only size a vendor
 reports. If the instructions and tools alone are over the cap, each turn sees only the one before it, and the
-harness logs a warning.
+harness logs a warning. It can only tell where every turn shown has a reported size.
 
 What the agent knows is not touched by a cut. A fact learned in a turn that is no longer shown is still known.
-Today the model is also told when something it read in an earlier turn is no longer so. That goes on for the turns
-it is shown, and for every turn when there are summaries, since a summary may repeat the old fact.
+The model is also told when something it read in an earlier turn is no longer so. That is for the turns it is
+shown, and for every turn when there are summaries, since a summary may repeat the old fact.
 
 ## How a turn's size is found
 
@@ -109,10 +110,10 @@ answer. These sizes only decide where to cut, so they need not be exact.
 3. **Refused turns are never handed to a contributor**, since the vendor would refuse them again.
 4. **A tool called in any turn that is shown stays offered.** One called only in turns that are left out is
    offered by the usual rules.
-5. **A contributor that throws fails that attempt at the model call**, which is tried three times as today. The
-   same goes for one that returns turns out of order, twice, or from another agent.
-6. **Only what is shown is read.** The words of the other turns stay in the database. Today every call reads them
-   all. The events themselves are still read in full.
+5. **A contributor that throws fails that attempt at the model call**, which is tried three times. The same
+   goes for one that returns turns out of order, a turn twice, or a turn that it was not handed this time.
+6. **Only what is shown is read.** The words of the other turns stay in the database. The events themselves are
+   read in full.
 
 ## After a turn
 
@@ -129,28 +130,31 @@ it may take as long as one attempt at a model call may, 10 minutes.
   chance. So a contributor looks at everything that is due, not only at the turn that just ended.
 - It is planned only when there is a summaries contributor.
 
+With a summaries contributor each agent type has a second state machine, with a row for each agent and a few events for
+each turn. It uses up to five more database connections at work, and closing a harness can take two attempts' time. No
+agent type may have a name that ends in `" after turns"`, which is what the second machine is called.
+
 A `NarrationListener` would not do here. It can miss an event, and has no way to read the turns.
 
 ## The record of what was shown
 
-Today's Nessy saves, for each model call, what the model was shown. The new harness has the place for it and
-leaves it empty. This fills it, and guarantee 1 depends on it.
+For each model call the harness saves what the model was shown, and guarantee 1 depends on it.
 
-The record is today's `InferenceRequestManifest`, with two additions, because history is no longer always one
+The record is the engine's `InferenceRequestManifest`, with two additions, because history is not always one
 unbroken run of unchanged turns:
 
 - the summaries shown, each stored as content
 - the turns shown, as runs of turn ids, and the stored content of each turn that was shown differently
 
-Each part is filed by a hash of its content, so what does not change is stored once. `nessy_content` has to hold
-JSON documents as well as blocks for this, as today's payload store does. Today's engine leaves the two
-additions empty until it is deleted at cutover.
+Each part is filed by a hash of its content, so what does not change is stored once. `nessy_content` holds
+JSON documents as well as blocks for this. `nessy-engine` leaves the two additions empty, until it is deleted at
+cutover.
 
 ## Failed tool results are kept whole
 
-When a tool reports a failure, its text is cut to 1,000 characters before it is saved, and images and files in
-the result are lost. So the whole result is stored as content, and `ToolFailed` refers to it. The short text
-stays on the event, and is still what the model reads. Failures with no result, such as a call that was never
+The event of a failed tool call holds its text cut to 1,000 characters, and no images or files. So the whole
+result is also stored as content, and `ToolFailed` refers to it. The short text is what the model reads.
+Failures with no result, such as a call that was never
 run, stay as they are.
 
 This changes an event of the core. It adds a field and changes no rule.
@@ -170,7 +174,7 @@ The module keeps tables of its own, so it is given the same data source and tran
 | Setting | Default |
 |---|---|
 | `limit(tokens)` | 100,000 |
-| `summarizer(Summarizer)` | writes prose with the model given, using today's prompt |
+| `summarizer(Summarizer)` | writes prose with the model given, using the engine's prompt |
 
 ## The rules
 
@@ -182,14 +186,16 @@ With a limit of 100,000:
 2. **What stays whole.** The newest turns that fit in 25,000 tokens, and always the last one. Only turns that the
    last call showed can stay whole. One that was left out is always summarized, however small it is.
 3. **What is summarized.** All older turns not yet summarized, in runs of whole turns of up to 25,000 tokens
-   each. A turn bigger than that is a run of its own.
+   each. A turn bigger than that is a run of its own. After five minutes no new run or fold is started, and the
+   rest waits for a later turn.
 4. **Aging.** When the summaries themselves pass 25,000 tokens, the older half is folded into one "long ago"
    summary of at most 2,000 tokens. The next fold includes that one. So early detail fades, and the timeline
-   still covers every turn, in order.
+   still covers every turn, in order. A fold is made only after a turn that also had turns to summarize.
 5. **One change at a time.** Everything written after one turn, a fold included, is saved together, so the
    vendor's cache is broken once and not several times.
 6. **When writing fails.** The turns stay whole, a warning is logged, and the next turn's end tries again.
-   Summaries that were written before the one that failed are saved.
+   Summaries that were written before the one that failed are saved. A run that the model always refuses to
+   summarize is tried again after every turn and holds up the later ones, and rule 7 then applies.
 7. **When it keeps failing.** At twice the limit, the oldest turns not summarized are left out by the default
    rule from part one: cut in steps, with a line that says so. A later summary can still fill the gap.
 
@@ -213,9 +219,10 @@ public interface Summarizer {
 }
 ```
 
-The one supplied keeps what today's has been measured to need: the turns go in as plain text in one message with
+The one supplied keeps what the engine's has been measured to need: the turns go in as plain text in one message with
 no tools, a tool call is one line saying what it did and how it ended, and nothing a person said can pass for one
-of our own lines. A summary that is blank or cut off is a failure.
+of our own lines. A summary that is blank or cut off is a failure. So is a blank
+one from any summarizer, and a fold of more than 2,000 tokens.
 
 Summaries are kept in a table of the module's own, with the turns covered and the model's usage. Usage
 is known only for the summarizer supplied: one that an application writes returns text alone, so its rows say that
@@ -251,7 +258,7 @@ Part two:
 12. The module's source uses only public types of the harness.
 
 One live test on Anthropic with a low limit: a name given in the first turn is still known after it has been
-summarized, and the usage of every call is reported, cache reads included.
+summarized, and the usage of every call is reported, cache reads included. It is run by hand.
 
 # What is a guess
 
