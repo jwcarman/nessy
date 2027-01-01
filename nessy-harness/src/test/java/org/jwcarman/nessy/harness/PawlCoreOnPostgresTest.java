@@ -48,7 +48,7 @@ import org.jwcarman.pawl.TaskContext;
 import org.jwcarman.pawl.TaskHandler;
 import org.jwcarman.pawl.TaskOutcome;
 import org.jwcarman.pawl.TaskPolicy;
-import org.jwcarman.pawl.postgres.PostgresStorage;
+import org.jwcarman.pawl.postgres.PostgresBackend;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 @Tag("container")
@@ -128,17 +128,21 @@ class PawlCoreOnPostgresTest {
     var handler = new SlowFirstAttempt();
     var id = "agent-" + UUID.randomUUID();
     try (var dataSource = connect();
-        var machine =
+        var pawl =
             Pawl.on(
-                    new PostgresStorage(dataSource, new DataSourceTransactionManager(dataSource)),
+                    new PostgresBackend(dataSource, new DataSourceTransactionManager(dataSource)),
                     StoredJson.CODECS)
-                .pollEvery(Duration.ofMillis(50))
-                .stateMachine(
-                    "agents",
-                    new PawlCore(
-                        TurnPolicy.unbounded(), List.of(Duration.ofMillis(10)), Reports.NONE))
-                .taskHandler(handler)
-                .start()) {
+                .pollEvery(Duration.ofMillis(50))) {
+      var machine =
+          pawl.stateMachine("agents")
+              .states(AgentState.class, PawlCore::initial)
+              .events(AgentEvent.class, PawlCore::apply)
+              .tasks(AgentTask.class, handler)
+              .decider(
+                  new PawlCore(
+                      TurnPolicy.unbounded(), List.of(Duration.ofMillis(10)), Reports.NONE))
+              .build();
+      pawl.start();
       machine.tell(id, Stories.start());
       var secondCall = handler.secondCall.get(LIMIT.toSeconds(), TimeUnit.SECONDS);
       var before = machine.state(id);

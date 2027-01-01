@@ -107,8 +107,8 @@ final class AfterTurns
     record Work() implements Task {}
   }
 
-  @Override
-  public State initial() {
+  /** No work runs after the turns of a new agent, whatever its id. */
+  static State initial(String instanceId) {
     return new State.Idle();
   }
 
@@ -128,8 +128,7 @@ final class AfterTurns
     };
   }
 
-  @Override
-  public State apply(State state, Event event) {
+  static State apply(State state, Event event) {
     return switch (event) {
       case Event.Began() -> new State.Working(false);
       case Event.AnotherEnded() -> new State.Working(true);

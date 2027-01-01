@@ -62,13 +62,12 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
     }
   }
 
-  @Override
-  public AgentState initial() {
+  /** Every agent starts idle, whatever its id. */
+  static AgentState initial(String instanceId) {
     return AgentState.idle(Seq.NONE);
   }
 
-  @Override
-  public AgentState apply(AgentState state, AgentEvent event) {
+  static AgentState apply(AgentState state, AgentEvent event) {
     return state.apply(event);
   }
 

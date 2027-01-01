@@ -53,6 +53,7 @@ import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.inference.Failure;
 import org.jwcarman.pawl.AbandonedTask;
 import org.jwcarman.pawl.Decision;
+import org.jwcarman.pawl.Projection;
 import org.jwcarman.pawl.TaskContext;
 import org.jwcarman.pawl.TaskHandler;
 import org.jwcarman.pawl.TaskOutcome;
@@ -97,7 +98,13 @@ class PawlCoreTest {
   }
 
   private static PawlFixture<AgentState, AgentCommand, AgentEvent> rules(TurnPolicy policy) {
-    return PawlFixture.with(StoredJson.CODECS).of(new PawlCore(policy, PAUSES, Reports.NONE));
+    return PawlFixture.with(StoredJson.CODECS)
+        .of(
+            AgentState.class,
+            AgentEvent.class,
+            AgentTask.class,
+            Projection.of(PawlCore::initial, PawlCore::apply),
+            new PawlCore(policy, PAUSES, Reports.NONE));
   }
 
   private static PawlFixture<AgentState, AgentCommand, AgentEvent> machine(Waiting handler) {
@@ -108,9 +115,12 @@ class PawlCoreTest {
       TurnPolicy policy, Waiting handler) {
     return PawlFixture.with(StoredJson.CODECS)
         .running(pawl ->
-            pawl.stateMachine("rules", new PawlCore(policy, PAUSES, Reports.NONE))
-                .taskHandler(handler)
-                .start());
+            pawl.stateMachine("rules")
+                .states(AgentState.class, PawlCore::initial)
+                .events(AgentEvent.class, PawlCore::apply)
+                .tasks(AgentTask.class, handler)
+                .decider(new PawlCore(policy, PAUSES, Reports.NONE))
+                .build());
   }
 
   private static AgentState after(AgentState state, AgentEvent... events) {
@@ -149,8 +159,7 @@ class PawlCoreTest {
 
     @Test
     void starts_idle_with_nothing_behind_it() {
-      assertThat(new PawlCore(TurnPolicy.unbounded(), PAUSES, Reports.NONE).initial())
-          .isEqualTo(AgentState.idle(Seq.NONE));
+      assertThat(PawlCore.initial("agent")).isEqualTo(AgentState.idle(Seq.NONE));
     }
 
     @Test

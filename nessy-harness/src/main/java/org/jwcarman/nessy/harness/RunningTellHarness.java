@@ -49,7 +49,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 /** One kind of agent, however many of them there are: its state machine and its backlog. */
-final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
+final class RunningTellHarness<I> implements TellHarness<I> {
 
   private static final Logger LOG = LoggerFactory.getLogger(RunningTellHarness.class);
 
@@ -67,10 +67,6 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
   private final SubagentCalls subagentCalls;
   private final Audience audience;
   private final StateMachine<AgentState, AgentCommand, AgentEvent> machine;
-
-  /** The work after turns, which only a harness with a summaries contributor has. */
-  private final Optional<StateMachine<AfterTurns.State, AfterTurns.Command, AfterTurns.Event>>
-      afterTurns;
 
   RunningTellHarness(
       AgentType type,
@@ -97,29 +93,31 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.subagentCalls = subagents.apply(id -> started.join().state(id));
     this.audience = new Audience(type, config.listeners);
-    // Started before the machine that tells it of turns.
+    // The work after turns, which only a harness with a summaries contributor has. Built before
+    // the machine that tells it of turns.
     var after =
         Optional.ofNullable(config.summaries)
             .map(summaries ->
-                pawl.stateMachine(AfterTurns.nameFor(type), new AfterTurns())
-                    .taskHandler(
+                pawl.stateMachine(AfterTurns.nameFor(type))
+                    .states(AfterTurns.State.class, AfterTurns::initial)
+                    .events(AfterTurns.Event.class, AfterTurns::apply)
+                    .tasks(
+                        AfterTurns.Task.class,
                         new AfterTurnWork(
                             type,
                             summaries,
                             id -> started.join().history(id),
                             new Transcript(tables.contents()),
                             timing.attempt()))
+                    .decider(new AfterTurns())
                     .tasksAtOnce(AfterTurns.AT_ONCE)
-                    .start());
-    this.afterTurns = after;
+                    .build());
     this.machine =
-        pawl.stateMachine(
-                type.value(),
-                new PawlCore(
-                    config.turnPolicy,
-                    timing.retryPauses(),
-                    new Reports(reports.answer(), audience.listening(), config.summaries != null)))
-            .taskHandler(
+        pawl.stateMachine(type.value())
+            .states(AgentState.class, PawlCore::initial)
+            .events(AgentEvent.class, PawlCore::apply)
+            .tasks(
+                AgentTask.class,
                 new AgentTasks(
                     type,
                     config,
@@ -141,7 +139,12 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
                                     id.value().toString(), new AfterTurns.Command.TurnEnded()))),
                     audience,
                     transactions))
-            .start();
+            .decider(
+                new PawlCore(
+                    config.turnPolicy,
+                    timing.retryPauses(),
+                    new Reports(reports.answer(), audience.listening(), config.summaries != null)))
+            .build();
     started.complete(this);
     subagentCalls.listen(timing.pollEvery(), this::finish);
   }
@@ -290,6 +293,10 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
     return subagentCalls;
   }
 
+  Audience audience() {
+    return audience;
+  }
+
   <F> Knowledge<F> knowledge(AgentId agentId, Class<F> factType) {
     return knowledge.read(agentId, factType);
   }
@@ -340,19 +347,6 @@ final class RunningTellHarness<I> implements TellHarness<I>, AutoCloseable {
 
   List<I> waiting(AgentId agentId) {
     return backlog.all(agentId).stream().map(codec::decode).toList();
-  }
-
-  @Override
-  public void close() {
-    // Before the machine, which an answer is given to.
-    subagentCalls.close();
-    machine.close();
-    // After the agents' machine, so that this server may still do the work of a last turn,
-    // rather than leave it for another server or a restart.
-    afterTurns.ifPresent(StateMachine::close);
-    // After the machine, so that nothing is handed to a closed audience. What still waits to be
-    // told may be dropped.
-    audience.close();
   }
 
   private void feed(AgentId agentId) {

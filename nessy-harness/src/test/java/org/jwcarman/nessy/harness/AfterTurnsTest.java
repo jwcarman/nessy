@@ -71,12 +71,12 @@ class AfterTurnsTest {
 
     assertThat(decision.events()).containsExactly(event);
     assertThat(decision.tasks()).extracting(Decision.Planned::task).containsExactly(tasks);
-    assertThat(RULES.apply(state, event)).isEqualTo(next);
+    assertThat(AfterTurns.apply(state, event)).isEqualTo(next);
   }
 
   @Test
   void starts_idle() {
-    assertThat(RULES.initial()).isEqualTo(IDLE);
+    assertThat(AfterTurns.initial("agent")).isEqualTo(IDLE);
   }
 
   @Test
@@ -137,8 +137,9 @@ class AfterTurnsTest {
           };
       var events =
           List.of(
-              new Recorded<AgentEvent>(Instant.EPOCH, Stories.started()),
+              new Recorded<AgentEvent>(1, Instant.EPOCH, Stories.started()),
               new Recorded<AgentEvent>(
+                  2,
                   Instant.EPOCH,
                   new AgentEvent.InferenceAnswered(
                       Seq.of(2),
@@ -147,7 +148,7 @@ class AfterTurnsTest {
                       false,
                       Stories.USAGE,
                       Optional.empty())),
-              new Recorded<AgentEvent>(Instant.EPOCH, new AgentEvent.Terminated(Seq.of(3))));
+              new Recorded<AgentEvent>(3, Instant.EPOCH, new AgentEvent.Terminated(Seq.of(3))));
       var transactions =
           new TransactionTemplate(new DataSourceTransactionManager(nothing.getDataSource()));
       work =

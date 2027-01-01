@@ -29,7 +29,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.pawl.Pawl;
-import org.jwcarman.pawl.postgres.PostgresStorage;
+import org.jwcarman.pawl.postgres.PostgresBackend;
 import org.jwcarman.substrate.mailbox.MailboxFactory;
 import org.jwcarman.varve.Schema;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -72,9 +72,11 @@ public final class HarnessFactory implements AutoCloseable {
     // level, and the backlog turns away one that will not do.
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     this.pawl =
-        Pawl.on(new PostgresStorage(dataSource, transactionManager), StoredJson.CODECS)
+        Pawl.on(new PostgresBackend(dataSource, transactionManager), StoredJson.CODECS)
             .pollEvery(timing.pollEvery());
     this.timing = timing;
+    // Each state machine built from here on performs its tasks at once.
+    this.pawl.start();
   }
 
   /**
@@ -363,16 +365,20 @@ public final class HarnessFactory implements AutoCloseable {
   }
 
   /**
-   * Waits for the attempts that are running to end or to be out of time, which may take 10 minutes,
-   * or as long as a tool's own attempt timeout. The harnesses are closed one after another, and
-   * those not yet reached go on taking work. Then nobody listens for answers any more. A harness
-   * with a summaries contributor waits twice, first for what its agents are doing and then for the
-   * work after turns, each for up to one attempt's time.
+   * Starts no more work on any harness, and waits for the attempts that are running to end or to be
+   * out of time, which may take 10 minutes, or as long as a tool's own attempt timeout. Then nobody
+   * listens for answers any more. A summary that is due for a turn that ends during the wait is
+   * made after the next start.
    */
   @Override
   public synchronized void close() {
     closed = true;
-    harnesses.values().forEach(RunningTellHarness::close);
+    // Before Pawl, which an answer is given to.
+    harnesses.values().forEach(harness -> harness.subagentCalls().close());
+    pawl.close();
+    // After Pawl, so that nothing is handed to a closed audience. What still waits to be told may
+    // be dropped.
+    harnesses.values().forEach(harness -> harness.audience().close());
     asked.forEach(RunningAskHarness::close);
   }
 }

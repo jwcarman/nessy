@@ -47,7 +47,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.pawl.Pawl;
-import org.jwcarman.pawl.postgres.PostgresStorage;
+import org.jwcarman.pawl.postgres.PostgresBackend;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Section;
 import org.slf4j.LoggerFactory;
@@ -403,15 +403,19 @@ class AfterTurnTest {
   private void leaveWorkWithOneMoreTurnEnded(AgentType type) {
     var left =
         Pawl.on(
-                new PostgresStorage(
+                new PostgresBackend(
                     Harnesses.dataSource(),
                     new DataSourceTransactionManager(Harnesses.dataSource())),
                 StoredJson.CODECS)
             .testable()
-            .stateMachine(AfterTurns.nameFor(type), new AfterTurns())
-            .taskHandler(
+            .stateMachine(AfterTurns.nameFor(type))
+            .states(AfterTurns.State.class, AfterTurns::initial)
+            .events(AfterTurns.Event.class, AfterTurns::apply)
+            .tasks(
+                AfterTurns.Task.class,
                 new AfterTurnWork(type, new Working(past -> {}), id -> List.of(), null, LIMIT))
-            .start();
+            .decider(new AfterTurns())
+            .build();
     left.tell(agent.value().toString(), new AfterTurns.Command.TurnEnded());
     left.tell(agent.value().toString(), new AfterTurns.Command.TurnEnded());
   }
