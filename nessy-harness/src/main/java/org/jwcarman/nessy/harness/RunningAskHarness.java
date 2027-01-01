@@ -26,7 +26,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.substrate.BlockingSubscription;
@@ -48,30 +47,25 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
   private static final String CLOSING = "the application is closing";
 
   private final AgentType type;
-  private final Class<I> inputType;
   private final RunningTellHarness<I> agents;
-  private final Function<String, O> reading;
+  private final AnswerReading<O> reading;
   private final Answers answers;
   private final Duration pause;
   private final CountDownLatch closed = new CountDownLatch(1);
   private final Set<BlockingSubscription<String>> listening = ConcurrentHashMap.newKeySet();
   private final Set<CompletableFuture<Boolean>> committing = ConcurrentHashMap.newKeySet();
-  private JsonShape<I> inputShape;
 
   /**
-   * @param reading makes the answer of what the model wrote, and throws {@link
-   *     IllegalArgumentException} if that does not fit, saying why
+   * @param reading makes the answer of what the model wrote
    * @param pause how long a listener waits before it looks again, when looking failed
    */
   RunningAskHarness(
       AgentType type,
-      Class<I> inputType,
       RunningTellHarness<I> agents,
-      Function<String, O> reading,
+      AnswerReading<O> reading,
       Answers answers,
       Duration pause) {
     this.type = type;
-    this.inputType = inputType;
     this.agents = agents;
     this.reading = reading;
     this.answers = answers;
@@ -95,53 +89,12 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
     return new Pending(id, null);
   }
 
-  /**
-   * What a model is asked to write to ask this agent. It is worked out when first wanted, since
-   * only an agent that is used as a tool needs it.
-   *
-   * @throws IllegalArgumentException if the input type cannot be described
-   */
-  synchronized JsonShape<I> inputShape() {
-    if (inputShape == null) {
-      inputShape = JsonShape.of(inputType);
-    }
-    return inputShape;
-  }
-
-  /**
-   * Reads what a model wrote to ask this agent, and gives what asks it. That saves the question, in
-   * the caller's transaction, and gives the slot of its answer.
-   *
-   * @throws IllegalArgumentException if what was written does not fit, saying what is wrong
-   */
-  Function<AgentId, String> question(String written) {
-    I input = inputShape().read(written);
-    return agentId -> agents.save(agentId, input, answers::open).slot();
-  }
-
   RunningTellHarness<I> agents() {
     return agents;
   }
 
   Answers answers() {
     return answers;
-  }
-
-  AskOutcome<O> outcome(StoredAnswer stored) {
-    return switch (stored.kind()) {
-      case ANSWERED -> answered(stored);
-      case REFUSED -> new AskOutcome.Refused<>(stored.body(), stored.stats());
-      case FAILED -> new AskOutcome.Failed<>(stored.body(), stored.stats());
-    };
-  }
-
-  /** The answer is read each time it is looked at, from what the model wrote. */
-  private AskOutcome<O> answered(StoredAnswer stored) {
-    try {
-      return new AskOutcome.Answered<>(reading.apply(stored.body()), stored.stats());
-    } catch (IllegalArgumentException e) {
-      return new AskOutcome.Failed<>("the answer did not fit: " + e.getMessage(), stored.stats());
-    }
   }
 
   @Override
@@ -175,7 +128,7 @@ final class RunningAskHarness<I, O> implements AskHarness<I, O>, AutoCloseable {
   /** Empty if nothing came in the time. */
   private Optional<AskOutcome<O>> read(NextResult<String> result) {
     return switch (result) {
-      case NextResult.Value<String>(var written) -> Optional.of(outcome(stored(written)));
+      case NextResult.Value<String>(var written) -> Optional.of(reading.outcome(stored(written)));
       case NextResult.Timeout<String>() -> Optional.empty();
       case NextResult.Expired<String>() -> expired();
       case NextResult.Deleted<String>() -> expired();

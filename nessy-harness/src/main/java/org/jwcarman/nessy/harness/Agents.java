@@ -16,10 +16,12 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Seq;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
@@ -27,15 +29,16 @@ import org.jwcarman.pawl.Recorded;
 
 /**
  * The agents whose work is being done: where each one is, what has happened to it, how to start it
- * on its next input, how the result of a call is saved, and what hears that a turn is over for the
- * work after it.
+ * on its next input, how the result of a call is saved, what hears that a turn is over for the work
+ * after it, and what delivers the outcome of a turn.
  */
 record Agents(
     Function<AgentId, AgentState> states,
     Function<AgentId, List<Recorded<AgentEvent>>> history,
     Consumer<AgentId> takeNext,
     Completion complete,
-    Consumer<AgentId> turnEnded) {
+    Consumer<AgentId> turnEnded,
+    BiConsumer<AgentId, TurnId> deliverOutcome) {
 
   /** Saves the result of a call. */
   interface Completion {

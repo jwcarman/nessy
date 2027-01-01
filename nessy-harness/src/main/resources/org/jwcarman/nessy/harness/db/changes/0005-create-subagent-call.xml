@@ -20,8 +20,8 @@
         https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
   <!--
-    A call that waits for the answer of another agent: which task of which turn it is, and the slot
-    that answer comes to. It goes when the call is finished or given up on.
+    A call that waits for the outcome of another agent: which task of which turn it is. It goes when
+    the call is finished or given up on.
   -->
   <changeSet id="nessy-harness-create-nessy_subagent_call" author="nessy">
     <createTable tableName="nessy_subagent_call">
@@ -49,7 +49,6 @@
       <column name="tool" type="VARCHAR(256)">
         <constraints nullable="false"/>
       </column>
-      <column name="answer_id" type="VARCHAR(64)"/>
     </createTable>
     <createIndex tableName="nessy_subagent_call" indexName="ix_nessy_subagent_call_agent_type">
       <column name="agent_type"/>

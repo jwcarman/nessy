@@ -142,7 +142,7 @@ class SubagentTest {
         : Samples.answer(VERDICT);
   }
 
-  private AskHarness<Check, Verdict> fraud(
+  private SubagentHarness<Check, Verdict> fraud(
       Server server, Function<InferenceContext, InferenceResult> script) {
     var lookUp =
         tool(
@@ -156,21 +156,22 @@ class SubagentTest {
           inbox.add(request);
           return Awaited.deferred();
         };
-    return server.factory.createAsk(
-        childType,
-        Check.class,
-        Verdict.class,
-        config ->
-            config
-                .instructions("You check for fraud.")
-                .inference(
-                    new ScriptedModel(context -> {
-                      childCalls.incrementAndGet();
-                      return script.apply(context);
-                    }),
-                    OPTIONS)
-                .tools(lookUp, person)
-                .whenTurnEnds(childTurns));
+    return server
+        .factory
+        .harness(childType.value())
+        .input(Check.class)
+        .instructions("You check for fraud.")
+        .inference(
+            new ScriptedModel(context -> {
+              childCalls.incrementAndGet();
+              return script.apply(context);
+            }),
+            OPTIONS)
+        .tools(lookUp, person)
+        .whenTurnEnds(childTurns)
+        .answer(Verdict.class)
+        .subagent("check_fraud", "Checks an order for fraud.")
+        .build();
   }
 
   /** Calls its tools and then says what the first of them said. */
@@ -183,7 +184,7 @@ class SubagentTest {
   }
 
   private AskHarness<String, String> parent(
-      Server server, ScriptedModel model, AskHarness<?, ?> child, Approver approver) {
+      Server server, ScriptedModel model, SubagentHarness<?, ?> child, Approver approver) {
     return server.factory.createAsk(
         parentType,
         String.class,
@@ -192,11 +193,11 @@ class SubagentTest {
             config
                 .instructions("You handle returns.")
                 .inference(model, OPTIONS)
-                .subagent("check_fraud", "Checks an order for fraud.", child, approver));
+                .tools(child, approver));
   }
 
   private AskHarness<String, String> parent(
-      Server server, ScriptedModel model, AskHarness<?, ?> child) {
+      Server server, ScriptedModel model, SubagentHarness<?, ?> child) {
     return parent(server, model, child, YES);
   }
 
@@ -238,14 +239,6 @@ class SubagentTest {
         .single();
   }
 
-  private String answerId() {
-    return JdbcClient.create(Harnesses.anotherDataSource())
-        .sql("SELECT answer_id FROM nessy_subagent_call WHERE agent_type = ?")
-        .param(parentType.value())
-        .query(String.class)
-        .single();
-  }
-
   private static RunningTellHarness<String> running(AskHarness<String, String> harness) {
     return ((RunningAskHarness<String, String>) harness).agents();
   }
@@ -283,7 +276,7 @@ class SubagentTest {
             .input(String.class)
             .instructions("You handle returns.")
             .inference(model, OPTIONS)
-            .subagent("check_fraud", "Checks an order for fraud.", child, YES)
+            .tools(child, YES)
             .whenTurnEnds(turns)
             .build();
 
@@ -316,11 +309,15 @@ class SubagentTest {
     var server = start();
     var childModel = new ScriptedModel(_ -> Samples.answer("looks fine"));
     var child =
-        server.factory.createAsk(
-            childType,
-            String.class,
-            String.class,
-            config -> config.instructions("You check.").inference(childModel, OPTIONS));
+        server
+            .factory
+            .harness(childType.value())
+            .input(String.class)
+            .instructions("You check.")
+            .inference(childModel, OPTIONS)
+            .answer(String.class)
+            .subagent("check_fraud", "Checks an order for fraud.")
+            .build();
     var call = new Block.ToolCall("f", "check_fraud", "{\"value\":\"A1\"}");
     var model = relaying(call);
     var harness = parent(server, model, child);
@@ -381,21 +378,6 @@ class SubagentTest {
   }
 
   @Test
-  void an_answer_that_is_there_before_the_call_is_put_aside_still_finishes_it() {
-    var server = start();
-    var model = relaying(ASK_A1);
-    var harness = parent(server, model, fraud(server, _ -> Samples.answer(VERDICT)));
-    running(harness).subagentCalls().afterBegin =
-        () -> await().atMost(LIMIT).until(() -> openCalls() == 0);
-
-    var pending = harness.ask(agent, "A1");
-
-    assertThat(answerOf(pending)).isEqualTo(VERDICT);
-    await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
-    assertThat(history(harness)).noneMatch(AgentEvent.ToolDeferred.class::isInstance);
-  }
-
-  @Test
   void an_attempt_that_comes_after_the_call_was_finished_asks_nothing() {
     var server = start();
     var model = relaying(ASK_A1);
@@ -417,10 +399,7 @@ class SubagentTest {
             new AgentEffect.CallTool(
                 request.turn(), request.seq(), action.id(), action.name(), action.idempotencyKey()),
             AgentId.random().value().toString(),
-            () -> {
-              asks.incrementAndGet();
-              return "nobody";
-            });
+            asks::incrementAndGet);
 
     assertThat(asks).hasValue(0);
     assertThat(childCalls).hasValue(1);
@@ -428,7 +407,7 @@ class SubagentTest {
   }
 
   @Test
-  void two_servers_that_both_listen_finish_a_call_once() {
+  void two_servers_finish_a_call_once() {
     var one = start();
     var two = start();
     var model = relaying(ASK_A1);
@@ -436,19 +415,9 @@ class SubagentTest {
     var second = parent(two, model, fraud(two, SubagentTest::lookingUp));
 
     var pending = first.ask(agent, "A1");
-    await()
-        .atMost(LIMIT)
-        .until(() ->
-            running(first).subagentCalls().listening() == 1
-                && running(second).subagentCalls().listening() == 1);
     approveLookUp(one);
 
     assertThat(answerOf(pending)).isEqualTo(VERDICT);
-    await()
-        .atMost(LIMIT)
-        .until(() ->
-            running(first).subagentCalls().listening() == 0
-                && running(second).subagentCalls().listening() == 0);
     assertThat(history(first).stream().filter(AgentEvent.ToolSucceeded.class::isInstance))
         .hasSize(1);
     assertThat(openCalls()).isZero();
@@ -518,57 +487,6 @@ class SubagentTest {
     var results = resultsShown(model);
     assertThat(results).hasSize(1).allMatch(ToolResult::failed);
     assertThat(results.getFirst().text()).startsWith("The other agent failed: ");
-  }
-
-  @Test
-  void an_answer_that_ran_out_is_a_failed_call() {
-    var server = start();
-    var model = relaying(ASK_A1);
-    var harness = parent(server, model, fraud(server, SubagentTest::lookingUp));
-    var pending = harness.ask(agent, "A1");
-    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && openCalls() == 1);
-
-    var changed =
-        JdbcClient.create(Harnesses.anotherDataSource())
-            .sql(
-                """
-                UPDATE substrate_mailbox SET expires_at = now() - interval '1 second'
-                WHERE key LIKE ?
-                """)
-            .param("%" + answerId())
-            .update();
-    assertThat(changed).isEqualTo(1);
-    // Whoever listens hears of it when it next looks.
-    stop(server);
-    var second = start();
-    var again = parent(second, model, fraud(second, SubagentTest::lookingUp));
-
-    answerOf(again.answer(pending.id()));
-    assertThat(resultsShown(model))
-        .containsExactly(ToolResult.failed(ASK_A1, "The other agent gave no answer in time."));
-    assertThat(openCalls()).isZero();
-  }
-
-  @Test
-  void an_answer_that_cannot_be_read_is_a_failed_call_that_is_logged_once() {
-    listenToTheLog();
-    var server = start();
-    var model = relaying(ASK_A1);
-    var harness = parent(server, model, fraud(server, SubagentTest::lookingUp));
-    var pending = harness.ask(agent, "A1");
-    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && openCalls() == 1);
-
-    server
-        .mailboxes
-        .connect("nessy-answer/" + childType.value() + "/" + answerId(), String.class)
-        .deliver("secret nonsense");
-
-    answerOf(pending);
-    assertThat(resultsShown(model))
-        .containsExactly(
-            ToolResult.failed(ASK_A1, "The other agent failed: its answer could not be read"));
-    assertThat(loggedAt(Level.ERROR)).hasSize(1);
-    assertThat(loggedAt(Level.INFO)).noneMatch(line -> line.contains("secret"));
   }
 
   @Test
@@ -686,22 +604,11 @@ class SubagentTest {
   void an_agent_that_no_factory_made_is_refused() {
     var server = start();
     var model = relaying(ASK_A1);
-    AskHarness<Check, Verdict> foreign =
-        new AskHarness<>() {
-          @Override
-          public PendingAnswer<Verdict> ask(AgentId agentId, Check input) {
-            throw new UnsupportedOperationException();
-          }
-
-          @Override
-          public PendingAnswer<Verdict> answer(String id) {
-            throw new UnsupportedOperationException();
-          }
-        };
+    SubagentHarness<Check, Verdict> foreign = new SubagentHarness<>() {};
 
     assertThatThrownBy(() -> parent(server, model, foreign))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("check_fraud");
+        .hasMessageContaining("was not made by this factory");
   }
 
   @Test
@@ -709,13 +616,11 @@ class SubagentTest {
     var server = start();
     var harness = parent(server, relaying(ASK_A1), fraud(server, SubagentTest::lookingUp));
     harness.ask(agent, "A1");
-    var calls = running(harness).subagentCalls();
-    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && calls.listening() == 1);
+    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && openCalls() == 1);
     listenToTheLog();
 
     stop(server);
 
-    assertThat(calls.listening()).isZero();
     assertThat(loggedAt(Level.WARN)).isEmpty();
   }
 
@@ -731,21 +636,6 @@ class SubagentTest {
     stop(server);
 
     assertThat(loggedAt(Level.WARN)).isEmpty();
-  }
-
-  @Test
-  void a_close_that_is_interrupted_still_stops_the_listeners() {
-    var server = start();
-    var harness = parent(server, relaying(ASK_A1), fraud(server, SubagentTest::lookingUp));
-    harness.ask(agent, "A1");
-    var calls = running(harness).subagentCalls();
-    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && calls.listening() == 1);
-
-    Thread.currentThread().interrupt();
-    calls.close();
-    assertThat(Thread.interrupted()).isTrue();
-
-    await().atMost(Duration.ofSeconds(5)).until(() -> calls.listening() == 0);
   }
 
   @Test
@@ -778,14 +668,7 @@ class SubagentTest {
     var asks = new AtomicInteger();
     var late =
         new Thread(() ->
-            calls.begin(
-                agent,
-                effect,
-                AgentId.random().value().toString(),
-                () -> {
-                  asks.incrementAndGet();
-                  return "nobody";
-                }));
+            calls.begin(agent, effect, AgentId.random().value().toString(), asks::incrementAndGet));
 
     // Giving up has removed the row and is held before its commit. The late attempt still finds the
     // call open, and waits for the row.
@@ -828,17 +711,19 @@ class SubagentTest {
   void a_question_that_cannot_be_asked_is_not_called_late() {
     var server = start();
     var child =
-        server.factory.createAsk(
-            childType,
-            String.class,
-            String.class,
-            config ->
-                config
-                    .instructions("You check.")
-                    .inference(new ScriptedModel(_ -> Samples.answer("fine")), OPTIONS)
-                    .inputRenderer(input -> {
-                      throw new IllegalArgumentException("no order named");
-                    }));
+        server
+            .factory
+            .harness(childType.value())
+            .input(
+                String.class,
+                input -> {
+                  throw new IllegalArgumentException("no order named");
+                })
+            .instructions("You check.")
+            .inference(new ScriptedModel(_ -> Samples.answer("fine")), OPTIONS)
+            .answer(String.class)
+            .subagent("check_fraud", "Checks an order for fraud.")
+            .build();
     var model = relaying(new Block.ToolCall("f", "check_fraud", "{\"value\":\"A1\"}"));
     var harness = parent(server, model, child);
 
@@ -847,32 +732,6 @@ class SubagentTest {
     var results = resultsShown(model);
     assertThat(results).hasSize(1).allMatch(ToolResult::failed);
     assertThat(results.getFirst().text()).isEqualTo("The other agent could not be asked.");
-  }
-
-  @Test
-  void a_call_left_over_from_a_finished_turn_is_forgotten() {
-    var server = start();
-    var model = relaying(ASK_A1);
-    var harness = parent(server, model, fraud(server, SubagentTest::lookingUp));
-    var pending = harness.ask(agent, "A1");
-    await().atMost(LIMIT).until(() -> !inbox.isEmpty() && openCalls() == 1);
-    var jdbc = JdbcClient.create(Harnesses.anotherDataSource());
-    var row =
-        jdbc.sql("SELECT * FROM nessy_subagent_call WHERE agent_type = ?")
-            .param(parentType.value())
-            .query()
-            .singleRow();
-    approveLookUp(server);
-    answerOf(pending);
-    await().atMost(LIMIT).until(() -> openCalls() == 0);
-
-    // As if giving up on the call had not seen it.
-    jdbc.sql("INSERT INTO nessy_subagent_call VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .params(List.copyOf(row.values()))
-        .update();
-    await().atMost(LIMIT).until(() -> openCalls() == 0);
-    assertThat(history(harness).stream().filter(AgentEvent.ToolSucceeded.class::isInstance))
-        .hasSize(1);
   }
 
   @Test

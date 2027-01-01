@@ -16,6 +16,8 @@
 package org.jwcarman.nessy.harness;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -38,7 +40,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 final class Backlog {
 
   /** The input that has its turn next. */
-  record Waiting(long seq, byte[] input, Instant arrivedAt, String answerTo) {}
+  record Waiting(
+      long seq, byte[] input, Instant arrivedAt, String answerTo, StoredRecipient recipient) {}
 
   private final JdbcOperations operations;
   private final JdbcClient jdbc;
@@ -104,20 +107,29 @@ final class Backlog {
 
   /**
    * @param answerTo the slot that its turn has to fill, or null if it was told
+   * @param recipient who its turn owes an outcome, or null if nobody
    * @return the place in line the input was given
    */
-  long add(AgentId agentId, byte[] input, Instant arrivedAt, String answerTo) {
+  long add(
+      AgentId agentId,
+      byte[] input,
+      Instant arrivedAt,
+      String answerTo,
+      StoredRecipient recipient) {
     return jdbc.sql(
             """
-            INSERT INTO nessy_backlog (agent_type, agent_id, input, arrived_at, answer_to)
-            VALUES (?, ?, ?, ?, ?) RETURNING seq
+            INSERT INTO nessy_backlog
+              (agent_type, agent_id, input, arrived_at, answer_to, recipient_type, recipient)
+            VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq
             """)
         .params(
             type.value(),
             agentId.value(),
             input,
             OffsetDateTime.ofInstant(arrivedAt, ZoneOffset.UTC),
-            answerTo)
+            answerTo,
+            recipient == null ? null : recipient.type(),
+            recipient == null ? null : recipient.body())
         .query(Long.class)
         .single();
   }
@@ -125,7 +137,7 @@ final class Backlog {
   Optional<Waiting> front(AgentId agentId) {
     return jdbc.sql(
             """
-            SELECT seq, input, arrived_at, answer_to FROM nessy_backlog
+            SELECT seq, input, arrived_at, answer_to, recipient_type, recipient FROM nessy_backlog
             WHERE agent_type = ? AND agent_id = ? ORDER BY seq LIMIT 1
             """)
         .params(type.value(), agentId.value())
@@ -134,8 +146,14 @@ final class Backlog {
                 row.getLong("seq"),
                 row.getBytes("input"),
                 row.getObject("arrived_at", OffsetDateTime.class).toInstant(),
-                row.getString("answer_to")))
+                row.getString("answer_to"),
+                recipientOf(row)))
         .optional();
+  }
+
+  private static StoredRecipient recipientOf(ResultSet row) throws SQLException {
+    var named = row.getString("recipient_type");
+    return named == null ? null : new StoredRecipient(named, row.getBytes("recipient"));
   }
 
   void remove(Waiting waiting) {

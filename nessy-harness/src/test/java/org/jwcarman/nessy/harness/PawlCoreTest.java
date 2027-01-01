@@ -380,7 +380,7 @@ class PawlCoreTest {
   @Nested
   class With_somebody_listening {
 
-    private static final Reports LISTENED = new Reports(false, true, false);
+    private static final Reports LISTENED = new Reports(false, false, true, false);
 
     private static AgentTask narrate(long first, long last) {
       return new AgentTask.Narrate(Seq.of(first), Seq.of(last));
@@ -413,7 +413,7 @@ class PawlCoreTest {
       assertThat(
               planned(
                   TurnPolicy.unbounded(),
-                  new Reports(true, true, false),
+                  new Reports(true, false, true, false),
                   inferring(),
                   Stories.answering()))
           .containsExactly(narrate(2, 2), new AgentTask.DeliverAnswer(TURN), REPORT, NEXT);
@@ -438,7 +438,7 @@ class PawlCoreTest {
   class A_turn_of_an_asked_agent {
 
     private static final AgentTask DELIVER = new AgentTask.DeliverAnswer(TURN);
-    private static final Reports ASKED = new Reports(true, false, false);
+    private static final Reports ASKED = new Reports(true, false, false, false);
 
     private void delivers(TurnPolicy policy, AgentState state, AgentCommand ending) {
       var core = new PawlCore(policy, PAUSES, ASKED);
@@ -490,7 +490,7 @@ class PawlCoreTest {
   class A_turn_of_an_agent_with_summaries {
 
     private static final AgentTask AFTER = new AgentTask.AfterTurn();
-    private static final Reports SUMMARIZED = new Reports(false, false, true);
+    private static final Reports SUMMARIZED = new Reports(false, false, false, true);
 
     private static List<AgentTask> planned(
         TurnPolicy policy, Reports reports, AgentState state, AgentCommand command) {
@@ -550,7 +550,7 @@ class PawlCoreTest {
       assertThat(
               planned(
                   TurnPolicy.unbounded(),
-                  new Reports(true, true, true),
+                  new Reports(true, false, true, true),
                   inferring(),
                   Stories.answering()))
           .containsExactly(

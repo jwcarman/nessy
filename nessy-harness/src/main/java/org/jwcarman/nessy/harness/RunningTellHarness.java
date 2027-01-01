@@ -15,12 +15,12 @@
  */
 package org.jwcarman.nessy.harness;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -67,7 +67,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private final TransactionTemplate transactions;
   private final SubagentCalls subagentCalls;
   private final Audience audience;
-  private final Duration pollEvery;
+  private final Owed owed;
   private final StateMachine<AgentState, AgentCommand, AgentEvent> machine;
 
   /**
@@ -86,6 +86,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       TransactionTemplate transactions,
       Reports reports,
       Function<Function<AgentId, AgentState>, SubagentCalls> subagents,
+      Function<Function<AgentId, List<AgentEvent>>, BiConsumer<AgentId, TurnId>> outcomes,
       boolean begun) {
     this.type = type;
     this.codec = StoredJson.CODECS.create(inputType);
@@ -96,11 +97,12 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     this.answers = tables.answers();
     this.knowledge = knowledge;
     this.transactions = transactions;
-    // It may find work at once, before the machine is assigned.
+    // Work may be found at once, before the machine is assigned.
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.subagentCalls = subagents.apply(id -> started.join().state(id));
     this.audience = new Audience(type, config.listeners);
-    this.pollEvery = timing.pollEvery();
+    this.owed = tables.owed();
+    var deliverOutcome = outcomes.apply(id -> started.join().events(id));
     if (begun) {
       // There for the first event of the machines built below.
       audience.start();
@@ -148,25 +150,26 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                         id ->
                             after.ifPresent(work ->
                                 work.tell(
-                                    id.value().toString(), new AfterTurns.Command.TurnEnded()))),
+                                    id.value().toString(), new AfterTurns.Command.TurnEnded())),
+                        deliverOutcome),
                     audience,
                     transactions))
             .decider(
                 new PawlCore(
                     config.turnPolicy,
                     timing.retryPauses(),
-                    new Reports(reports.answer(), audience.listening(), config.summaries != null)))
+                    new Reports(
+                        reports.answer(),
+                        reports.outcome(),
+                        audience.listening(),
+                        config.summaries != null)))
             .build();
     started.complete(this);
   }
 
-  /**
-   * Starts telling the listeners, and looking for the answers of subagents. Calling it again does
-   * nothing.
-   */
+  /** Starts telling the listeners. Calling it again does nothing. */
   void start() {
     audience.start();
-    subagentCalls.listen(pollEvery, this::finish);
   }
 
   @Override
@@ -190,6 +193,16 @@ final class RunningTellHarness<I> implements TellHarness<I> {
    *     called inside the transaction that saves the input.
    */
   Saved save(AgentId agentId, I input, Supplier<String> answerTo) {
+    return save(agentId, input, answerTo, null);
+  }
+
+  /** Saves an input whose turn owes its outcome to a recipient. */
+  void saveOwed(AgentId agentId, I input, StoredRecipient recipient) {
+    save(agentId, input, () -> null, recipient);
+  }
+
+  private Saved save(
+      AgentId agentId, I input, Supplier<String> answerTo, StoredRecipient recipient) {
     Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(input, "input");
     byte[] written = codec.encode(input);
@@ -198,7 +211,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     return transactions.execute(status -> {
       backlog.lock(agentId);
       var slot = answerTo.get();
-      long place = backlog.add(agentId, written, Instant.now(), slot);
+      long place = backlog.add(agentId, written, Instant.now(), slot, recipient);
       // A failed statement while feeding would spoil the transaction, and the input just added
       // would be lost at the commit. Going back to here keeps it.
       backlog.savepoint();
@@ -246,50 +259,62 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   }
 
   /**
-   * Gives the answer of another agent to the call that waits for it. A call that is waited for no
-   * longer is forgotten. One whose answer is not taken stays, to be tried again.
+   * Gives the outcome of another agent to the call that asked it. A call that is waited for no
+   * longer is forgotten, and that is the end of the delivery.
    *
-   * @param stored what the other agent answered, or null if its answer is not there any more
+   * @param outcome what the other agent's turn came to
+   * @param written what its model wrote, which is what this one's model reads of an answer
+   * @param settled notes that nothing is owed any more, in the same transaction
+   * @throws IllegalStateException if the outcome was not taken, so that it is tried again
    */
-  private void finish(SubagentCalls.Open open, StoredAnswer stored) {
+  void deliverToCall(IdempotencyKey key, AskOutcome<?> outcome, String written, Runnable settled) {
     transactions.executeWithoutResult(status -> {
-      var agentId = open.agentId();
-      backlog.lock(agentId);
-      if (!AgentTasks.isDue(
-          state(agentId),
-          open.turn(),
-          open.requestSeq(),
-          open.callId(),
-          OutstandingAction.Phase.RUNNING)) {
-        subagentCalls.remove(open.key());
-        return;
+      // Looked for first to learn whose call it is, and again once that agent is locked.
+      var asker = subagentCalls.waiting(key);
+      if (asker.isPresent()) {
+        var agentId = asker.get().agentId();
+        backlog.lock(agentId);
+        subagentCalls.waiting(key).ifPresent(open -> finish(key, open, outcome, written));
       }
-      var command =
-          new AgentCommand.CompleteToolCall(
-              open.turn(), open.requestSeq(), open.callId(), outcomeOf(open, stored));
-      if (machine.reply(agentId.value().toString(), open.taskId(), command)
-          instanceof ReplyOutcome.Accepted) {
-        subagentCalls.remove(open.key());
-      } else {
-        // Takes back the content of a result that nothing points to.
-        status.setRollbackOnly();
-      }
+      settled.run();
     });
   }
 
-  private AgentCommand.ToolOutcome outcomeOf(SubagentCalls.Open open, StoredAnswer stored) {
-    AskOutcome<?> outcome =
-        stored == null ? new AskOutcome.Expired<>() : subagentCalls.outcome(open.tool(), stored);
+  /** With the agent locked. */
+  private void finish(
+      IdempotencyKey key, SubagentCalls.Open open, AskOutcome<?> outcome, String written) {
+    var agentId = open.agentId();
+    if (AgentTasks.isDue(
+        state(agentId),
+        open.turn(),
+        open.requestSeq(),
+        open.callId(),
+        OutstandingAction.Phase.RUNNING)) {
+      var command =
+          new AgentCommand.CompleteToolCall(
+              open.turn(),
+              open.requestSeq(),
+              open.callId(),
+              callOutcome(agentId, outcome, written));
+      if (!(machine.reply(agentId.value().toString(), open.taskId(), command)
+          instanceof ReplyOutcome.Accepted)) {
+        // Rolls back, which takes back the content of a result that nothing points to.
+        throw new IllegalStateException("the outcome was not taken");
+      }
+    }
+    subagentCalls.remove(key);
+  }
+
+  private AgentCommand.ToolOutcome callOutcome(
+      AgentId agentId, AskOutcome<?> outcome, String written) {
     return switch (outcome) {
-      case AskOutcome.Answered<?> _ -> answeredCall(open.agentId(), stored.body());
+      case AskOutcome.Answered<?> _ -> answeredCall(agentId, written);
       case AskOutcome.Refused<?> _ ->
           failedCall(CallFailure.FAILED, "The other agent's model declined.");
       case AskOutcome.Failed<?> failed ->
           failedCall(CallFailure.FAILED, "The other agent failed: " + failed.reason());
-      case AskOutcome.Terminated<?> _ ->
-          failedCall(CallFailure.FAILED, "The other agent failed: it was terminated");
-      case AskOutcome.Expired<?> _ ->
-          failedCall(CallFailure.PAST_DEADLINE, AgentTasks.NO_SUBAGENT_ANSWER);
+      case AskOutcome.Terminated<?> _, AskOutcome.Expired<?> _ ->
+          throw new IllegalStateException("no turn comes to " + outcome.getClass().getSimpleName());
     };
   }
 
@@ -385,6 +410,9 @@ final class RunningTellHarness<I> implements TellHarness<I> {
             backlog.remove(front);
             if (front.answerTo() != null) {
               answers.owe(agentId, turn, front.answerTo());
+            }
+            if (front.recipient() != null) {
+              owed.add(agentId, turn, front.recipient());
             }
           }
         });

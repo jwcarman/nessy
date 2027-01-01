@@ -239,23 +239,24 @@ class StartingTest {
         .single();
   }
 
-  private AskHarness<Check, String> child(Server server, AgentType childType, Turns childTurns) {
-    return server.factory.createAsk(
-        childType,
-        Check.class,
-        String.class,
-        config ->
-            config
-                .instructions("You check.")
-                .inference(
-                    new ScriptedModel(
-                        Harnesses.callingThenAnswering(Harnesses.call("l", "look_up"))),
-                    OPTIONS)
-                .tools(Harnesses.echo("look_up"), askingAPerson())
-                .whenTurnEnds(childTurns));
+  private SubagentHarness<Check, String> child(
+      Server server, AgentType childType, Turns childTurns) {
+    return server
+        .factory
+        .harness(childType.value())
+        .input(Check.class)
+        .instructions("You check.")
+        .inference(
+            new ScriptedModel(Harnesses.callingThenAnswering(Harnesses.call("l", "look_up"))),
+            OPTIONS)
+        .tools(Harnesses.echo("look_up"), askingAPerson())
+        .whenTurnEnds(childTurns)
+        .answer(String.class)
+        .subagent("check", "Checks an order.")
+        .build();
   }
 
-  private TellHarness<String> parent(Server server, AskHarness<Check, String> child) {
+  private TellHarness<String> parent(Server server, SubagentHarness<Check, String> child) {
     return server
         .factory
         .harness(type.value())
@@ -266,7 +267,7 @@ class StartingTest {
                 Harnesses.callingThenAnswering(
                     new Block.ToolCall("f", "check", "{\"order\":\"A1\"}"))),
             OPTIONS)
-        .subagent("check", "Checks an order.", child, Approver.allow())
+        .tools(child, Approver.allow())
         .whenTurnEnds(turns)
         .build();
   }

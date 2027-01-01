@@ -131,9 +131,8 @@ final class BuilderSteps {
     }
 
     @Override
-    public HarnessBuilder.Settings<I, F> subagent(
-        String name, String description, AskHarness<?, ?> agent, Approver approver) {
-      config.subagent(name, description, agent, approver);
+    public HarnessBuilder.Settings<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver) {
+      config.tools(subagent, approver);
       return this;
     }
 
@@ -178,6 +177,18 @@ final class BuilderSteps {
     public HarnessBuilder.Settings<I, F> listener(NarrationListener listener) {
       config.listener(listener);
       return this;
+    }
+
+    @Override
+    public <O> HarnessBuilder.Answer<I, O> answer(Class<O> outputType) {
+      Objects.requireNonNull(outputType, "outputType");
+      return (name, description) -> {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(description, "description");
+        return () ->
+            factory.subagentHarness(
+                type, inputType, factType, config, outputType, name, description);
+      };
     }
 
     @Override

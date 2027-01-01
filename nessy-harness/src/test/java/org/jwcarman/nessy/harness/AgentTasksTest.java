@@ -89,7 +89,8 @@ class AgentTasksTest {
             new Backlog(nothing, TYPE),
             new Contents(nothing, TYPE, transactions(nothing)),
             new ApprovalTasks(approvals, TYPE, transactions(approvals)),
-            new Answers(nothing, TYPE, transactions(nothing), null, Duration.ofDays(1))),
+            new Answers(nothing, TYPE, transactions(nothing), null, Duration.ofDays(1)),
+            new Owed(nothing, TYPE)),
         AgentKnowledge.of(config, null, bindings, nothing, TYPE),
         new SubagentCalls(
             approvals,
@@ -99,7 +100,12 @@ class AgentTasksTest {
             Map.of(),
             id -> state),
         new Agents(
-            id -> state, id -> List.of(), id -> {}, (id, command, ifRecorded) -> {}, ended::add),
+            id -> state,
+            id -> List.of(),
+            id -> {},
+            (id, command, ifRecorded) -> {},
+            ended::add,
+            (id, turn) -> {}),
         new Audience(TYPE, List.of()),
         transactions(nothing));
   }
@@ -225,6 +231,14 @@ class AgentTasksTest {
         new AgentTask.Perform(
             new AgentEffect.CallTool(
                 Stories.TURN, Stories.REQUEST, Stories.PAY, ToolName.of("pay"), Stories.PAY_KEY)));
+  }
+
+  @Test
+  void an_outcome_that_is_given_up_on_says_nothing_to_the_agent() {
+    var tasks = tasksOf(AgentState.idle(Seq.NONE));
+    var task = new AgentTask.DeliverOutcome(Stories.TURN);
+
+    assertThat(tasks.onAbandoned(new AbandonedTask.Lost<>(task), context())).isEmpty();
   }
 
   @Test

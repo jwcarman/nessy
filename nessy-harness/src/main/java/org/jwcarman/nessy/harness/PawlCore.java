@@ -40,8 +40,9 @@ import org.jwcarman.pawl.Decision;
  * Nessy's core as the rules of a Pawl state machine. A command means what {@link
  * AgentState#execute} says, an event leads where {@link AgentState#apply} says, and each effect of
  * the core is a task. A turn that ends is also reported, and the next input taken. For agents that
- * are asked, its answer is also put in its slot. Where somebody listens, what a decision saves is
- * also told, by a task that comes before the others.
+ * are asked, its answer is also put in its slot, and for a subagent what it came to is delivered to
+ * whoever is owed it. Where somebody listens, what a decision saves is also told, by a task that
+ * comes before the others.
  */
 final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, AgentTask> {
 
@@ -100,6 +101,9 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
         if (reports.answer()) {
           // A task of its own, so that a callback that keeps failing cannot hold up an answer.
           tasks.add(immediately(new AgentTask.DeliverAnswer(openTurn(state))));
+        }
+        if (reports.outcome()) {
+          tasks.add(immediately(new AgentTask.DeliverOutcome(openTurn(state))));
         }
         tasks.add(immediately(new AgentTask.ReportTurn(openTurn(state))));
         tasks.add(immediately(new AgentTask.TakeNext()));

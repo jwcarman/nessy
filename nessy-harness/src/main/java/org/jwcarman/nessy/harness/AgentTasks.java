@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -70,8 +71,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
- * calls, reports turns, fills slots and tells the listeners. Nothing it logs at INFO or above holds
- * arguments, content, results or a vendor's words.
+ * calls, reports turns, fills slots, delivers outcomes and tells the listeners. Nothing it logs at
+ * INFO or above holds arguments, content, results or a vendor's words.
  */
 final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
@@ -111,6 +112,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final SubagentCalls subagents;
   private final Audience audience;
   private final Consumer<AgentId> turnEnded;
+  private final BiConsumer<AgentId, TurnId> deliverOutcome;
 
   AgentTasks(
       AgentType type,
@@ -145,6 +147,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.answers = tables.answers();
     this.takeNext = agents.takeNext();
     this.turnEnded = agents.turnEnded();
+    this.deliverOutcome = agents.deliverOutcome();
     this.completion = agents.complete();
     this.knowledge = knowledge;
     this.subagents = subagents;
@@ -159,6 +162,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       case AgentTask.ReportTurn _,
           AgentTask.TakeNext _,
           AgentTask.DeliverAnswer _,
+          AgentTask.DeliverOutcome _,
           AgentTask.AfterTurn _ ->
           TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
               .attemptTimeout(timing.attempt())
@@ -224,6 +228,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             agentId, turn, () -> StoredAnswer.of(agentId, turn, events(agentId), contents));
         yield TaskOutcome.done();
       }
+      case AgentTask.DeliverOutcome(var turn) -> {
+        deliverOutcome.accept(agentId, turn);
+        yield TaskOutcome.done();
+      }
       case AgentTask.Narrate(var first, var last) -> {
         tell(agentId, first, last);
         yield TaskOutcome.done();
@@ -287,6 +295,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               LOG.error(
                   "{}/{}: gave up saying that a turn is over, for the work after it; the next one's"
                       + " end will say so: {}",
+                  type.value(),
+                  agentId.value(),
+                  why(abandoned));
+              yield Optional.empty();
+            }
+            case AgentTask.DeliverOutcome _ -> {
+              LOG.error(
+                  "{}/{}: gave up delivering the outcome of a turn; its row is kept: {}",
                   type.value(),
                   agentId.value(),
                   why(abandoned));
@@ -770,7 +786,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       TaskContext context,
       SubagentCalls.Subagent subagent,
       Block.ToolCall call) {
-    Function<AgentId, String> question;
+    BiConsumer<AgentId, StoredRecipient> question;
     try {
       question = subagent.running().question(call.arguments());
     } catch (IllegalArgumentException e) {
@@ -782,11 +798,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, message),
           _ -> {});
     }
+    var key = effect.idempotencyKey().value();
+    var recipient = new CallRecipient(type.value(), key).stored();
     subagents.begin(
-        agentId,
-        effect,
-        context.taskId(),
-        () -> question.apply(new AgentId(effect.idempotencyKey().value())));
+        agentId, effect, context.taskId(), () -> question.accept(new AgentId(key), recipient));
     // If the answer is here already, Pawl has dropped the task and this.
     return TaskOutcome.tellAndAwaitReply(
         new AgentCommand.DeferToolCall(

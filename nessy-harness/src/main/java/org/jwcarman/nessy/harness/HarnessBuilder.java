@@ -103,9 +103,8 @@ public interface HarnessBuilder {
     Settings<I, F> tools(
         ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer);
 
-    /** As {@link HarnessConfig#subagent} explains. */
-    Settings<I, F> subagent(
-        String name, String description, AskHarness<?, ?> agent, Approver approver);
+    /** A subagent as a tool, as {@link HarnessConfig#tools(SubagentHarness, Approver)} explains. */
+    Settings<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver);
 
     /** As {@link HarnessConfig#enricher(KnowledgeEnricher)} explains. */
     Settings<I, F> enricher(KnowledgeEnricher<F> enricher);
@@ -127,6 +126,32 @@ public interface HarnessBuilder {
 
     /** Something that hears what these agents do, as {@link HarnessConfig#listener} explains. */
     Settings<I, F> listener(NarrationListener listener);
+
+    /**
+     * Agents that answer each input with this. For {@code String} the model writes plain text. For
+     * any other type the model is given its schema, in place of any in the options, and an answer
+     * that does not fit is a failure.
+     *
+     * <p>An answer is checked for its shape only, not for whether it is true.
+     */
+    <O> Answer<I, O> answer(Class<O> type);
+  }
+
+  /**
+   * Agents that answer, and who asks them.
+   *
+   * @param <I> what they are asked
+   * @param <O> what they answer
+   */
+  interface Answer<I, O> {
+
+    /**
+     * Agents that only other agents ask, as a tool.
+     *
+     * @param name the tool's name, as a parent's model knows it
+     * @param description what that model is told the tool does
+     */
+    Finish<SubagentHarness<I, O>> subagent(String name, String description);
   }
 
   /**
@@ -142,12 +167,11 @@ public interface HarnessBuilder {
      *
      * @throws IllegalArgumentException if the instructions are blank, if there is no model, if the
      *     model will not take the options, if two tools have one name, if this factory already has
-     *     a harness of the name, if a subagent was not made by this factory or what it is asked
-     *     cannot be described, if the facts are not a sealed family of records, or if the name ends
-     *     in {@code " after turns"}
-     * @throws IllegalStateException if the factory is closed, or if agents of this name were asked
-     *     and questions are still to be answered. Nothing is started then. Make them with {@code
-     *     createAsk} until those are answered.
+     *     a harness of the name, if a subagent among the tools was not made by this factory, if
+     *     what a subagent is asked or answers cannot be described, if the facts are not a sealed
+     *     family of records, or if the name ends in {@code " after turns"}
+     * @throws IllegalStateException if the factory is closed, or if agents of this name were of
+     *     another kind and answers or outcomes are still owed. Nothing is started then.
      */
     H build();
   }

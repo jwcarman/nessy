@@ -105,6 +105,47 @@ class HarnessPathsTest {
         .contains("cannot find symbol", "method instructions");
   }
 
+  @Test
+  void a_subagent_has_neither_ask_nor_tell() {
+    var built =
+        """
+        SubagentHarness<Reading, String> other =
+            agents.harness("a").input(Reading.class).instructions("x")
+                .answer(String.class).subagent("n", "d").build();
+        """;
+    assertThat(compile(built)).isEmpty();
+
+    assertThat(compile(built + "other.ask(null, null);"))
+        .singleElement()
+        .asString()
+        .contains("cannot find symbol", "method ask");
+    assertThat(compile(built + "other.tell(null, null);"))
+        .singleElement()
+        .asString()
+        .contains("cannot find symbol", "method tell");
+  }
+
+  @Test
+  void an_answer_alone_builds_nothing() {
+    assertThat(
+            compile(
+                """
+                agents.harness("a").input(String.class).instructions("x")
+                    .answer(String.class).subagent("n", "d").build();
+                """))
+        .isEmpty();
+
+    assertThat(
+            compile(
+                """
+                agents.harness("a").input(String.class).instructions("x")
+                    .answer(String.class).build();
+                """))
+        .singleElement()
+        .asString()
+        .contains("cannot find symbol", "method build");
+  }
+
   /**
    * The errors of compiling a statement that uses {@code agents}, a {@code HarnessFactory}, against
    * the class path of the tests.

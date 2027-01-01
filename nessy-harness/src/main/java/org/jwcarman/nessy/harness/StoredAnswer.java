@@ -28,7 +28,8 @@ import org.jwcarman.nessy.engine.core.TurnTally;
 import org.jwcarman.varve.Block;
 
 /**
- * What is put in a slot. It is held there as a string, written and read here.
+ * What a turn came to, for whoever is to hear of it. A slot holds it as a string, written and read
+ * here.
  *
  * @param body the answer's text, the category of a refusal, or why there is no answer
  */

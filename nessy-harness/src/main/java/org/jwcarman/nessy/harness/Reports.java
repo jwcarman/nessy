@@ -19,10 +19,11 @@ package org.jwcarman.nessy.harness;
  * What an agent's rules plan besides the core's own work.
  *
  * @param answer whether a turn that ends fills a slot
+ * @param outcome whether a turn that ends may owe an outcome
  * @param story whether saved events are told to listeners
  * @param summaries whether a summaries contributor is given work after a turn ends
  */
-record Reports(boolean answer, boolean story, boolean summaries) {
+record Reports(boolean answer, boolean outcome, boolean story, boolean summaries) {
 
-  static final Reports NONE = new Reports(false, false, false);
+  static final Reports NONE = new Reports(false, false, false, false);
 }

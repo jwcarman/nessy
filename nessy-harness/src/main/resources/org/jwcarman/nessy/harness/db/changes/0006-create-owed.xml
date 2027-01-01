@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright © 2026 James Carman
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!--
+    Who hears how a turn turns out. A waiting input that owes an outcome names its recipient, and a
+    row of nessy_owed is a turn that still owes it, which goes once it is delivered.
+  -->
+  <changeSet id="nessy-harness-create-nessy_owed" author="nessy">
+    <addColumn tableName="nessy_backlog">
+      <column name="recipient_type" type="VARCHAR(256)"/>
+      <column name="recipient" type="BYTEA"/>
+    </addColumn>
+    <createTable tableName="nessy_owed">
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_owed" nullable="false"/>
+      </column>
+      <column name="agent_id" type="UUID">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_owed" nullable="false"/>
+      </column>
+      <column name="turn" type="BIGINT">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_owed" nullable="false"/>
+      </column>
+      <column name="recipient_type" type="VARCHAR(256)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="recipient" type="BYTEA">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+
+</databaseChangeLog>

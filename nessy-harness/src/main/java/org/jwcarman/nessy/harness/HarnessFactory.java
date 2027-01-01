@@ -32,6 +32,7 @@ import org.jwcarman.pawl.Pawl;
 import org.jwcarman.pawl.postgres.PostgresBackend;
 import org.jwcarman.substrate.mailbox.MailboxFactory;
 import org.jwcarman.varve.Schema;
+import org.jwcarman.varve.ToolDescriptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -43,7 +44,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * also by Substrate's.
  *
  * <p>No work is taken up until {@link #start()} is called: no model call, no tool, no approval, no
- * answer from a subagent, and no listener is told of an agent's work. Only {@link
+ * delivery of a subagent's outcome, and no listener is told of an agent's work. Only {@link
  * PendingAnswer#whenAnswered} listens before then, because its caller asked it to. Telling and
  * asking do not wait for the start, and what they save waits. So a bean or a method that runs
  * before the start must not ask and then wait for the answer. A server that never starts its
@@ -58,6 +59,7 @@ public final class HarnessFactory implements AutoCloseable {
 
   private final Map<AgentType, RunningTellHarness<?>> harnesses = new ConcurrentHashMap<>();
   private final List<RunningAskHarness<?, ?>> asked = new ArrayList<>();
+  private final List<RunningSubagentHarness<?, ?>> subagents = new ArrayList<>();
   private final Replies replies = new HarnessReplies(harnesses);
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transactions;
@@ -211,7 +213,36 @@ public final class HarnessFactory implements AutoCloseable {
     var family = factType == null ? null : FactFamily.of(factType);
     requireFree(type);
     check(type, family, config, Optional.empty());
-    return start(type, inputType, family, config, answers(type, ANSWERS_KEPT), Reports.NONE);
+    return start(type, inputType, family, config, answers(type, ANSWERS_KEPT), Reports.NONE, null);
+  }
+
+  /** What {@link HarnessBuilder.Finish#build} does for subagents. */
+  synchronized <I, O, F> SubagentHarness<I, O> subagentHarness(
+      AgentType type,
+      Class<I> inputType,
+      Class<F> factType,
+      HarnessConfig<I, F> config,
+      Class<O> outputType,
+      String name,
+      String description) {
+    var family = factType == null ? null : FactFamily.of(factType);
+    requireFree(type);
+    var reading = AnswerReading.of(outputType);
+    var inputShape = JsonShape.of(inputType);
+    var descriptor = new ToolDescriptor(name, description, inputShape.schema());
+    check(type, family, config, reading.schema());
+    var agents =
+        start(
+            type,
+            inputType,
+            family,
+            config,
+            answers(type, ANSWERS_KEPT),
+            new Reports(false, true, false, false),
+            reading);
+    var harness = new RunningSubagentHarness<I, O>(descriptor, inputShape, agents);
+    subagents.add(harness);
+    return harness;
   }
 
   private synchronized <I, O, F> AskHarness<I, O> askHarness(
@@ -225,24 +256,19 @@ public final class HarnessFactory implements AutoCloseable {
       throw new IllegalStateException(
           "an agent that is asked needs a MailboxFactory: give one to HarnessFactory.of(..)");
     }
-    Optional<Schema> schema = Optional.empty();
-    Function<String, O> reading = outputType::cast;
-    if (outputType != String.class) {
-      var shape = JsonShape.of(outputType);
-      schema = Optional.of(shape.schema());
-      reading = shape::read;
-    }
+    var reading = AnswerReading.of(outputType);
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(inputType, "inputType");
     requireFree(type);
     var config = new HarnessConfig<I, F>();
     customizer.customize(config);
-    check(type, family, config, schema);
+    check(type, family, config, reading.schema());
     var answers = answers(type, config.answersKept == null ? ANSWERS_KEPT : config.answersKept);
     answers.probe();
-    var agents = start(type, inputType, family, config, answers, new Reports(true, false, false));
-    var harness =
-        new RunningAskHarness<>(type, inputType, agents, reading, answers, timing.pollEvery());
+    var agents =
+        start(
+            type, inputType, family, config, answers, new Reports(true, false, false, false), null);
+    var harness = new RunningAskHarness<>(type, agents, reading, answers, timing.pollEvery());
     asked.add(harness);
     return harness;
   }
@@ -256,6 +282,19 @@ public final class HarnessFactory implements AutoCloseable {
               + ": its agents were asked and "
               + waiting
               + " questions are still to be answered: use createAsk(..)");
+    }
+  }
+
+  /** Only a subagent delivers outcomes, so under another kind they would never arrive. */
+  private static void requireNothingOwed(AgentType type, Owed owed) {
+    var outstanding = owed.outstanding();
+    if (outstanding > 0) {
+      throw new IllegalStateException(
+          type.value()
+              + ": its agents were asked by other agents and "
+              + outstanding
+              + (outstanding == 1 ? " outcome is" : " outcomes are")
+              + " still to be delivered: make it a subagent");
     }
   }
 
@@ -293,12 +332,13 @@ public final class HarnessFactory implements AutoCloseable {
     }
     for (var subagent : config.subagents) {
       // Only then are the question and the call it is for saved together.
-      if (asked.stream().noneMatch(made -> made == subagent.agent())) {
+      if (subagents.stream().noneMatch(made -> made == subagent.agent())) {
+        var named =
+            subagent.agent() instanceof RunningSubagentHarness<?, ?> other
+                ? " " + other.descriptor().name()
+                : "";
         throw new IllegalArgumentException(
-            type.value()
-                + ": the subagent "
-                + subagent.name()
-                + " was not made by this factory, with createAsk(..)");
+            type.value() + ": the subagent" + named + " was not made by this factory");
       }
     }
     answerSchema.ifPresent(shape -> config.options = config.options.withAnswerSchema(shape));
@@ -311,15 +351,21 @@ public final class HarnessFactory implements AutoCloseable {
       FactFamily<F> family,
       HarnessConfig<I, F> config,
       Answers answers,
-      Reports reports) {
+      Reports reports,
+      AnswerReading<?> delivered) {
     var bindings = Bindings.of(config.tools);
+    var owed = new Owed(jdbc, type);
     if (!reports.answer()) {
       requireNothingWaiting(type, answers);
     }
+    if (!reports.outcome()) {
+      requireNothingOwed(type, owed);
+    }
     var backlog = new Backlog(jdbc, type);
-    Map<String, SubagentCalls.Subagent> subagents =
+    Map<String, SubagentCalls.Subagent> tools =
         config.subagents.stream()
             .collect(Collectors.toMap(SubagentCalls.Subagent::name, Function.identity()));
+    var contents = new Contents(jdbc, type, transactions);
     var harness =
         new RunningTellHarness<>(
             type,
@@ -329,14 +375,12 @@ public final class HarnessFactory implements AutoCloseable {
             timing,
             pawl,
             new Tables(
-                backlog,
-                new Contents(jdbc, type, transactions),
-                new ApprovalTasks(jdbc, type, transactions),
-                answers),
+                backlog, contents, new ApprovalTasks(jdbc, type, transactions), answers, owed),
             AgentKnowledge.of(config, family, bindings, jdbc, type),
             transactions,
             reports,
-            states -> new SubagentCalls(jdbc, type, transactions, backlog, subagents, states),
+            states -> new SubagentCalls(jdbc, type, transactions, backlog, tools, states),
+            events -> new OutcomeDelivery(owed, contents, events, delivered, harnesses::get),
             started);
     harnesses.put(type, harness);
     if (started) {
@@ -377,8 +421,6 @@ public final class HarnessFactory implements AutoCloseable {
   @Override
   public synchronized void close() {
     closed = true;
-    // Before Pawl, which an answer is given to.
-    harnesses.values().forEach(harness -> harness.subagentCalls().close());
     pawl.close();
     // After Pawl, so that nothing is handed to a closed audience. What still waits to be told may
     // be dropped.

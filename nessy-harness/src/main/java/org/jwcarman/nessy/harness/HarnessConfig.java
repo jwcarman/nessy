@@ -170,28 +170,27 @@ public final class HarnessConfig<I, F> {
   }
 
   /**
-   * Makes another agent a tool of this one. The model writes what that agent is asked, and reads
-   * its answer as the tool's result. Any other outcome is a failed call.
+   * Makes a subagent a tool of this agent. The model writes what the subagent is asked, and reads
+   * its answer as the tool's result. Any other outcome is a failed call. The tool has the name and
+   * description the subagent was made with.
    *
    * <p>Each call is put to a new agent, whose id is the call's idempotency key, and a call that is
    * tried again asks once. The call is put aside while it waits, so nothing is held, and both
-   * agents can be restarted in the meantime. It is given up on when it has waited as long as an
-   * approval may, or sooner if the other agent keeps its answers for less than that.
+   * agents can be restarted in the meantime. The outcome is saved until it is delivered, which
+   * takes a server that has this harness too. The call is given up on when it has waited as long as
+   * an approval may.
    *
-   * @param agent made by the same factory as this harness
+   * @param subagent made by the same factory as this harness
    * @param approver says whether each call may be made
    */
-  public HarnessConfig<I, F> subagent(
-      String name, String description, AskHarness<?, ?> agent, Approver approver) {
-    Objects.requireNonNull(name, "name");
-    Objects.requireNonNull(description, "description");
-    Objects.requireNonNull(agent, "agent");
+  public HarnessConfig<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver) {
+    Objects.requireNonNull(subagent, "subagent");
     Objects.requireNonNull(approver, "approver");
-    var subagent = new SubagentCalls.Subagent(name, description, agent);
-    subagents.add(subagent);
+    var source = new SubagentCalls.Subagent(subagent);
+    subagents.add(source);
     tools.add(
         new Bindings.Offer<>(
-            subagent, new Binding<>(approver, List.of(), Optional.empty(), Optional.empty())));
+            source, new Binding<>(approver, List.of(), Optional.empty(), Optional.empty())));
     return this;
   }
 

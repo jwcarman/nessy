@@ -106,29 +106,30 @@ class NestedSubagentTest {
           return Awaited.deferred();
         };
     var innermost =
-        server.factory.createAsk(
-            fraud,
-            Return.class,
-            Verdict.class,
-            config ->
-                config
-                    .instructions("You check for fraud.")
-                    .inference(callingThen("look_up", "{}", "{\"fraud\":false}"), OPTIONS)
-                    .tools(lookUp, person)
-                    .listener(heard::add));
+        server
+            .factory
+            .harness(fraud.value())
+            .input(Return.class)
+            .instructions("You check for fraud.")
+            .inference(callingThen("look_up", "{}", "{\"fraud\":false}"), OPTIONS)
+            .tools(lookUp, person)
+            .listener(heard::add)
+            .answer(Verdict.class)
+            .subagent("check_fraud", "Checks.")
+            .build();
     var middle =
-        server.factory.createAsk(
-            quotes,
-            Return.class,
-            Quote.class,
-            config ->
-                config
-                    .instructions("You quote.")
-                    .inference(
-                        callingThen("check_fraud", "{\"order\":\"A1\"}", "{\"cents\":1250}"),
-                        OPTIONS)
-                    .subagent("check_fraud", "Checks.", innermost, Approver.allow())
-                    .listener(heard::add));
+        server
+            .factory
+            .harness(quotes.value())
+            .input(Return.class)
+            .instructions("You quote.")
+            .inference(
+                callingThen("check_fraud", "{\"order\":\"A1\"}", "{\"cents\":1250}"), OPTIONS)
+            .tools(innermost, Approver.allow())
+            .listener(heard::add)
+            .answer(Quote.class)
+            .subagent("get_quote", "Quotes.")
+            .build();
     return server.factory.createAsk(
         desk,
         Return.class,
@@ -138,7 +139,7 @@ class NestedSubagentTest {
                 .instructions("You decide.")
                 .inference(
                     callingThen("get_quote", "{\"order\":\"A1\"}", "{\"refund\":true}"), OPTIONS)
-                .subagent("get_quote", "Quotes.", middle, Approver.allow())
+                .tools(middle, Approver.allow())
                 .listener(heard::add));
   }
 
@@ -190,6 +191,7 @@ class NestedSubagentTest {
       assertThat(rows("nessy_subagent_call", type)).isZero();
       assertThat(rows("nessy_asked", type)).isZero();
       assertThat(rows("nessy_backlog", type)).isZero();
+      assertThat(rows("nessy_owed", type)).isZero();
     }
     await()
         .atMost(LIMIT)
