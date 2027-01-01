@@ -155,10 +155,12 @@ This changes an event of the core. It adds a field and changes no rule.
 `nessy-summaries` is a module of its own. It uses only what part one offers, so anybody could have written it.
 
 ```java
-var summaries = SummarizedHistory.with(provider, options);     // the model that writes the summaries
+var summaries = SummarizedHistory.with(dataSource, transactions, provider, options);   // the model writes the summaries
 
 config.history(summaries.history(), summaries.summaries());
 ```
+
+The module keeps tables of its own, so it is given the same data source and transaction manager as `HarnessFactory`.
 
 | Setting | Default |
 |---|---|
@@ -204,7 +206,9 @@ The one supplied keeps what today's has been measured to need: the turns go in a
 no tools, a tool call is one line saying what it did and how it ended, and nothing a person said can pass for one
 of our own lines. A summary that is blank or cut off is a failure.
 
-Summaries are kept in a table of the module's own, with the turns covered and the model's usage. A fold keeps the
+Summaries are kept in a table of the module's own, with the turns covered and the model's usage. Usage
+is known only for the summarizer supplied: one that an application writes returns text alone, so its rows say that
+usage was not reported. A fold keeps the
 originals, and the turns are always there, so summaries can be written again.
 
 **One writer per agent.** A writer claims the agent in that table, and the claim lapses after 10 minutes. A
@@ -254,6 +258,9 @@ James approved the whole of this, and these six points by name:
 4. **The cap is on the whole call**, not on history alone.
 5. **The two additions to the saved record**, and the new field on `ToolFailed`.
 6. **The module's names:** `nessy-summaries`, `SummarizedHistory`, and `Summarizer` with its two methods.
+
+On 2027-01-01, with the plan, James approved two changes: the module is given the data source and the transaction
+manager, and usage is saved only for the summarizer supplied.
 
 # Not in this slice
 
