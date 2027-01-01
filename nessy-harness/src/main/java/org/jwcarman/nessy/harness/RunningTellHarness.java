@@ -299,7 +299,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       if (!(machine.reply(agentId.value().toString(), open.taskId(), command)
           instanceof ReplyOutcome.Accepted)) {
         // Rolls back, which takes back the content of a result that nothing points to.
-        throw new IllegalStateException("the outcome was not taken");
+        throw new OutcomeDelivery.NotTaken();
       }
     }
     subagentCalls.remove(key);

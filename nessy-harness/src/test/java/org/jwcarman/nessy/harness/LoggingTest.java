@@ -17,6 +17,7 @@ package org.jwcarman.nessy.harness;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
@@ -30,7 +31,9 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -44,8 +47,10 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.harness.Harnesses.Server;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceResult;
@@ -54,6 +59,7 @@ import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @Tag("container")
@@ -405,5 +411,162 @@ class LoggingTest {
             line.contains("gave up asking about a call to pay")
                 && line.contains(IllegalStateException.class.getName()));
     assertThat(said).noneMatch(line -> line.contains("SECRET"));
+  }
+
+  record Order(String number) {}
+
+  /** The warnings about an outcome that is still to be delivered. */
+  private static List<String> warningsAboutOutcomes(ListAppender<ILoggingEvent> heard) {
+    return List.copyOf(heard.list).stream()
+        .filter(event -> event.getLevel() == Level.WARN)
+        .filter(event -> event.getLoggerName().endsWith("OutcomeDelivery"))
+        .map(LoggingTest::everythingIn)
+        .toList();
+  }
+
+  private static SubagentHarness<Order, String> checker(
+      Server server, AgentType type, ScriptedModel model) {
+    return server
+        .factory
+        .harness(type.value())
+        .input(Order.class)
+        .instructions("You check.")
+        .inference(model, OPTIONS)
+        .answer(String.class)
+        .subagent("check", "Checks.")
+        .build();
+  }
+
+  private static void delegating(
+      Server server, AgentType type, SubagentHarness<Order, String> child, AgentId agent) {
+    server
+        .factory
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You delegate.")
+        .inference(
+            new ScriptedModel(
+                Harnesses.callingThenAnswering(
+                    new Block.ToolCall("a", "check", "{\"number\":\"SECRET\"}"))),
+            OPTIONS)
+        .tools(child, Approver.allow())
+        .build()
+        .tell(agent, "SECRET-input");
+  }
+
+  private static int openCalls(AgentType parent) {
+    return JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("SELECT count(*) FROM nessy_subagent_call WHERE agent_type = ?")
+        .param(parent.value())
+        .query(Integer.class)
+        .single();
+  }
+
+  @Test
+  void says_that_an_outcome_waits_for_a_server_that_has_the_parent() {
+    var childType = Harnesses.freshType();
+    var parentType = Harnesses.freshType();
+    var agent = AgentId.random();
+    var go = new CountDownLatch(1);
+    var slow =
+        new ScriptedModel(context -> {
+          pass(go);
+          return Samples.answer("SECRET-answer");
+        });
+    try (var first = Harnesses.server()) {
+      delegating(first, parentType, checker(first, childType, slow), agent);
+      await().atMost(LIMIT).until(() -> openCalls(parentType) == 1);
+      go.countDown();
+    }
+    // Nothing is delivered by a closed factory, so the second server finds the outcome owed.
+    try (var second = Harnesses.server()) {
+      checker(second, childType, new ScriptedModel(context -> Samples.answer("SECRET-answer")));
+
+      await().atMost(LIMIT).until(() -> !warningsAboutOutcomes(logged).isEmpty());
+    }
+
+    assertThat(warningsAboutOutcomes(logged))
+        .isNotEmpty()
+        .allMatch(line ->
+            line.contains("this server does not have the parent")
+                && line.contains(childType.value())
+                && line.contains(parentType.value())
+                && !line.contains(agent.value().toString())
+                && !line.contains("SECRET"));
+  }
+
+  @Test
+  void says_that_an_outcome_was_not_taken() {
+    var childType = Harnesses.freshType();
+    var parentType = Harnesses.freshType();
+    var agent = AgentId.random();
+    var go = new CountDownLatch(1);
+    var slow =
+        new ScriptedModel(context -> {
+          pass(go);
+          return Samples.answer("SECRET-answer");
+        });
+    try (var server = Harnesses.server()) {
+      delegating(server, parentType, checker(server, childType, slow), agent);
+      await().atMost(LIMIT).until(() -> openCalls(parentType) == 1);
+      // The call now names a task that nobody has, so the parent cannot be given its outcome.
+      var changed =
+          JdbcClient.create(Harnesses.anotherDataSource())
+              .sql("UPDATE nessy_subagent_call SET task_id = ? WHERE agent_type = ?")
+              .params(UUID.randomUUID(), parentType.value())
+              .update();
+      assertThat(changed).isEqualTo(1);
+
+      go.countDown();
+
+      await().atMost(LIMIT).until(() -> !warningsAboutOutcomes(logged).isEmpty());
+    }
+
+    assertThat(warningsAboutOutcomes(logged))
+        .isNotEmpty()
+        .allMatch(line ->
+            line.contains("the outcome was not taken")
+                && line.contains(childType.value())
+                && line.contains(parentType.value())
+                && !line.contains(agent.value().toString())
+                && !line.contains("SECRET"));
+  }
+
+  /** Harnesses never make one without the subagent, so this one is made by hand. */
+  @Test
+  void says_that_an_outcome_waits_for_a_server_that_has_the_subagent() {
+    var childType = Harnesses.freshType();
+    var parentType = Harnesses.freshType();
+    var agent = AgentId.random();
+    var turn = new TurnId(1);
+    var database = new JdbcTemplate(Harnesses.dataSource());
+    var owed = new Owed(database, childType);
+    owed.add(agent, turn, new CallRecipient(parentType.value(), UUID.randomUUID()).stored());
+    var delivery =
+        new OutcomeDelivery(
+            childType,
+            owed,
+            new Contents(database, childType, Harnesses.transactions()),
+            id -> List.of(),
+            null,
+            type -> null);
+
+    assertThatThrownBy(() -> delivery.accept(agent, turn))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(warningsAboutOutcomes(logged))
+        .singleElement()
+        .asString()
+        .contains("this server does not have the subagent", childType.value(), parentType.value())
+        .doesNotContain(agent.value().toString());
+    assertThat(owed.find(agent, turn)).isPresent();
+  }
+
+  private static void pass(CountDownLatch gate) {
+    try {
+      gate.await(LIMIT.toSeconds(), TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 }

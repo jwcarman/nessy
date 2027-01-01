@@ -487,6 +487,58 @@ class PawlCoreTest {
   }
 
   @Nested
+  class A_turn_of_a_subagent {
+
+    private static final AgentTask DELIVER = new AgentTask.DeliverOutcome(TURN);
+    private static final Reports OWING = new Reports(false, true, false, false);
+
+    private void delivers(TurnPolicy policy, AgentState state, AgentCommand ending) {
+      var core = new PawlCore(policy, PAUSES, OWING);
+
+      var decision = core.decide(state, ending, NOW);
+
+      assertThat(decision.tasks())
+          .extracting(Decision.Planned::task)
+          .containsExactly(DELIVER, REPORT, NEXT);
+    }
+
+    private void delivers(AgentCommand ending) {
+      delivers(TurnPolicy.unbounded(), inferring(), ending);
+    }
+
+    @Test
+    void that_is_answered_delivers_its_outcome_before_it_is_reported() {
+      delivers(Stories.answering());
+    }
+
+    @Test
+    void that_is_refused_delivers_its_outcome_before_it_is_reported() {
+      delivers(
+          Stories.heard(
+              new AgentCommand.InferenceOutcome.Refused("unsafe", USAGE, Optional.empty())));
+    }
+
+    @Test
+    void that_fails_delivers_its_outcome_before_it_is_reported() {
+      delivers(
+          Stories.heard(
+              new AgentCommand.InferenceOutcome.Failed(
+                  new Failure.Permanent("no such model"), USAGE, Optional.empty())));
+    }
+
+    @Test
+    void that_its_policy_stops_delivers_its_outcome_before_it_is_reported() {
+      TurnPolicy stopping = (stats, now) -> new TurnDecision.FailTurn("enough");
+      var core = new PawlCore(stopping, PAUSES, OWING);
+      var state =
+          inferring().applyAll(core.decide(inferring(), Stories.askingForCalls(), NOW).events());
+      state = state.applyAll(core.decide(state, Stories.deny(PAY), NOW).events());
+
+      delivers(stopping, state, Stories.deny(READ));
+    }
+  }
+
+  @Nested
   class A_turn_of_an_agent_with_summaries {
 
     private static final AgentTask AFTER = new AgentTask.AfterTurn();

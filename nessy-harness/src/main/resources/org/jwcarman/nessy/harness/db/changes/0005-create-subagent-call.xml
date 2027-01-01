@@ -46,9 +46,6 @@
       <column name="call_id" type="VARCHAR(256)">
         <constraints nullable="false"/>
       </column>
-      <column name="tool" type="VARCHAR(256)">
-        <constraints nullable="false"/>
-      </column>
     </createTable>
     <createIndex tableName="nessy_subagent_call" indexName="ix_nessy_subagent_call_agent_type">
       <column name="agent_type"/>

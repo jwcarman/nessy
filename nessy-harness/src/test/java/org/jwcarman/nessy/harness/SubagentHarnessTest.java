@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
@@ -41,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -49,6 +51,9 @@ import org.jwcarman.nessy.harness.Harnesses.Server;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
+import org.jwcarman.varve.InferenceNarrator;
+import org.jwcarman.varve.InferenceOptions;
+import org.jwcarman.varve.InferenceProvider;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.InferenceResult.Failure.Kind;
 import org.jwcarman.varve.Section;
@@ -393,7 +398,7 @@ class SubagentHarnessTest {
     turns.atLeast(1);
     // As if giving up on the call had not seen it.
     database()
-        .sql("INSERT INTO nessy_subagent_call VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .sql("INSERT INTO nessy_subagent_call VALUES (?, ?, ?, ?, ?, ?, ?)")
         .params(List.copyOf(row.values()))
         .update();
     var before = history(harness);
@@ -554,5 +559,103 @@ class SubagentHarnessTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("1 outcome");
     assertThat(asking(second)).isNotNull();
+  }
+
+  /** As if a server died after the outcome was given and before its task was done. */
+  @Test
+  void an_outcome_that_is_delivered_again_changes_nothing() {
+    var server = start();
+    var held = gate();
+    var child =
+        child(
+            server,
+            _ -> {
+              pass(held);
+              return Samples.answer("clean");
+            });
+    var harness = parent(server, calling(ASK_A1), child);
+    harness.tell(agent, "one");
+    await().atMost(LIMIT).until(() -> openCalls() == 1 && owed() == 1);
+    var childId = owingChild();
+    var turn =
+        new TurnId(
+            database()
+                .sql("SELECT turn FROM nessy_owed WHERE agent_type = ?")
+                .param(childType.value())
+                .query(Long.class)
+                .single());
+    var again = UUID.randomUUID();
+    int added =
+        database()
+            .sql(
+                """
+                INSERT INTO pawl_task
+                  (id, state_machine, instance_id, position, body, max_attempts,
+                   attempt_timeout_ms, backoff_ms, backoff_multiplier, max_backoff_ms, created_at,
+                   first_due_at, deadline, status, attempts_made, actionable_at)
+                SELECT ?, state_machine, instance_id, position, ?, 100,
+                   attempt_timeout_ms, backoff_ms, backoff_multiplier, max_backoff_ms, created_at,
+                   first_due_at, now() + interval '2 days', 'PENDING', 0, now() + interval '1 day'
+                FROM pawl_task WHERE instance_id = ? LIMIT 1
+                """)
+            .params(
+                again,
+                StoredJson.CODECS
+                    .create(AgentTask.class)
+                    .encode(new AgentTask.DeliverOutcome(turn)),
+                childId.value().toString())
+            .update();
+    assertThat(added).isEqualTo(1);
+    held.countDown();
+    turns.atLeast(1);
+    await().atMost(LIMIT).until(() -> owed() == 0 && Harnesses.openTasks(childId) == 1);
+    await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
+    var before = history(harness);
+
+    database().sql("UPDATE pawl_task SET actionable_at = now() WHERE id = ?").param(again).update();
+
+    await().atMost(Duration.ofSeconds(5)).until(() -> Harnesses.openTasks(childId) == 0);
+    assertThat(history(harness)).isEqualTo(before);
+  }
+
+  @Test
+  void a_subagent_that_could_not_be_made_leaves_no_answer_shape_to_an_agent_that_is_told() {
+    var server = start();
+    var model =
+        new InferenceProvider() {
+          @Override
+          public String vendor() {
+            return "script";
+          }
+
+          @Override
+          public void validate(InferenceOptions options) {
+            if (options.answerSchema().isPresent()) {
+              throw new IllegalArgumentException("this model takes no answer shape");
+            }
+          }
+
+          @Override
+          public InferenceResult infer(InferenceContext context, InferenceOptions options) {
+            return Samples.answer("done");
+          }
+
+          @Override
+          public InferenceResult infer(
+              InferenceContext context, InferenceOptions options, InferenceNarrator narrator) {
+            return infer(context, options);
+          }
+        };
+    var settings =
+        server
+            .factory
+            .harness(childType.value())
+            .input(String.class)
+            .instructions("You check for fraud.")
+            .inference(model, OPTIONS);
+    var subagent = settings.answer(Check.class).subagent("check_fraud", "Checks.");
+    assertThatThrownBy(subagent::build).hasMessageContaining("no answer shape");
+
+    assertThatCode(settings::build).doesNotThrowAnyException();
   }
 }

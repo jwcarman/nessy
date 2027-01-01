@@ -209,7 +209,8 @@ public final class HarnessFactory implements AutoCloseable {
    * @param factType the family of their facts, or null if they have no knowledge
    */
   synchronized <I, F> TellHarness<I> tellHarness(
-      AgentType type, Class<I> inputType, Class<F> factType, HarnessConfig<I, F> config) {
+      AgentType type, Class<I> inputType, Class<F> factType, HarnessConfig<I, F> settings) {
+    var config = settings.copy();
     var family = factType == null ? null : FactFamily.of(factType);
     requireFree(type);
     check(type, family, config, Optional.empty());
@@ -221,10 +222,11 @@ public final class HarnessFactory implements AutoCloseable {
       AgentType type,
       Class<I> inputType,
       Class<F> factType,
-      HarnessConfig<I, F> config,
+      HarnessConfig<I, F> settings,
       Class<O> outputType,
       String name,
       String description) {
+    var config = settings.copy();
     var family = factType == null ? null : FactFamily.of(factType);
     requireFree(type);
     var reading = AnswerReading.of(outputType);
@@ -260,8 +262,9 @@ public final class HarnessFactory implements AutoCloseable {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(inputType, "inputType");
     requireFree(type);
-    var config = new HarnessConfig<I, F>();
-    customizer.customize(config);
+    var settings = new HarnessConfig<I, F>();
+    customizer.customize(settings);
+    var config = settings.copy();
     check(type, family, config, reading.schema());
     var answers = answers(type, config.answersKept == null ? ANSWERS_KEPT : config.answersKept);
     answers.probe();
@@ -380,7 +383,7 @@ public final class HarnessFactory implements AutoCloseable {
             transactions,
             reports,
             states -> new SubagentCalls(jdbc, type, transactions, backlog, tools, states),
-            events -> new OutcomeDelivery(owed, contents, events, delivered, harnesses::get),
+            events -> new OutcomeDelivery(type, owed, contents, events, delivered, harnesses::get),
             started);
     harnesses.put(type, harness);
     if (started) {

@@ -18,6 +18,10 @@ package org.jwcarman.nessy.harness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -48,6 +52,7 @@ import org.jwcarman.pawl.AbandonedTask;
 import org.jwcarman.pawl.TaskContext;
 import org.jwcarman.pawl.TaskOutcome;
 import org.jwcarman.pawl.TaskPolicy;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -72,6 +77,10 @@ class AgentTasksTest {
   }
 
   private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals) {
+    return tasksOf(state, approvals, new Owed(nothing, TYPE));
+  }
+
+  private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals, Owed owed) {
     var config = new HarnessConfig<String, Void>().instructions("Hi.").inference(model, OPTIONS);
     config.tools(
         Harnesses.echo("pay"),
@@ -90,7 +99,7 @@ class AgentTasksTest {
             new Contents(nothing, TYPE, transactions(nothing)),
             new ApprovalTasks(approvals, TYPE, transactions(approvals)),
             new Answers(nothing, TYPE, transactions(nothing), null, Duration.ofDays(1)),
-            new Owed(nothing, TYPE)),
+            owed),
         AgentKnowledge.of(config, null, bindings, nothing, TYPE),
         new SubagentCalls(
             approvals,
@@ -234,14 +243,6 @@ class AgentTasksTest {
   }
 
   @Test
-  void an_outcome_that_is_given_up_on_says_nothing_to_the_agent() {
-    var tasks = tasksOf(AgentState.idle(Seq.NONE));
-    var task = new AgentTask.DeliverOutcome(Stories.TURN);
-
-    assertThat(tasks.onAbandoned(new AbandonedTask.Lost<>(task), context())).isEmpty();
-  }
-
-  @Test
   void a_tool_call_that_is_given_up_on_after_its_result_was_saved_says_nothing() {
     var tasks = tasksOf(inferring());
 
@@ -282,6 +283,41 @@ class AgentTasksTest {
     var command = tasks.onAbandoned(unreadable(), context());
 
     assertThat(command).contains(gaveUp("A task could not be read."));
+  }
+
+  @Nested
+  @Tag("container")
+  class With_an_outcome_owed {
+
+    @Test
+    void an_outcome_that_is_given_up_on_is_logged_as_an_error_and_stays_owed() {
+      var agent = new AgentId(new UUID(0, 9));
+      var owed = new Owed(new JdbcTemplate(Harnesses.dataSource()), Harnesses.freshType());
+      owed.add(agent, Stories.TURN, new CallRecipient("desk", UUID.randomUUID()).stored());
+      var tasks = tasksOf(AgentState.idle(Seq.NONE), nothing, owed);
+      var task = new AgentTask.DeliverOutcome(Stories.TURN);
+      var logger = (Logger) LoggerFactory.getLogger(AgentTasks.class);
+      var logged = new ListAppender<ILoggingEvent>();
+      logged.start();
+      logger.addAppender(logged);
+
+      Optional<AgentCommand> command;
+      try {
+        command = tasks.onAbandoned(new AbandonedTask.Lost<>(task), context());
+      } finally {
+        logger.detachAppender(logged);
+      }
+
+      assertThat(command).isEmpty();
+      assertThat(logged.list)
+          .singleElement()
+          .satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getFormattedMessage())
+                .contains("gave up delivering the outcome of a turn; its row is kept");
+          });
+      assertThat(owed.find(agent, Stories.TURN)).isPresent();
+    }
   }
 
   /** An unreadable task may have been asking for an approval, so these look in the table. */

@@ -133,7 +133,7 @@ final class SubagentCalls {
           jdbc.sql(
                   """
                   INSERT INTO nessy_subagent_call (idempotency_key, agent_type, agent_id, task_id,
-                    turn, request_seq, call_id, tool) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    turn, request_seq, call_id) VALUES (?, ?, ?, ?, ?, ?, ?)
                   ON CONFLICT DO NOTHING
                   """)
               .params(
@@ -143,8 +143,7 @@ final class SubagentCalls {
                   UUID.fromString(taskId),
                   effect.turn().value(),
                   effect.requestSeq().value(),
-                  effect.callId().value(),
-                  effect.toolName().value())
+                  effect.callId().value())
               .update();
       if (added == 1) {
         // Giving up takes no backlog lock. The insert waits for one that is removing the row, and

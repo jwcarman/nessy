@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Section;
@@ -202,5 +203,35 @@ class HarnessBuilderTest {
     assertThatThrownBy(path::build)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("needs a model");
+  }
+
+  @Test
+  void settings_kept_after_build_do_not_change_the_harness() {
+    var path =
+        factory
+            .harness(name)
+            .input(String.class)
+            .instructions("You answer.")
+            .inference(model, OPTIONS)
+            .whenTurnEnds(turns);
+    var harness = path.build();
+    var later = new ScriptedModel(context -> Samples.answer("done"));
+    path.inference(later, OPTIONS);
+
+    harness.tell(agent, "hello");
+    turns.atLeast(1);
+
+    assertThat(later.shown).isEmpty();
+    assertThat(model.shown).hasSize(1);
+  }
+
+  @Test
+  void each_use_of_the_instructions_step_has_settings_of_its_own() {
+    var step =
+        factory.harness(name).input(String.class).facts(ClaimFact.class, Customizer.withDefaults());
+    var first = step.instructions("You answer.").inference(model, OPTIONS);
+    step.instructions("  ");
+
+    assertThat(first.build()).isNotNull();
   }
 }

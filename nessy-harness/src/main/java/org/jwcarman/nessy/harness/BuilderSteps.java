@@ -65,7 +65,7 @@ final class BuilderSteps {
       Objects.requireNonNull(facts, "facts");
       HarnessConfig<I, F> config = config(shownAs);
       facts.customize(new FactsConfig<>(config));
-      return text -> new Settings<>(factory, type, inputType, factType, config, text);
+      return text -> new Settings<>(factory, type, inputType, factType, config.copy(), text);
     }
 
     @Override

@@ -63,6 +63,30 @@ public final class HarnessConfig<I, F> {
   HarnessConfig() {}
 
   /**
+   * These settings as they are now, which nothing set later on this object changes. A harness is
+   * built on a copy, so that it shares none with the builder's steps or a customizer.
+   */
+  HarnessConfig<I, F> copy() {
+    var copy = new HarnessConfig<I, F>();
+    copy.instructions = instructions;
+    copy.provider = provider;
+    copy.options = options;
+    copy.renderer = renderer;
+    copy.turnPolicy = turnPolicy;
+    copy.whenTurnEnds = whenTurnEnds;
+    copy.tools.addAll(tools);
+    copy.subagents.addAll(subagents);
+    copy.enrichers.addAll(enrichers);
+    copy.listeners.addAll(listeners);
+    copy.factsFromInput = factsFromInput;
+    copy.knowledgeRenderer = knowledgeRenderer;
+    copy.answersKept = answersKept;
+    copy.history = history;
+    copy.summaries = summaries;
+    return copy;
+  }
+
+  /**
    * Chooses the turns of the past that the model is shown. Unless told otherwise, {@link
    * HistoryContributor#capped} of 100,000 tokens. The whole history is always stored, whatever is
    * chosen.
