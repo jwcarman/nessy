@@ -48,7 +48,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Many callers telling one agent at once. */
+/** Many callers telling one agent at once, and many agents told at once. */
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class CrowdTest {
@@ -134,6 +134,30 @@ class CrowdTest {
 
     assertThat(turns.atLeast(2).getLast().input()).isEqualTo(List.of(new Block.Text("two")));
     assertThat(Harnesses.rowsWaiting(agent)).isZero();
+  }
+
+  /** Pawl by itself performs ten tasks of a state machine at a time. */
+  @Test
+  void more_than_ten_agents_of_one_type_have_their_models_called_at_once() {
+    int agents = 20;
+    var go = new CountDownLatch(1);
+    var held =
+        new ScriptedModel(context -> {
+          waitFor(go);
+          return Samples.answer("done");
+        });
+    var factory = Harnesses.factory();
+    opened.add(factory);
+    var harness = harness(factory, held);
+    try {
+      IntStream.range(0, agents).forEach(n -> harness.tell(AgentId.random(), "one"));
+
+      // None of the calls returns until the gate is opened, so all of these are open together.
+      await().atMost(Harnesses.LIMIT).until(() -> held.shown.size() == agents);
+    } finally {
+      go.countDown();
+    }
+    turns.atLeast(agents);
   }
 
   private static int waitingForALock(JdbcClient watcher) {

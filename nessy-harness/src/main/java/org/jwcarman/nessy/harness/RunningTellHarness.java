@@ -69,6 +69,12 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   /** What the history holds of an input that could not be used. */
   private static final String UNUSABLE_NOTE = "(This input could not be used.)";
 
+  /**
+   * How many tasks of the agents of one type a server performs at a time, the calls of their models
+   * and tools among them.
+   */
+  static final int AT_ONCE = 64;
+
   private final AgentType type;
 
   private final Class<I> inputType;
@@ -179,6 +185,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                     config.shared.chosenTurnPolicy(),
                     timing.retryPauses(),
                     config.shared.summaries != null))
+            .tasksAtOnce(AT_ONCE)
             .build();
     started.complete(this);
   }

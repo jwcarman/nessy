@@ -305,6 +305,16 @@ class TrajectoryTest {
     assertThat(awaitRows(type, 2))
         .extracting(Row::outcome, Row::rounds, Row::calls)
         .containsExactly(tuple("ANSWERED", 0, 0), tuple("FAILED", 0, 0));
+    // The end of the second is recorded as a failed call, so it counts one, as the first does.
+    assertThat(
+            JdbcClient.create(Harnesses.dataSource())
+                .sql(
+                    "SELECT inference_call_count FROM nessy_agent_turn"
+                        + " WHERE agent_type = ? ORDER BY turn_id")
+                .param(type.value())
+                .query(Integer.class)
+                .list())
+        .containsExactly(1, 1);
   }
 
   /** Renders what is sent, and fails when its turn begins. */

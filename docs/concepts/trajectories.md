@@ -232,7 +232,7 @@ A subagent's turns have rows too, under the subagent's own agent type.
 | `trajectory_hash` | the fingerprint, 64 lowercase hex characters |
 | `trajectory` | the same behavior as JSON: rounds of `{tool, outcome}`, then the outcome |
 | `label` | the task label of the input that started the turn, `VARCHAR(256) NOT NULL` |
-| `novel` | `true` when this was the first turn of its agent type and label to take this trajectory under this version, see [Novelty](#novelty) |
+| `novel` | `true` when no turn saved before it, of its agent type and label, took this trajectory under this version, see [Novelty](#novelty) |
 | `outcome` | the `TurnOutcome` name |
 | `round_count` | rounds of tool calls |
 | `tool_call_count` | calls settled, the sum of the next three |
@@ -260,7 +260,7 @@ the trajectory comes from. The failure that ends a turn is not a retry:
 `inference_retry_count` counts only attempts that were tried again.
 
 The row is a projection of the event stream, not a second source of truth.
-If the table is lost, every row can be rebuilt from the events.
+If the table is lost, every row can be rebuilt from the events, except `novel`.
 
 ## Structured representation
 
@@ -323,8 +323,8 @@ traces of its own. The table is where to ask about turns, one or many.
 ## Novelty
 
 Each turn's row says whether its trajectory was new: `novel` is `true` when
-no earlier turn of the same agent type, with the same label, took the same
-trajectory under the same `trajectory_version`. Any one of the four values
+no turn saved before it, of the same agent type and with the same label, took
+the same trajectory under the same `trajectory_version`. Any one of the four values
 differing makes the path new. The same path under a new label is novel, and
 a version bump starts every path over.
 
