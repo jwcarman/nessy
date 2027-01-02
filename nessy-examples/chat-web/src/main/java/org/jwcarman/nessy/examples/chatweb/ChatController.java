@@ -115,10 +115,21 @@ public class ChatController {
     // Read after the status, so that a turn seen to be over is there with its answer.
     SequencedMap<TurnId, Turn> turns = factory.turns(ChatConfiguration.TYPE, agentId);
     List<Card> cards = status.waitingApprovals().stream().map(ChatController::card).toList();
-    // Working means a turn is under way: moving, or waiting for a person.
-    boolean working =
+    return Map.of(
+        "transcript", lines(turns), "approvals", cards, "working", working(status, turns));
+  }
+
+  /**
+   * Working means a turn is under way: moving, or waiting for a person. The turns are read after
+   * the status, so the turn the status names may be over by then. With nothing waiting behind it,
+   * the agent is then not working: the page has the answer, and no event is left to tell it so.
+   */
+  static boolean working(AgentStatus status, SequencedMap<TurnId, Turn> turns) {
+    boolean underWay =
         status.activity() == Activity.WORKING || status.activity() == Activity.WAITING;
-    return Map.of("transcript", lines(turns), "approvals", cards, "working", working);
+    boolean over =
+        status.queued() == 0 && status.turn().map(turns::get).flatMap(Turn::result).isPresent();
+    return underWay && !over;
   }
 
   /**
