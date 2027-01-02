@@ -289,7 +289,10 @@ gives a listener a thread of its own for each event, and then order is not kept.
 
 - **Listeners watch, and nothing depends on them.** An event may be lost, or told twice. The reply goes to the
   recipient, which is guaranteed, and asking for an approval is the approver's work.
-- An event of something saved is told after it is saved.
+- The code that does a thing tells it: the task that calls the model, asks the approver or runs the tool. No
+  task is saved to tell a listener. So a page may hear of a call just before it is saved.
+- `TurnStarted` and `TurnEnded` are told once the turn's start and end are saved, so a page that hears
+  `TurnEnded` can read the finished turn.
 - A listener that throws is logged, and the others still hear. It fails no turn.
 - `.listener(..)` may be called more than once. Those of `HarnessConfig` hear every harness, and an agent's own
   are added to them.
