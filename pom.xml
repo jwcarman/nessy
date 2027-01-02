@@ -145,6 +145,12 @@
     <!-- Micrometer Tracing (agentic-o11y spec §4): the bridge from a Micrometer Observation to a
          real OpenTelemetry span, application-side only — nessy-agent never depends on this. -->
     <micrometer-tracing.version>1.8.1</micrometer-tracing.version>
+    <!-- Browser libraries as WebJars, application-side only (chat-web example). The example
+         carries webjars-locator-lite, so its page loads them by versionless paths
+         (/webjars/markdown-it/dist/...): these properties are the only place the versions live. -->
+    <markdown-it-webjar.version>15.0.3</markdown-it-webjar.version>
+    <highlightjs-webjar.version>11.12.0</highlightjs-webjar.version>
+    <lucide-webjar.version>1.94.0</lucide-webjar.version>
     <jug.version>5.2.0</jug.version>
     <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
     <hikaricp.version>7.1.0</hikaricp.version>
@@ -317,6 +323,21 @@
         <version>${micrometer-tracing.version}</version>
         <type>pom</type>
         <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.webjars.npm</groupId>
+        <artifactId>markdown-it</artifactId>
+        <version>${markdown-it-webjar.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.webjars.npm</groupId>
+        <artifactId>highlightjs__cdn-assets</artifactId>
+        <version>${highlightjs-webjar.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.webjars.npm</groupId>
+        <artifactId>lucide</artifactId>
+        <version>${lucide-webjar.version}</version>
       </dependency>
       <dependency>
         <groupId>org.testcontainers</groupId>

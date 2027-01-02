@@ -98,6 +98,33 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>
     </dependency>
+    <!-- The page draws answers as Markdown with markdown-it's bundled browser build, served by
+         Boot from /webjars/** with nothing fetched from the network. -->
+    <dependency>
+      <groupId>org.webjars.npm</groupId>
+      <artifactId>markdown-it</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <!-- Code in an answer is coloured by highlight.js's browser build, served the same way. -->
+    <dependency>
+      <groupId>org.webjars.npm</groupId>
+      <artifactId>highlightjs__cdn-assets</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <!-- The page's icons are Lucide's, drawn by its browser build from a name on an element. -->
+    <dependency>
+      <groupId>org.webjars.npm</groupId>
+      <artifactId>lucide</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <!-- With the locator on the classpath Boot serves each WebJar without its version in the path
+         (/webjars/markdown-it/dist/...), so the page names no version and a bump in the root pom
+         is the only edit an upgrade needs. Version managed by Boot. -->
+    <dependency>
+      <groupId>org.webjars</groupId>
+      <artifactId>webjars-locator-lite</artifactId>
+      <scope>runtime</scope>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-jdbc</artifactId>

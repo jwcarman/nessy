@@ -17,7 +17,8 @@
 # What chat-web needs that is not chat-web: its database.
 #
 # `docker compose up -d` beside this file, then run the example. The credentials are the ones
-# application.yml defaults to, so nothing needs exporting.
+# application.yml defaults to, so nothing needs exporting. The port is published on this
+# computer's loopback address only, so the database cannot be reached from the network.
 services:
   postgres:
     image: postgres:17
@@ -28,7 +29,7 @@ services:
       POSTGRES_USER: nessy
       POSTGRES_PASSWORD: nessy
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - chat-web-db:/var/lib/postgresql/data
     healthcheck:
