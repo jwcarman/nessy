@@ -21,9 +21,13 @@ need no knowledge at all.
 ## What using it looks like
 
 ```java
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 sealed interface ReturnFact {
+  @JsonTypeName("reason-given")
   record ReasonGiven(String reason) implements ReturnFact {}      // the customer said so
+  @JsonTypeName("order-confirmed")
   record OrderConfirmed(OrderId order) implements ReturnFact {}   // the system said so
+  @JsonTypeName("customer-verified")
   record CustomerVerified() implements ReturnFact {}
 }
 ```
@@ -243,7 +247,7 @@ like one that can't be rendered. If its own `tell` is what would start its turn,
 saved. If it was waiting in the backlog, it stays at the front, those behind it wait, and the log says why by
 the kind of failure.
 
-**Where:** a new table, `nessy_fact`, one row for each fact: the agent, the simple name of its record, its
+**Where:** a new table, `nessy_fact`, one row for each fact: the agent, the JSON type name of its record, its
 JSON, the turn and call it came from, and the number of the event it was saved with. When a fact is refuted,
 or the knowledge is cleared, the row stays and gets the number of the event that ended it, in `refuted_at` or
 in `cleared_at`. Clearing marks every row, the refuted ones too. A known fact that becomes the newest again
@@ -253,7 +257,10 @@ was known at any event can be read later. The context of a turn that is under wa
 **The core's behaviour is not touched.** `AgentState` holds no facts and decides nothing by them, as with the
 backlog.
 
-A fact that can't be read, because its type was renamed or deleted, is an error and not skipped. The one that
+A family gives each of its records a name with Jackson's annotations, as Nessy's own types have, and one that
+doesn't is refused. So a class can be renamed or moved, as long as its name in the annotation stays.
+
+A fact that can't be read, because its name was changed or its type deleted, is an error and not skipped. The one that
 was skipped might have been the reason to say no. Nessy reads the facts before it runs a tool. If it can't, or
 if the method asks for another family than the harness has, the tool isn't run, and the log names the cause.
 The model is told "The tool could not be run. Nothing was done." on the first attempt. After an earlier

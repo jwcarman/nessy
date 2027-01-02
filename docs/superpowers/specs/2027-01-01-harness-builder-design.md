@@ -164,8 +164,13 @@ public interface AskHarness<I, O, R> {
 
 Whatever the application needs to finish the job: an address, a channel, the number of an invoice.
 
-- A record, or a sealed interface of records. `deliver` refuses anything else. Each is saved under its
-  simple name, as facts are, so renaming one has the same cost.
+- A record, or a sealed interface of records. `deliver` refuses anything else.
+- It is saved as Nessy's own types are, with Jackson's type names. A sealed interface says how with
+  `@JsonTypeInfo(use = Id.NAME, property = "type")` and names each record, with `@JsonSubTypes` or
+  `@JsonTypeName`. `deliver` refuses one that leaves a record without a name of its own, so the name of a
+  class is never what is saved, and a class can be renamed or moved. A single record needs no name, since
+  `deliver` says what it is.
+- Facts are saved the same way, and `facts(..)` has the same rule.
 - It belongs to one turn. The handler gets the recipient that came with that turn's input and no other.
 - It waits in the backlog beside its input, moves to the turn when the turn starts, and is deleted once
   delivered.
