@@ -400,6 +400,11 @@ public final class HarnessFactory implements AutoCloseable {
     return work;
   }
 
+  /** As {@link #work()}, with fewer waiting approvals in a list, so a test can reach the cap. */
+  AgentWork workListingAtMost(int maximum) {
+    return new StoredAgentWork(harnesses, maximum);
+  }
+
   /**
    * @throws IllegalArgumentException if there is no harness of the type
    */

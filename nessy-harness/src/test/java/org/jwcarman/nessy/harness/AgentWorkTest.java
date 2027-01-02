@@ -27,6 +27,10 @@ import static org.jwcarman.nessy.harness.Harnesses.call;
 import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 import static org.jwcarman.nessy.harness.Harnesses.echo;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -37,6 +41,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -63,7 +68,9 @@ import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.InferenceResult.Failure.Kind;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 /** What a chat page reads: an agent's turns, what it is doing and what waits for a person. */
 @Tag("container")
@@ -517,5 +524,292 @@ class AgentWorkTest {
     assertThatThrownBy(() -> work.waitingApprovals(unknown))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("there is no harness for " + unknown.value());
+  }
+
+  /** A data source that hands every statement's SQL to the hook before it is prepared. */
+  private interface Hook {
+    void before(String sql) throws Exception;
+  }
+
+  private static <T> T proxy(Class<T> as, Object target, Hook hook) {
+    return as.cast(
+        Proxy.newProxyInstance(
+            as.getClassLoader(),
+            new Class<?>[] {as},
+            (self, method, args) -> {
+              if (method.getName().equals("prepareStatement")) {
+                hook.before((String) args[0]);
+              }
+              try {
+                var result = method.invoke(target, args);
+                return result instanceof Connection connection
+                    ? proxy(Connection.class, connection, hook)
+                    : result;
+              } catch (InvocationTargetException e) {
+                throw e.getCause();
+              }
+            }));
+  }
+
+  private HarnessFactory reader(Hook hook) {
+    DataSource source = proxy(DataSource.class, Harnesses.dataSource(), hook);
+    return HarnessFactory.of(source, new DataSourceTransactionManager(source), QUICK);
+  }
+
+  private static TellHarness<String> plainBills(HarnessFactory factory, AgentType type) {
+    return factory
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You pay bills.")
+        .inference(payer(), OPTIONS)
+        .tool(echo("pay"), Approver.allow())
+        .build();
+  }
+
+  @Test
+  void an_agent_between_two_turns_is_never_read_as_idle() throws Exception {
+    var server = start();
+    var secondTurn = new CountDownLatch(1);
+    var answering = new CountDownLatch(1);
+    var go = new CountDownLatch(1);
+    var model =
+        new ScriptedModel(context -> {
+          if (said(context).equals("two")) {
+            secondTurn.countDown();
+            awaitRelease();
+            return Samples.answer("done");
+          }
+          if (!context.activeTurn().exchanges().isEmpty()) {
+            answering.countDown();
+            try {
+              go.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+          }
+          return callingThenAnswering(PAY).apply(context);
+        });
+    var harness = bills(server, model, person);
+    harness.tell(agent, "pay it");
+    harness.tell(agent, "two");
+    var waiting = awaitStatus(server, Activity.WAITING, 1);
+    approve(server, waiting.waitingApprovals().getFirst());
+    assertThat(answering.await(20, TimeUnit.SECONDS)).isTrue();
+
+    // The agent's lock, so that the next input is not taken until the reader is half way.
+    var lock = Harnesses.anotherDataSource().getConnection();
+    lock.setAutoCommit(false);
+    try (var statement =
+        lock.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+      statement.setString(1, "nessy-backlog/" + type.value() + "/" + agent.value());
+      statement.execute();
+    }
+    go.countDown();
+    // The first turn is over, and its next input still waits.
+    await()
+        .atMost(LIMIT)
+        .until(() -> status(server).turn().isEmpty() && status(server).queued() == 1);
+    assertThat(status(server).activity()).isEqualTo(Activity.WORKING);
+
+    var reading =
+        reader(sql -> {
+          if (sql.startsWith("SELECT count(*) FROM nessy_backlog") && !lock.isClosed()) {
+            lock.commit();
+            lock.close();
+            assertThat(secondTurn.await(20, TimeUnit.SECONDS)).isTrue();
+          }
+        });
+    try (reading) {
+      plainBills(reading, type);
+      var read = reading.work().status(type, agent);
+
+      assertThat(read.activity()).isEqualTo(Activity.WORKING);
+    }
+  }
+
+  @Test
+  void an_approval_is_not_dropped_when_the_database_fails_for_a_moment() {
+    var server = start();
+    bills(server, payer(), person).tell(agent, "pay it");
+    awaitStatus(server, Activity.WAITING, 1);
+
+    try (var failing =
+        reader(sql -> {
+          if (sql.contains("FROM nessy_content")) {
+            throw new SQLException("the connection was lost", "08006");
+          }
+        })) {
+      plainBills(failing, type);
+      var work = failing.work();
+
+      assertThatThrownBy(() -> work.status(type, agent)).isInstanceOf(DataAccessException.class);
+    }
+  }
+
+  @Test
+  void one_agent_that_cannot_be_read_does_not_hide_the_approvals_of_the_others() {
+    var server = start();
+    var harness = bills(server, payer(), person);
+    var broken = AgentId.random();
+    harness.tell(broken, "pay it");
+    harness.tell(agent, "pay it");
+    await().atMost(LIMIT).until(() -> server.factory.work().waitingApprovals(type).size() == 2);
+
+    JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("UPDATE pawl_event SET body = decode('00', 'hex') WHERE instance_id = ?")
+        .param(broken.value().toString())
+        .update();
+
+    assertThat(server.factory.work().waitingApprovals(type))
+        .extracting(ApprovalRequest::agentId)
+        .containsExactly(agent);
+  }
+
+  @Test
+  void a_row_left_for_a_call_that_is_already_decided_is_not_listed() {
+    var server = start();
+    var running = new CountDownLatch(1);
+    var harness =
+        server
+            .factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(payer(), OPTIONS)
+            .tool(
+                Harnesses.tool(
+                    "pay",
+                    call -> {
+                      running.countDown();
+                      awaitRelease();
+                      return ToolResult.of(call, "paid");
+                    }),
+                person)
+            .build();
+    harness.tell(agent, "pay it");
+    var request = awaitStatus(server, Activity.WAITING, 1).waitingApprovals().getFirst();
+    var jdbc = JdbcClient.create(Harnesses.anotherDataSource());
+    var row =
+        jdbc.sql("SELECT * FROM nessy_approval_task WHERE agent_id = ?")
+            .param(agent.value())
+            .query()
+            .singleRow();
+    approve(server, request);
+    await().atMost(LIMIT).until(() -> running.getCount() == 0);
+
+    jdbc.sql(
+            """
+            INSERT INTO nessy_approval_task (agent_type, agent_id, idempotency_key, task_id,
+              put_off, evidence, asked_at, deadline) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """)
+        .params(
+            row.get("agent_type"),
+            row.get("agent_id"),
+            row.get("idempotency_key"),
+            row.get("task_id"),
+            row.get("put_off"),
+            row.get("evidence"),
+            row.get("asked_at"),
+            row.get("deadline"))
+        .update();
+
+    assertThat(status(server).waitingApprovals()).isEmpty();
+    assertThat(server.factory.work().waitingApprovals(type)).isEmpty();
+    assertThat(status(server).activity()).isEqualTo(Activity.WORKING);
+  }
+
+  @Test
+  void waiting_approvals_are_not_cut_short_by_a_database_that_fails_for_a_moment() {
+    var server = start();
+    bills(server, payer(), person).tell(agent, "pay it");
+    awaitStatus(server, Activity.WAITING, 1);
+
+    try (var failing =
+        reader(sql -> {
+          if (sql.contains("FROM nessy_content")) {
+            throw new SQLException("the connection was lost", "08006");
+          }
+        })) {
+      plainBills(failing, type);
+      var work = failing.work();
+
+      assertThatThrownBy(() -> work.waitingApprovals(type)).isInstanceOf(DataAccessException.class);
+      assertThatThrownBy(work::waitingApprovals).isInstanceOf(DataAccessException.class);
+    }
+  }
+
+  @Test
+  void evidence_that_cannot_be_read_hides_only_its_own_approval() {
+    var server = start();
+    var harness = bills(server, payer(), person);
+    var broken = AgentId.random();
+    harness.tell(broken, "pay it");
+    harness.tell(agent, "pay it");
+    await().atMost(LIMIT).until(() -> server.factory.work().waitingApprovals(type).size() == 2);
+
+    JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("UPDATE nessy_approval_task SET evidence = decode('00', 'hex') WHERE agent_id = ?")
+        .param(broken.value())
+        .update();
+
+    assertThat(server.factory.work().waitingApprovals(type))
+        .extracting(ApprovalRequest::agentId)
+        .containsExactly(agent);
+    assertThat(server.factory.work().status(type, broken).waitingApprovals()).isEmpty();
+  }
+
+  @Test
+  void a_subagent_that_cannot_be_read_does_not_hide_the_rest_of_the_status() {
+    var server = start();
+    desk(server, LOOKING_UP).tell(agent, "decide");
+    var checker =
+        awaitStatus(server, Activity.WAITING, 2).waitingApprovals().stream()
+            .filter(request -> request.agentType().equals(fraud))
+            .findFirst()
+            .orElseThrow();
+
+    JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("UPDATE pawl_event SET body = decode('00', 'hex') WHERE instance_id = ?")
+        .param(checker.agentId().value().toString())
+        .update();
+
+    var status = status(server);
+    assertThat(status.waitingApprovals())
+        .extracting(ApprovalRequest::agentType)
+        .containsExactly(type);
+    assertThat(status.waitingToolCalls()).isEqualTo(1);
+    assertThat(status.activity()).isEqualTo(Activity.WORKING);
+  }
+
+  @Test
+  void only_the_oldest_waiting_approvals_are_listed_up_to_the_maximum() {
+    var server = start();
+    var harness = bills(server, payer(), person);
+    var agents = List.of(AgentId.random(), AgentId.random(), AgentId.random(), AgentId.random());
+    for (int i = 0; i < agents.size(); i++) {
+      harness.tell(agents.get(i), "pay it");
+      var count = i + 1;
+      await()
+          .atMost(LIMIT)
+          .until(() -> server.factory.work().waitingApprovals(type).size() == count);
+    }
+    var work = server.factory.workListingAtMost(2);
+
+    assertThat(work.waitingApprovals(type))
+        .extracting(ApprovalRequest::agentId)
+        .containsExactly(agents.get(0), agents.get(1));
+    assertThat(work.waitingApprovals())
+        .extracting(ApprovalRequest::agentId)
+        .containsExactly(agents.get(0), agents.get(1));
+
+    // One that cannot be read leaves room for the next.
+    JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("UPDATE pawl_event SET body = decode('00', 'hex') WHERE instance_id = ?")
+        .param(agents.getFirst().value().toString())
+        .update();
+
+    assertThat(work.waitingApprovals(type))
+        .extracting(ApprovalRequest::agentId)
+        .containsExactly(agents.get(1), agents.get(2));
   }
 }

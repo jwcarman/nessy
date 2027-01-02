@@ -24,6 +24,9 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
  * <p>Every answer is computed from what is stored, on every call. Nothing here is remembered
  * between calls, so it is the same from any process and after a restart. It runs no transaction and
  * takes no lock, so it may be a step behind an agent that is moving.
+ *
+ * <p>A failure that may pass, such as the database's, is thrown to the reader. An agent or a
+ * request that can never be read is logged and left out, and hides none of the others.
  */
 public interface AgentWork {
 
@@ -34,9 +37,12 @@ public interface AgentWork {
    */
   AgentStatus status(AgentType type, AgentId id);
 
-  /** The approval requests every agent is waiting on, each once, under the agent that asks. */
+  /**
+   * The approval requests every agent is waiting on, each once, under the agent that asks: at most
+   * 500, the oldest first.
+   */
   List<ApprovalRequest> waitingApprovals();
 
-  /** The approval requests the agents of one type are waiting on. */
+  /** The approval requests the agents of one type are waiting on: at most 500, the oldest first. */
   List<ApprovalRequest> waitingApprovals(AgentType type);
 }

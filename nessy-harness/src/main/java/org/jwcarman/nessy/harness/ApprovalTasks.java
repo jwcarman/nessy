@@ -20,9 +20,11 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -43,13 +45,16 @@ final class ApprovalTasks {
   /** What was saved of a call that is still to be decided. */
   record Asking(String taskId, ObjectNode evidence) {}
 
-  /** A call that its approver has put off, and that is not out of time. */
+  /**
+   * A call that its approver has put off, and that is not out of time. Its evidence is decoded when
+   * it is asked for, so that evidence that cannot be read fails its own call alone.
+   */
   record PutOff(
       AgentId agentId,
       IdempotencyKey key,
       Instant askedAt,
       Instant deadline,
-      ObjectNode evidence) {}
+      Supplier<ObjectNode> evidence) {}
 
   private static final String SELECT_PUT_OFF =
       """
@@ -112,10 +117,23 @@ final class ApprovalTasks {
             > 0);
   }
 
-  /** The calls of every agent of this type that wait for a person. */
-  List<PutOff> putOff(Instant now) {
-    return jdbc.sql(SELECT_PUT_OFF)
-        .params(type.value(), atUtc(now))
+  /**
+   * Some of the calls of every agent of this type that wait for a person, the longest waiting
+   * first.
+   *
+   * @param after the last of those read before, if any
+   * @param limit how many at most
+   */
+  List<PutOff> putOff(Instant now, Optional<PutOff> after, int limit) {
+    var from = after.isPresent() ? " AND (asked_at, idempotency_key) > (?, ?)" : "";
+    var params = new ArrayList<Object>(List.of(type.value(), atUtc(now)));
+    after.ifPresent(last -> {
+      params.add(atUtc(last.askedAt()));
+      params.add(last.key().value());
+    });
+    params.add(limit);
+    return jdbc.sql(SELECT_PUT_OFF + from + " ORDER BY asked_at, idempotency_key LIMIT ?")
+        .params(params)
         .query((row, n) -> putOffOf(row))
         .list();
   }
@@ -129,12 +147,13 @@ final class ApprovalTasks {
   }
 
   private static PutOff putOffOf(ResultSet row) throws SQLException {
+    var evidence = row.getBytes("evidence");
     return new PutOff(
         new AgentId(row.getObject("agent_id", UUID.class)),
         IdempotencyKey.of(row.getObject("idempotency_key", UUID.class)),
         row.getObject("asked_at", OffsetDateTime.class).toInstant(),
         row.getObject("deadline", OffsetDateTime.class).toInstant(),
-        EVIDENCE.decode(row.getBytes("evidence")));
+        () -> EVIDENCE.decode(evidence));
   }
 
   private static OffsetDateTime atUtc(Instant instant) {

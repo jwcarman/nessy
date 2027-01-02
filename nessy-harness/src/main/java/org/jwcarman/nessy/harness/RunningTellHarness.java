@@ -15,7 +15,6 @@
  */
 package org.jwcarman.nessy.harness;
 
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,9 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.stream.Stream;
 import org.jwcarman.codec.Codec;
-import org.jwcarman.codec.TransientCodecException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.CallFailure;
@@ -58,9 +55,7 @@ import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Turn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -79,9 +74,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private static final String UNUSABLE_NOTE = "(This input could not be used.)";
 
   /** How far down a failure's causes one that is not the input's fault is looked for. */
-  private static final int CAUSES = 32;
-
   private final AgentType type;
+
   private final Class<I> inputType;
   private final Codec<I> codec;
   private final InputRenderer<I> renderer;
@@ -301,7 +295,9 @@ final class RunningTellHarness<I> implements TellHarness<I> {
             feed(agentId, null, status);
           } catch (NotBegun e) {
             // Stored facts that cannot be read block the agent until a deploy can read them.
-            if (e.unusable ? !e.asked : isA(e.failure, RecordFamily.UnreadableRecord.class)) {
+            if (e.unusable
+                ? !e.asked
+                : Failures.isA(e.failure, RecordFamily.UnreadableRecord.class)) {
               report(agentId, e);
             }
             status.setRollbackOnly();
@@ -466,6 +462,10 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   }
 
   /** How many inputs wait behind the turn under way. */
+  AgentType type() {
+    return type;
+  }
+
   int queued(AgentId agentId) {
     return backlog.count(agentId);
   }
@@ -476,7 +476,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
 
   /**
    * The requests that these rows stand for, if the agent, as it is in {@code state}, still waits
-   * for them. One that cannot be read is logged and left out.
+   * for them. One that can never be read is logged and left out; a failure that may pass is thrown.
    *
    * @param state read after the rows were, so that it is no older than they are
    */
@@ -518,8 +518,11 @@ final class RunningTellHarness<I> implements TellHarness<I> {
               asked.action(),
               row.askedAt(),
               row.deadline(),
-              row.evidence()));
+              row.evidence().get()));
     } catch (RuntimeException e) {
+      if (Failures.mayPass(e)) {
+        throw e;
+      }
       // Only the kind of failure: its message may quote the arguments.
       LOG.warn(
           "{}/{}: a waiting approval cannot be read and is not listed ({})",
@@ -702,7 +705,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     } catch (NotBegun e) {
       throw e;
     } catch (RuntimeException e) {
-      throw new NotBegun(front, e, !isNotTheInputsFault(e));
+      throw new NotBegun(front, e, !Failures.mayPass(e));
     } catch (Error e) {
       // Carried out like the others, so that Spring does not log it. It says nothing of the input.
       throw new NotBegun(front, e, false);
@@ -728,28 +731,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       throw new NotBegun(
           front, new UnexpectedRollbackException("the transaction can no longer commit"), true);
     }
-  }
-
-  /**
-   * Whether a failure says nothing of the input: it is the database's, or of what is stored, or may
-   * not happen next time.
-   */
-  private static boolean isNotTheInputsFault(Throwable failure) {
-    return Stream.of(
-            DataAccessException.class,
-            TransactionException.class,
-            SQLException.class,
-            TransientCodecException.class,
-            RecordFamily.UnreadableRecord.class,
-            InterruptedException.class)
-        .anyMatch(kind -> isA(failure, kind));
-  }
-
-  /** Whether the failure, or one of its causes, is of this kind. */
-  private static boolean isA(Throwable failure, Class<? extends Throwable> kind) {
-    return Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
-        .limit(CAUSES)
-        .anyMatch(kind::isInstance);
   }
 
   private List<Block.InputContent> content(I input) {

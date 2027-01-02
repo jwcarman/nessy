@@ -22,7 +22,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentStatus;
 import org.jwcarman.nessy.api.AgentStatus.Activity;
@@ -32,6 +34,8 @@ import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.engine.agent.OutstandingAction;
 import org.jwcarman.nessy.engine.core.AgentState;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * What the agents of one factory are doing, read on every call from what is saved: each agent's
@@ -42,9 +46,17 @@ import org.jwcarman.nessy.engine.core.AgentState;
  * the row. A row whose call the agent no longer waits for is not listed.
  *
  * <p>Subagents are found from the calls their parent waits for, since the id of a subagent is the
- * key of the call. So no read looks at more agents than it reports on.
+ * key of the call.
+ *
+ * <p>A failure that may pass is thrown to the reader. What can never be read is logged and left
+ * out, an agent or a call at a time, so that it hides nothing else.
  */
 final class StoredAgentWork implements AgentWork {
+
+  /** The most waiting approvals one list holds. */
+  static final int MAXIMUM_WAITING = 500;
+
+  private static final Logger LOG = LoggerFactory.getLogger(StoredAgentWork.class);
 
   /** The longest waiting first. */
   private static final Comparator<ApprovalRequest> OLDEST_FIRST =
@@ -53,11 +65,19 @@ final class StoredAgentWork implements AgentWork {
 
   private final Map<AgentType, RunningTellHarness<?>> harnesses;
 
+  private final int maximum;
+
   /**
    * @param harnesses those of the factory, as it makes them
    */
   StoredAgentWork(Map<AgentType, RunningTellHarness<?>> harnesses) {
+    this(harnesses, MAXIMUM_WAITING);
+  }
+
+  /** With another maximum for a list, so that a test can reach it with few approvals. */
+  StoredAgentWork(Map<AgentType, RunningTellHarness<?>> harnesses, int maximum) {
     this.harnesses = harnesses;
+    this.maximum = maximum;
   }
 
   /**
@@ -77,13 +97,18 @@ final class StoredAgentWork implements AgentWork {
     var rows = harness.approvals().putOff(id, Instant.now());
     var state = harness.state(id);
     var queued = harness.queued(id);
+    if (state instanceof AgentState.Idle && queued == 0) {
+      // The next input may have been taken between the two reads, which leaves nothing waiting and
+      // a state from before its turn.
+      state = harness.state(id);
+    }
     return switch (state) {
       case AgentState.Terminal _ -> status(Activity.TERMINATED, queued, null);
       case AgentState.Idle _ ->
           status(queued == 0 ? Activity.IDLE : Activity.WORKING, queued, null);
       case AgentState.Inferring inferring -> status(Activity.WORKING, queued, inferring.turn());
       case AgentState.AwaitingActions awaiting -> {
-        var waits = waits(harness, awaiting, harness.requests(id, awaiting, rows));
+        var waits = waits(harness, awaiting, requests(harness, id, awaiting, rows));
         yield new AgentStatus(
             waits.onlyPeople() ? Activity.WAITING : Activity.WORKING,
             queued,
@@ -126,37 +151,82 @@ final class StoredAgentWork implements AgentWork {
 
   /** The approvals an agent waits for, its subagents' included. */
   private static List<ApprovalRequest> approvalsOf(RunningTellHarness<?> harness, AgentId id) {
-    var rows = harness.approvals().putOff(id, Instant.now());
-    if (!(harness.state(id) instanceof AgentState.AwaitingActions awaiting)) {
+    return readable(
+        harness,
+        id,
+        () -> {
+          var rows = harness.approvals().putOff(id, Instant.now());
+          if (!(harness.state(id) instanceof AgentState.AwaitingActions awaiting)) {
+            return List.of();
+          }
+          return waits(harness, awaiting, harness.requests(id, awaiting, rows)).approvals();
+        });
+  }
+
+  private static List<ApprovalRequest> requests(
+      RunningTellHarness<?> harness,
+      AgentId id,
+      AgentState.AwaitingActions awaiting,
+      List<ApprovalTasks.PutOff> rows) {
+    return readable(harness, id, () -> harness.requests(id, awaiting, rows));
+  }
+
+  /** What is read of one agent, or nothing if it can never be read. */
+  private static List<ApprovalRequest> readable(
+      RunningTellHarness<?> harness, AgentId id, Supplier<List<ApprovalRequest>> read) {
+    try {
+      return read.get();
+    } catch (RuntimeException e) {
+      if (Failures.mayPass(e)) {
+        throw e;
+      }
+      // Only the kind of failure: its message may quote the arguments.
+      LOG.warn(
+          "{}/{}: what this agent waits for cannot be read and is not listed ({})",
+          harness.type().value(),
+          id.value(),
+          e.getClass().getName());
       return List.of();
     }
-    return waits(harness, awaiting, harness.requests(id, awaiting, rows)).approvals();
   }
 
   @Override
   public List<ApprovalRequest> waitingApprovals() {
-    return harnesses.values().stream()
-        .flatMap(harness -> waiting(harness).stream())
-        .sorted(OLDEST_FIRST)
-        .toList();
+    return oldest(harnesses.values().stream().flatMap(harness -> waiting(harness).stream()));
   }
 
   @Override
   public List<ApprovalRequest> waitingApprovals(AgentType type) {
     Objects.requireNonNull(type, "type");
-    return waiting(HarnessFactory.require(harnesses, type)).stream().sorted(OLDEST_FIRST).toList();
+    return oldest(waiting(HarnessFactory.require(harnesses, type)).stream());
   }
 
-  /** The approvals of the agents of one type, each agent's events read once. */
-  private static List<ApprovalRequest> waiting(RunningTellHarness<?> harness) {
-    return harness.approvals().putOff(Instant.now()).stream()
-        .collect(Collectors.groupingBy(ApprovalTasks.PutOff::agentId))
-        .entrySet()
-        .stream()
-        .flatMap(agent ->
-            harness
-                .requests(agent.getKey(), harness.state(agent.getKey()), agent.getValue())
-                .stream())
-        .toList();
+  private List<ApprovalRequest> oldest(Stream<ApprovalRequest> requests) {
+    return requests.sorted(OLDEST_FIRST).limit(maximum).toList();
+  }
+
+  /**
+   * The approvals of the agents of one type, read a page of rows at a time until the maximum is
+   * reached or there are no more. Rows that are not listed leave room for later ones.
+   */
+  private List<ApprovalRequest> waiting(RunningTellHarness<?> harness) {
+    var now = Instant.now();
+    List<ApprovalRequest> found = new ArrayList<>();
+    Optional<ApprovalTasks.PutOff> after = Optional.empty();
+    boolean more = true;
+    while (more && found.size() < maximum) {
+      var page = harness.approvals().putOff(now, after, maximum);
+      page.stream()
+          .collect(Collectors.groupingBy(ApprovalTasks.PutOff::agentId))
+          .forEach((agentId, rows) ->
+              found.addAll(
+                  readable(
+                      harness,
+                      agentId,
+                      () -> harness.requests(agentId, harness.state(agentId), rows))));
+      more = page.size() == maximum;
+      after = page.stream().reduce((_, last) -> last);
+    }
+    return found;
   }
 }
