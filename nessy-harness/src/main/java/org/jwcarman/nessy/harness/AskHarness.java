@@ -42,13 +42,14 @@ public interface AskHarness<I, O, R> {
    *
    * <p>The recipient is whatever the application needs to finish the job, such as an address or the
    * number of an invoice. It belongs to this ask alone. It is kept until its outcome is delivered,
-   * is no part of the history, and is never shown to the model or quoted in a log. It is saved as
-   * plain JSON, as inputs are, unless encryption is set, so it should hold an address or an id, and
-   * never a password or a token. A record needs no annotation. A sealed interface says
-   * {@code @JsonTypeInfo(use = Id.NAME, property = "type")} and names each record, with
-   * {@code @JsonSubTypes} or {@code @JsonTypeName}. {@code @JsonSubTypes}, where it is used, lists
-   * every record. A record can then be renamed or moved, but after its name is changed, what is
-   * waiting cannot be read until a harness that knows the old name takes it up.
+   * is no part of the history, and is never shown to the model. Nessy never quotes it in a log,
+   * though what your own code throws is logged as it is. It is saved as plain JSON, as inputs are,
+   * unless encryption is set, so it should hold an address or an id, and never a password or a
+   * token. A record needs no annotation. A sealed interface says {@code @JsonTypeInfo(use =
+   * Id.NAME, property = "type")} and names each record, with {@code @JsonSubTypes} or
+   * {@code @JsonTypeName}. {@code @JsonSubTypes}, where it is used, lists every record. A record
+   * can then be renamed or moved, but after its name is changed, what is waiting cannot be read
+   * until a harness that knows the old name takes it up.
    *
    * <p>The input is rendered when it is sent, and if that fails, this throws and nothing is saved.
    * Once it is accepted, an input that cannot be used ends its turn as failed, which is delivered.

@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.jwcarman.codec.CodecException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -42,9 +43,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * subagents of theirs. Once started, a thread of its own tells the listeners, one event after
  * another, so that whoever hands an event over goes straight on. What is handed over before then
  * waits. What the listeners cannot keep up with is dropped beyond {@link #CAPACITY}, with one
- * warning. Nothing here throws to whoever hands an event over. What a listener throws is logged by
- * its class, and at DEBUG with its stack too, never with its message, which may quote what it
- * heard.
+ * warning. Nothing here throws to whoever hands an event over. What a listener throws is logged as
+ * it is, with its message, causes and stack.
  */
 final class Audience implements AutoCloseable {
 
@@ -143,17 +143,12 @@ final class Audience implements AutoCloseable {
     try {
       climb(agentId, above);
     } catch (RuntimeException e) {
-      // Listeners watch, and nothing depends on them. Its message may quote what was stored.
+      // Listeners watch, and nothing depends on them.
       LOG.warn(
-          "{}/{}: the call that waits for this agent was not found: {}",
+          "{}/{}: the call that waits for this agent was not found",
           type.value(),
           agentId.value(),
-          e.getClass().getName());
-      LOG.debug(
-          "{}/{}: the call was not found",
-          type.value(),
-          agentId.value(),
-          new AgentTasks.Unquoted(e));
+          e);
     }
     return new Voice(agentId, above);
   }
@@ -224,17 +219,15 @@ final class Audience implements AutoCloseable {
     try {
       voice(agentId).tell(event.get());
     } catch (RuntimeException e) {
-      // Listeners watch, and nothing depends on them. Its message may quote what was stored.
-      LOG.warn(
-          "{}/{}: an event could not be told: {}",
-          type.value(),
-          agentId.value(),
-          e.getClass().getName());
-      LOG.debug(
-          "{}/{}: an event could not be told",
-          type.value(),
-          agentId.value(),
-          new AgentTasks.Unquoted(e));
+      // Listeners watch, and nothing depends on them. A codec's failure can quote what was
+      // stored, so of that only its kind is logged.
+      LOG.atWarn()
+          .setCause(e instanceof CodecException ? null : e)
+          .log(
+              "{}/{}: an event could not be told: {}",
+              type.value(),
+              agentId.value(),
+              e.getClass().getName());
     }
   }
 
@@ -341,21 +334,14 @@ final class Audience implements AutoCloseable {
     }
   }
 
-  /** A failure's message may quote what was heard, so only its kind is said above DEBUG. */
   private void failed(Told told, Throwable e) {
     if (!closed) {
       LOG.warn(
-          "{}/{}: a listener threw {} on {}",
+          "{}/{}: a listener threw on {}",
           type.value(),
           told.agentId().value(),
-          e.getClass().getName(),
-          told.event().getClass().getSimpleName());
+          told.event().getClass().getSimpleName(),
+          e);
     }
-    // A listener's message may quote what it heard, so only the class and the stack are logged.
-    LOG.debug(
-        "{}/{}: a listener threw",
-        type.value(),
-        told.agentId().value(),
-        new AgentTasks.Unquoted(e));
   }
 }

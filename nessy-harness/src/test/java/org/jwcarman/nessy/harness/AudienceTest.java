@@ -39,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.codec.InvalidPayloadException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -205,7 +206,7 @@ class AudienceTest {
   }
 
   @Test
-  void a_listener_that_throws_is_named_by_the_kind_of_failure_only() {
+  void a_listener_that_throws_is_logged_with_what_it_threw() {
     List<TurnEvent> heard = new CopyOnWriteArrayList<>();
     TurnListener broken =
         (agentId, event) -> {
@@ -219,10 +220,9 @@ class AudienceTest {
     }
     assertThat(loud())
         .allSatisfy(event -> {
-          assertThat(event.getFormattedMessage())
-              .contains(AssertionError.class.getName())
-              .doesNotContain("a secret");
-          assertThat(event.getThrowableProxy()).isNull();
+          assertThat(event.getThrowableProxy().getClassName())
+              .isEqualTo(AssertionError.class.getName());
+          assertThat(event.getThrowableProxy().getMessage()).isEqualTo("a secret");
         });
   }
 
@@ -381,15 +381,13 @@ class AudienceTest {
     assertThat(loud())
         .singleElement()
         .satisfies(event -> {
-          assertThat(event.getFormattedMessage())
-              .contains(IllegalStateException.class.getName())
-              .doesNotContain("a secret");
-          assertThat(event.getThrowableProxy()).isNull();
+          assertThat(event.getFormattedMessage()).contains(AGENT.value().toString());
+          assertThat(event.getThrowableProxy().getMessage()).isEqualTo("a secret");
         });
   }
 
   @Test
-  void no_log_line_at_any_level_quotes_what_was_heard() {
+  void what_a_listener_throws_is_logged_once_with_what_it_says() {
     var logger = (Logger) LoggerFactory.getLogger(Audience.class);
     var level = logger.getLevel();
     var lines = new ListAppender<ILoggingEvent>();
@@ -403,17 +401,38 @@ class AudienceTest {
             }))) {
       audience.tell(AGENT, new TurnEvent.TextDelta(TURN, "the secret words"));
 
-      await().atMost(LIMIT).until(() -> lines.list.size() >= 2);
-      assertThat(List.copyOf(lines.list))
-          .isNotEmpty()
-          .noneMatch(line ->
-              line.getFormattedMessage().contains("secret")
-                  || (line.getThrowableProxy() != null
-                      && line.getThrowableProxy().getMessage().contains("secret")));
+      await().atMost(LIMIT).until(() -> !lines.list.isEmpty());
     } finally {
       logger.setLevel(level);
       logger.detachAppender(lines);
     }
+    assertThat(lines.list)
+        .singleElement()
+        .satisfies(line -> {
+          assertThat(line.getLevel()).isEqualTo(Level.WARN);
+          assertThat(line.getThrowableProxy().getMessage()).contains("the secret words");
+        });
+  }
+
+  @Test
+  void what_cannot_be_read_for_an_event_is_logged_by_its_kind_alone() {
+    try (var audience = started(List.of((agentId, event) -> {}))) {
+      audience.tellAfterCommit(
+          AGENT,
+          () -> {
+            throw new InvalidPayloadException(
+                "Unable to decode JSON", new IllegalStateException("a secret"));
+          });
+    }
+
+    assertThat(loud())
+        .singleElement()
+        .satisfies(event -> {
+          assertThat(event.getFormattedMessage())
+              .contains(InvalidPayloadException.class.getName())
+              .doesNotContain("a secret");
+          assertThat(event.getThrowableProxy()).isNull();
+        });
   }
 
   private static Audience owning(List<TurnListener> own) {

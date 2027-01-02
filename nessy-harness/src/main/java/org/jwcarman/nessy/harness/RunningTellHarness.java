@@ -28,6 +28,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jwcarman.codec.Codec;
+import org.jwcarman.codec.CodecException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.BacklogPolicy;
@@ -220,25 +221,11 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     byte[] written = codec.encode(input);
     // Tried now, so that a renderer with a bug throws in the code that sent the input.
     content(codec.decode(written));
-    var thrown =
-        transactions.<Throwable>execute(status -> {
-          try {
-            backlog.lock(agentId);
-            enqueue(agentId, written, recipient);
-            feed(agentId);
-            return null;
-          } catch (RuntimeException | Error e) {
-            // Thrown outside, as Spring logs what is thrown inside, and it may quote an input.
-            status.setRollbackOnly();
-            return e;
-          }
-        });
-    if (thrown instanceof Error error) {
-      throw error;
-    }
-    if (thrown instanceof RuntimeException e) {
-      throw e;
-    }
+    transactions.executeWithoutResult(status -> {
+      backlog.lock(agentId);
+      enqueue(agentId, written, recipient);
+      feed(agentId);
+    });
   }
 
   /**
@@ -576,6 +563,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       return;
     }
     var kind = failure.getClass().getName();
+    // A codec's failure can quote what was stored, so of that only its kind is logged.
+    var thrown = failure instanceof CodecException ? null : failure;
     machine.tell(
         agentId.value().toString(),
         new AgentCommand.CompleteInference(
@@ -589,13 +578,15 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     audience.tellAfterCommit(
         agentId, () -> new TurnEvent.TurnEnded(turn, EndedTurn.withoutCalls(TurnOutcome.FAILED)));
     afterCommit(() ->
-        LOG.error(
-            "{}/{}: an input cannot be read, rendered or made into facts ({}); its turn {} ends as"
-                + " failed",
-            type.value(),
-            agentId.value(),
-            kind,
-            turn.value()));
+        LOG.atError()
+            .setCause(thrown)
+            .log(
+                "{}/{}: an input cannot be read, rendered or made into facts ({}); its turn {} ends"
+                    + " as failed",
+                type.value(),
+                agentId.value(),
+                kind,
+                turn.value()));
   }
 
   /** Runs this once the transaction that is open has committed. */

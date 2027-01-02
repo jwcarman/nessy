@@ -25,7 +25,9 @@ import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolDescriptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.MissingNode;
 
 /**
  * Writes the line that says what each call would do, once, when the model asks for the calls.
@@ -78,13 +80,13 @@ final class ActionLines {
     try {
       return described(description.get(), descriptor, call);
     } catch (Throwable e) {
-      // An Error too. Only the kind of failure: its message may quote the arguments.
+      // An Error too.
       LOG.warn(
-          "{}/{}: a call to {} could not be described, and is refused: {}",
+          "{}/{}: a call to {} could not be described, and is refused",
           type.value(),
           agentId.value(),
           call.tool(),
-          e.getClass().getName());
+          e);
       return UNSAID;
     }
   }
@@ -93,13 +95,24 @@ final class ActionLines {
       BiFunction<ToolDescriptor, JsonNode, String> description,
       ToolDescriptor descriptor,
       Block.ToolCall call) {
-    var arguments = StoredJson.MAPPER.readTree(call.arguments());
-    // What nothing at all, or only space, reads as.
+    var arguments = read(call.arguments());
     if (arguments.isMissingNode()) {
       throw new IllegalArgumentException("the arguments are not JSON");
     }
     var said = description.apply(descriptor, arguments);
     var line = said == null ? "" : ONE_LINE.stringify(said);
     return line.isBlank() ? ONE_LINE.stringify(call.tool()) : line;
+  }
+
+  /**
+   * The arguments, or a missing node if they are not JSON, which is also what nothing at all, or
+   * only space, reads as. What the reader says of them quotes them, so it is not kept.
+   */
+  private static JsonNode read(String arguments) {
+    try {
+      return StoredJson.MAPPER.readTree(arguments);
+    } catch (JacksonException _) {
+      return MissingNode.getInstance();
+    }
   }
 }

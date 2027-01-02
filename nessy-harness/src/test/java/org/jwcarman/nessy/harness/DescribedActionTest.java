@@ -289,9 +289,11 @@ class DescribedActionTest {
             .filter(event -> event.getLevel().isGreaterOrEqual(Level.INFO))
             .map(DescribedActionTest::everythingIn)
             .toList();
-    assertThat(said).isNotEmpty();
-    assertThat(said).noneMatch(line -> line.contains("SECRET"));
-    assertThat(said).anyMatch(line -> line.contains(IllegalStateException.class.getName()));
+    assertThat(said)
+        .filteredOn(line -> line.contains("cannot say"))
+        .singleElement()
+        .asString()
+        .contains("SECRET", agent.value().toString(), "could not be described");
   }
 
   @Test
@@ -301,6 +303,18 @@ class DescribedActionTest {
         (_, _) -> {
           throw new StackOverflowError();
         });
+  }
+
+  @Test
+  void arguments_that_are_not_json_are_not_quoted_in_the_log() {
+    listenToTheLog();
+
+    refusedWhenDescribedBy(pay("{\"to\":SECRET"), (_, _) -> "Send money");
+
+    assertThat(logged.list)
+        .isNotEmpty()
+        .extracting(DescribedActionTest::everythingIn)
+        .noneMatch(line -> line.contains("SECRET"));
   }
 
   @Test

@@ -126,7 +126,7 @@ class LoggingTest {
             return new InferenceResult.Refusal("SECRET-refusal", Samples.USAGE);
           }
           if (input.contains("fail")) {
-            return new InferenceResult.Failure(Kind.PERMANENT, "SECRET-failure", Samples.USAGE);
+            return new InferenceResult.Failure(Kind.PERMANENT, "no such model", Samples.USAGE);
           }
           if (context.activeTurn().exchanges().isEmpty()) {
             asked.set(true);
@@ -155,7 +155,7 @@ class LoggingTest {
                 tool(
                     "look",
                     it -> {
-                      throw new IllegalStateException("SECRET-thrown");
+                      throw new IllegalStateException("the disk is full");
                     }),
                 request -> Awaited.ready(ApprovalResult.approved()))
             .build();
@@ -195,7 +195,7 @@ class LoggingTest {
   }
 
   @Test
-  void does_not_quote_what_a_tool_or_an_approver_threw() {
+  void logs_what_a_tool_and_an_approver_threw_whole_with_the_agent() {
     var model =
         new ScriptedModel(context ->
             context.activeTurn().exchanges().isEmpty()
@@ -213,82 +213,71 @@ class LoggingTest {
                 tool(
                     "look",
                     it -> {
-                      throw new IllegalStateException("SECRET-argument");
+                      throw new IllegalStateException("the disk is full");
                     }),
                 request -> Awaited.ready(ApprovalResult.approved()))
             .tool(
                 tool("pay", it -> ToolResult.of(it, "paid")),
                 request -> {
-                  throw new IllegalStateException("SECRET-argument");
+                  throw new IllegalStateException("the policy is gone");
                 })
             .build();
+    var agent = AgentId.random();
 
     var said =
         saidAnywhereWhile(() -> {
-          harness.tell(AgentId.random(), "pay it");
+          harness.tell(agent, "pay it");
           turns.atLeast(1);
         });
 
-    assertThat(said).isNotEmpty();
-    assertThat(said).noneMatch(line -> line.contains("SECRET"));
+    assertThat(said)
+        .filteredOn(line -> line.contains("the disk is full"))
+        .singleElement()
+        .asString()
+        .contains(listened.value(), agent.value().toString());
+    assertThat(said)
+        .filteredOn(line -> line.contains("the policy is gone"))
+        .isNotEmpty()
+        .allMatch(
+            line -> line.contains(listened.value()) && line.contains(agent.value().toString()));
   }
 
   @Test
-  void says_at_debug_why_a_tool_and_an_approver_failed() {
-    var level = root.getLevel();
-    root.setLevel(Level.DEBUG);
-    try {
-      var model =
-          new ScriptedModel(context ->
-              context.activeTurn().exchanges().isEmpty()
-                  ? Samples.calls(call("a", "look"), call("b", "pay"))
-                  : Samples.answer("done"));
-      var listened = Harnesses.freshType();
-      var harness =
-          factory
-              .harness(listened.value())
-              .input(String.class)
-              .instructions("You pay bills.")
-              .inference(model, OPTIONS)
-              .listener(turns.of(factory, listened))
-              .tool(
-                  tool(
-                      "look",
-                      it -> {
-                        throw new IllegalStateException("the disk is full");
-                      }),
-                  request -> Awaited.ready(ApprovalResult.approved()))
-              .tool(
-                  tool("pay", it -> ToolResult.of(it, "paid")),
-                  request -> {
-                    throw new IllegalStateException("the policy is gone");
-                  })
-              .build();
+  void says_why_a_model_call_failed_in_the_warning() {
+    var listened = Harnesses.freshType();
+    var harness =
+        factory
+            .harness(listened.value())
+            .input(String.class)
+            .instructions("You answer.")
+            .inference(
+                new ScriptedModel(context ->
+                    new InferenceResult.Failure(Kind.PERMANENT, "no such model", Samples.USAGE)),
+                OPTIONS)
+            .listener(turns.of(factory, listened))
+            .build();
+    var agent = AgentId.random();
 
-      harness.tell(AgentId.random(), "pay it");
-      turns.atLeast(1);
+    var said =
+        saidAnywhereWhile(() -> {
+          harness.tell(agent, "one");
+          turns.atLeast(1);
+        });
 
-      assertThat(List.copyOf(logged.list))
-          .filteredOn(event -> event.getFormattedMessage().endsWith("an attempt failed"))
-          .extracting(LoggingTest::everythingIn)
-          .anyMatch(line -> line.contains("the disk is full"))
-          .anyMatch(line -> line.contains("the policy is gone"));
-    } finally {
-      root.setLevel(level);
-    }
+    assertThat(said)
+        .filteredOn(line -> line.contains("no such model"))
+        .singleElement()
+        .asString()
+        .contains(listened.value(), agent.value().toString(), "the model call failed");
   }
 
   @Test
-  void does_not_quote_an_input_that_cannot_be_rendered() {
+  void logs_what_a_renderer_threw_whole_once() {
     var broken = new AtomicBoolean();
     var go = new CountDownLatch(1);
     var model =
         new ScriptedModel(context -> {
-          try {
-            go.await();
-          } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-          }
+          pass(go);
           return Samples.answer("done");
         });
     var listened = Harnesses.freshType();
@@ -312,14 +301,17 @@ class LoggingTest {
     var said =
         saidAnywhereWhile(() -> {
           harness.tell(agent, "one");
-          harness.tell(agent, "SECRET-input");
+          harness.tell(agent, "two");
           broken.set(true);
           go.countDown();
           await().atMost(LIMIT).until(() -> turns.atLeast(2).size() >= 2);
         });
 
-    assertThat(said).isNotEmpty();
-    assertThat(said).noneMatch(line -> line.contains("SECRET"));
+    assertThat(said)
+        .filteredOn(line -> line.contains("cannot render two"))
+        .singleElement()
+        .asString()
+        .contains(listened.value(), agent.value().toString());
   }
 
   @Test
@@ -435,36 +427,6 @@ class LoggingTest {
         .anyMatch(line ->
             line.contains("gave up asking about a call to pay")
                 && line.contains("a stored HeldFact could not be read"));
-    assertThat(said).noneMatch(line -> line.contains("SECRET"));
-  }
-
-  @Test
-  void names_only_the_kind_of_failure_when_it_gives_up_on_an_approval_for_another_cause() {
-    var listened = Harnesses.freshType();
-    var harness =
-        factory
-            .harness(listened.value())
-            .input(String.class)
-            .instructions("You pay bills.")
-            .inference(new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))), OPTIONS)
-            .listener(turns.of(factory, listened))
-            .tool(
-                tool("pay", it -> ToolResult.of(it, "paid")),
-                request -> {
-                  throw new IllegalStateException("SECRET-argument");
-                })
-            .build();
-
-    var said =
-        saidAnywhereWhile(() -> {
-          harness.tell(AgentId.random(), "pay it");
-          turns.atLeast(1);
-        });
-
-    assertThat(said)
-        .anyMatch(line ->
-            line.contains("gave up asking about a call to pay")
-                && line.contains(IllegalStateException.class.getName()));
     assertThat(said).noneMatch(line -> line.contains("SECRET"));
   }
 

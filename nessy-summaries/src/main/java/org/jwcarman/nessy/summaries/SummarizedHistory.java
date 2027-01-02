@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.function.LongSupplier;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jwcarman.codec.CodecException;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.harness.HarnessConfig;
 import org.jwcarman.nessy.harness.HistoryContributor;
@@ -263,17 +264,19 @@ public final class SummarizedHistory {
     }
   }
 
-  /** Logs the kind of failure alone: a message may quote what was said. */
+  /** A codec's failure can quote what was stored, so of that only its kind is logged. */
   private static void failed(PastTurns past, String what, Exception e) {
     if (e instanceof InterruptedException) {
       Thread.currentThread().interrupt();
     }
-    LOG.warn(
-        "{}/{}: {}: {}",
-        past.agentType().value(),
-        past.agentId().value(),
-        what,
-        e.getClass().getName());
+    LOG.atWarn()
+        .setCause(e instanceof CodecException ? null : e)
+        .log(
+            "{}/{}: {}: {}",
+            past.agentType().value(),
+            past.agentId().value(),
+            what,
+            e.getClass().getName());
   }
 
   private static Writing.Text checked(Writing.Text written) {

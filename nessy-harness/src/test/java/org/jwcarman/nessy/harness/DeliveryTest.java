@@ -658,7 +658,11 @@ class DeliveryTest {
 
       var said = List.copyOf(logged.list);
       assertThat(said).isNotEmpty();
-      assertThat(said).noneMatch(event -> everything(event).contains(recipient.name()));
+      // Only what the application's own handler threw names the recipient.
+      assertThat(said)
+          .filteredOn(event -> everything(event).contains(recipient.name()))
+          .isNotEmpty()
+          .allMatch(event -> everything(event).contains("cannot mail " + recipient.name()));
       assertThat(saidOf(logged, "AssertionError")).isTrue();
     } finally {
       forget(Logger.ROOT_LOGGER_NAME, logged);
@@ -790,7 +794,7 @@ class DeliveryTest {
   }
 
   @Test
-  void no_input_that_waited_is_in_a_log() {
+  void what_a_renderer_threw_of_an_input_that_waited_is_logged_once() {
     var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     var level = root.getLevel();
     root.setLevel(Level.DEBUG);
@@ -825,9 +829,9 @@ class DeliveryTest {
 
       await().atMost(LIMIT).until(() -> saidOf(logged, "ends as failed"));
       assertThat(List.copyOf(logged.list))
-          .filteredOn(event -> everything(event).contains("the-secret-input"))
+          .filteredOn(event -> everything(event).contains("cannot show the-secret-input"))
           .extracting(ILoggingEvent::getLoggerName)
-          .isEmpty();
+          .containsExactly(RunningTellHarness.class.getName());
     } finally {
       forget(Logger.ROOT_LOGGER_NAME, logged);
       root.setLevel(level);
@@ -835,7 +839,7 @@ class DeliveryTest {
   }
 
   @Test
-  void no_input_whose_turn_could_not_begin_is_in_a_log() {
+  void what_a_renderer_threw_of_an_input_whose_turn_could_not_begin_is_logged_once() {
     var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     var level = root.getLevel();
     root.setLevel(Level.DEBUG);
@@ -863,9 +867,9 @@ class DeliveryTest {
       assertThat(Harnesses.rowsWaiting(agent)).isZero();
       assertThat(saidOf(logged, "ends as failed")).isTrue();
       assertThat(List.copyOf(logged.list))
-          .filteredOn(event -> everything(event).contains("the-secret-input"))
+          .filteredOn(event -> everything(event).contains("cannot show the-secret-input"))
           .extracting(ILoggingEvent::getLoggerName)
-          .isEmpty();
+          .containsExactly(RunningTellHarness.class.getName());
     } finally {
       forget(Logger.ROOT_LOGGER_NAME, logged);
       root.setLevel(level);
@@ -1232,7 +1236,7 @@ class DeliveryTest {
   }
 
   @Test
-  void its_reason_does_not_quote_the_input() {
+  void its_reason_does_not_quote_the_input_and_the_log_has_what_was_thrown() {
     var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     var level = root.getLevel();
     root.setLevel(Level.DEBUG);
@@ -1254,9 +1258,9 @@ class DeliveryTest {
       awaitNothingLeft(agent);
       assertThat(logged.list).isNotEmpty();
       assertThat(List.copyOf(logged.list))
-          .filteredOn(event -> everything(event).contains("the-secret-input"))
+          .filteredOn(event -> everything(event).contains("cannot show the-secret-input"))
           .extracting(ILoggingEvent::getLoggerName)
-          .isEmpty();
+          .containsExactly(RunningTellHarness.class.getName());
     } finally {
       forget(Logger.ROOT_LOGGER_NAME, logged);
       root.setLevel(level);
@@ -1348,13 +1352,13 @@ class DeliveryTest {
                 () ->
                     assertThat(harness.tell(agent, "the-secret-input"))
                         .isEqualTo(new TellOutcome.Accepted())))
-        .isEmpty();
+        .containsExactly(RunningTellHarness.class.getName());
     assertThat(Harnesses.rowsWaiting(agent)).isZero();
     assertThat(modelWasAsked()).isEmpty();
   }
 
   @Test
-  void no_input_of_an_asked_agent_whose_renderer_raises_an_error_is_in_a_log() {
+  void an_error_a_renderer_raises_of_an_asked_input_is_logged_once() {
     var harness = rendering(started(), raisingOnTheSecondLook());
     var recipient = Ref.fresh();
 
@@ -1367,7 +1371,7 @@ class DeliveryTest {
                       .isEqualTo(UNUSABLE + AssertionError.class.getName());
                   awaitNothingLeft(agent);
                 }))
-        .isEmpty();
+        .containsExactly(RunningTellHarness.class.getName());
   }
 
   @Test
@@ -1395,7 +1399,7 @@ class DeliveryTest {
   }
 
   @Test
-  void no_input_that_waited_and_raises_an_error_is_in_a_log() {
+  void an_error_a_renderer_raises_of_an_input_that_waited_is_logged_once() {
     var recipients = waiting(agent, "one", "the-secret-input");
 
     var quoting =
@@ -1415,11 +1419,11 @@ class DeliveryTest {
               awaitNothingLeft(agent);
             });
 
-    assertThat(quoting).isEmpty();
+    assertThat(quoting).containsExactly(RunningTellHarness.class.getName());
   }
 
   @Test
-  void no_input_whose_facts_raise_an_error_is_in_a_log() {
+  void an_error_its_facts_raise_of_an_input_is_logged_once() {
     var harness =
         started()
             .harness(type.value())
@@ -1447,7 +1451,7 @@ class DeliveryTest {
                       .isEqualTo(UNUSABLE + AssertionError.class.getName());
                   awaitNothingLeft(agent);
                 }))
-        .isEmpty();
+        .containsExactly(RunningTellHarness.class.getName());
   }
 
   @Test

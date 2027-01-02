@@ -9,7 +9,52 @@ Four things say what an agent does. It helps to keep them apart:
 - **Traces**: the spans of the work, to find out what happened in one turn.
 - **Metrics**: counts and times, for a dashboard.
 
-Traces and metrics say what happened, never what was said: no input, answer, argument or result.
+## What is in them
+
+**Say what happened, never what was said.**
+
+- Nessy itself writes no content into a log, a trace or a metric, at any level: no input, prompt,
+  answer, tool argument or result, fact, file, recipient or memory.
+- Agent types, tool names, outcomes, error types, counts, times and usage are in all three.
+- Ids, trajectory fingerprints and labels are in logs and traces, never on a metric. A label is
+  your own word for an input, and is published: do not make one out of what was said.
+- A metric's tags take only values from a small, fixed set.
+- What Nessy cannot read of its own stores it names by kind and id.
+- What others say went wrong is reported as it is, with message, causes and stack: your tools,
+  tool sources, approvers, enrichers, renderers, labels, listeners, sources of context, delivery
+  handlers and backlog policies, whatever they call, and the model vendor. These may quote content.
+  One exception: if a codec's failure is among the causes, only what the codec said is reported.
+
+So what your code throws is read by whoever reads your logs. Throw what may be read there. A
+thrown tool is logged whole, is tried again only as its policy says, once by default, and the model
+is told only that nobody knows whether it was done. To tell the model what went wrong, return
+`ToolResult.failed(call, text)`: the text goes to the model and into no log.
+
+Nessy puts nothing in baggage. Baggage that you put there travels with the trace context, which is
+saved with each task. To take content out of what is exported, redact it in your OpenTelemetry
+Collector.
+
+### From a trace to what was said
+
+The span of a turn names the agent (`gen_ai.agent.name`), its id (`gen_ai.conversation.id`) and
+the turn (`nessy.turn.id`). With those, read the turn out of the record:
+
+```java
+Turn turn = factory.turns(type, agentId).get(turnId);
+```
+
+While developing, a listener can log each turn as it ends:
+
+```java
+.listener(
+    TurnListener.of(
+        l ->
+            l.onTurnEnded(
+                (agentId, event) ->
+                    log.debug("{}", factory.turns(type, agentId).get(event.turnId())))))
+```
+
+This writes what was said into your log, so leave it out where that log must not hold it.
 
 ## Traces and metrics
 
@@ -145,8 +190,7 @@ as a person's approval, goes on in the trace of that answer, which Pawl links to
 asked. So the calls before the wait are in an earlier trace than the turn's span. Search for
 `nessy.turn.id` and `gen_ai.conversation.id`, or follow the link.
 
-A tool that throws has its exception on its span, message included, as Varve reports it, so a
-message that should not reach the traces should not be thrown.
+A tool that throws has its exception on its span, message included.
 
 ## Where next
 

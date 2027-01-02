@@ -111,16 +111,20 @@ class InputLabelsTest {
     }
 
     @Test
-    void one_that_throws_gives_the_class_name_and_warns_of_the_type_alone() {
+    void one_that_throws_gives_the_class_name_and_warns_with_what_was_thrown() {
       InputLabels<String> labels =
           labelled(said -> {
             throw new IllegalStateException("cannot label " + said);
           });
 
       assertThat(labels.of(SECRET)).isEqualTo("String");
-      assertThat(warning())
-          .contains("desk", IllegalStateException.class.getName())
-          .doesNotContain(SECRET, "cannot label");
+      assertThat(logged.list)
+          .singleElement()
+          .satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains("desk").doesNotContain(SECRET);
+            assertThat(event.getThrowableProxy().getMessage()).isEqualTo("cannot label " + SECRET);
+          });
     }
 
     @Test

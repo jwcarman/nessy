@@ -64,11 +64,8 @@ final class InputLabels<I> {
             "[{}] the input label is null or blank; the input's class name is used",
             agentType.value());
       } catch (RuntimeException e) {
-        // Only the kind of failure: its message may quote the input.
         LOG.warn(
-            "[{}] the input label failed ({}); the input's class name is used",
-            agentType.value(),
-            e.getClass().getName());
+            "[{}] the input label failed; the input's class name is used", agentType.value(), e);
       }
     }
     return classNamed(input.getClass());

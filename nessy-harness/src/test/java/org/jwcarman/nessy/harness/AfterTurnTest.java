@@ -213,9 +213,10 @@ class AfterTurnTest {
                 && line.contains(IllegalStateException.class.getName()));
     assertThat(logged.list)
         .filteredOn(event -> event.getLevel().isGreaterOrEqual(Level.INFO))
-        .isNotEmpty()
         .extracting(AfterTurnTest::everythingIn)
-        .noneMatch(line -> line.contains("SECRET"));
+        .filteredOn(line -> line.contains("SECRET-summary"))
+        .hasSize(3)
+        .allMatch(line -> line.contains(agent.value().toString()));
   }
 
   @Test

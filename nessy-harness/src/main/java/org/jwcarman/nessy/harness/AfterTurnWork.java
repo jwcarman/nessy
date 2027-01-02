@@ -64,18 +64,11 @@ final class AfterTurnWork implements TaskHandler<AfterTurns.Task, AfterTurns.Com
     return TaskPolicy.once(attempt);
   }
 
-  /** What is thrown here Pawl logs, so only the kind of failure goes on. */
   @Override
   public TaskOutcome<AfterTurns.Command> perform(AfterTurns.Task task, TaskContext context) {
     var agentId = AgentTasks.agent(context);
-    try {
-      var events = history.apply(agentId).stream().map(Recorded::event).toList();
-      summaries.afterTurn(new StoredPastTurns(type, agentId, TurnEvents.split(events), transcript));
-    } catch (Exception | Error e) {
-      // An Error too: Pawl would log it with its message, which may quote the turn.
-      LOG.debug("{}/{}: the work after a turn failed", type.value(), agentId.value(), e);
-      throw new AgentTasks.Unquoted(e);
-    }
+    var events = history.apply(agentId).stream().map(Recorded::event).toList();
+    summaries.afterTurn(new StoredPastTurns(type, agentId, TurnEvents.split(events), transcript));
     return TaskOutcome.tell(new AfterTurns.Command.Finished());
   }
 

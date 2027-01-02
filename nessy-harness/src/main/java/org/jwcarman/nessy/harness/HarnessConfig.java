@@ -257,8 +257,8 @@ public final class HarnessConfig {
    * builder, and what is known of the agent's facts comes before them all.
    *
    * <p>A source is asked on the thread of the model call, outside any transaction. If it throws,
-   * the attempt fails and is made again as a failed attempt is. The log names the source and the
-   * class of what was thrown, and nothing it said.
+   * the attempt fails and is made again as a failed attempt is, and what was thrown is logged as it
+   * is.
    *
    * @param name lowercase words joined by hyphens, such as {@code account}. A stratum has each name
    *     once, {@code knowledge} is the harness's own in state and ambient, and {@code

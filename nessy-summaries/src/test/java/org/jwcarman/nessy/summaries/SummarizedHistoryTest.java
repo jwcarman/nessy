@@ -22,10 +22,12 @@ import static org.awaitility.Awaitility.await;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -43,6 +45,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.codec.InvalidPayloadException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
@@ -123,6 +126,15 @@ class SummarizedHistoryTest {
     return logged.list.stream()
         .filter(event -> event.getLevel() == level)
         .map(ILoggingEvent::getFormattedMessage)
+        .toList();
+  }
+
+  /** The message of each thing thrown that was logged beside a line. */
+  private List<String> thrown() {
+    return logged.list.stream()
+        .map(ILoggingEvent::getThrowableProxy)
+        .filter(Objects::nonNull)
+        .map(IThrowableProxy::getMessage)
         .toList();
   }
 
@@ -518,6 +530,7 @@ class SummarizedHistoryTest {
           .asString()
           .contains("java.lang.IllegalStateException")
           .doesNotContain("the-secret");
+      assertThat(thrown()).containsExactly("could not say: the-secret");
 
       var next = new ArrayList<>(past.turns());
       next.add(Pasts.turn(11, 100));
@@ -615,7 +628,8 @@ class SummarizedHistoryTest {
           new Pasts.Watched(
               turns.get(4),
               () -> {
-                throw new IllegalStateException("could not read: the-secret");
+                throw new InvalidPayloadException(
+                    "Unable to decode JSON", new IllegalStateException("the-secret"));
               }));
 
       afterTurn(history, past.with(turns));
@@ -626,6 +640,7 @@ class SummarizedHistoryTest {
           .asString()
           .contains("a summary could not be written")
           .doesNotContain("the-secret");
+      assertThat(thrown()).isEmpty();
     }
 
     @Test
@@ -642,8 +657,8 @@ class SummarizedHistoryTest {
           .singleElement()
           .asString()
           .contains("could not be folded")
-          .doesNotContain("a summary could not be written")
-          .doesNotContain("the-secret");
+          .doesNotContain("a summary could not be written");
+      assertThat(thrown()).containsExactly("could not fold: the-secret");
     }
 
     private void nothing_was_saved_and_one_warning_was_logged() {

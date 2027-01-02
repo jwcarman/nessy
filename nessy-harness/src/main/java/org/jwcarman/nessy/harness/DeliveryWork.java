@@ -48,21 +48,10 @@ final class DeliveryWork implements TaskHandler<Deliveries.Task, Deliveries.Comm
     return AgentTasks.untilDone(timing);
   }
 
-  /** What is thrown here Pawl logs, and it may quote a recipient, so only its kind goes on. */
   @Override
   public TaskOutcome<Deliveries.Command> perform(Deliveries.Task task, TaskContext context) {
-    var agentId = AgentTasks.agent(context);
     var turn = ((Deliveries.Task.Deliver) task).turn();
-    try {
-      delivery.accept(agentId, turn);
-    } catch (AgentTasks.Unquoted e) {
-      LOG.debug("{}/{}: an attempt failed", type.value(), agentId.value(), e);
-      throw e;
-    } catch (Exception e) {
-      var unquoted = new AgentTasks.Unquoted(e);
-      LOG.debug("{}/{}: an attempt failed", type.value(), agentId.value(), unquoted);
-      throw unquoted;
-    }
+    delivery.accept(AgentTasks.agent(context), turn);
     return TaskOutcome.tell(new Deliveries.Command.Finished(turn));
   }
 

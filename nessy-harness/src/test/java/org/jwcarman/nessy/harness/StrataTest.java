@@ -394,10 +394,10 @@ class StrataTest {
       assertThat(model.shown.getFirst().state()).containsExactly(section("account", "open"));
       var said = List.copyOf(logged.list).stream().map(StrataTest::everythingIn).toList();
       assertThat(said)
-          .anyMatch(line ->
-              line.contains("state source account")
-                  && line.contains("java.lang.IllegalStateException"));
-      assertThat(said).noneMatch(line -> line.contains("SECRET"));
+          .filteredOn(line -> line.contains("SECRET-balance"))
+          .singleElement()
+          .asString()
+          .contains(agent.value().toString());
     }
   }
 

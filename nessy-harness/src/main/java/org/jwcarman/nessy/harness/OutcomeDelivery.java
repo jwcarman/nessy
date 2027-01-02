@@ -130,7 +130,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
     };
   }
 
-  /** Logs that an outcome is for a server that runs these agents as another kind. */
+  /** Why an outcome is not for a server that runs these agents as another kind. */
   private static IllegalStateException elsewhere(AgentType type, StoredRecipient recipient) {
     if (StoredRecipient.CALL.equals(recipient.kind())) {
       return warned(
@@ -138,9 +138,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
           new AgentType(CallRecipient.read(recipient).agentType()),
           new IllegalStateException("this server does not have the subagent"));
     }
-    var refusal = new IllegalStateException("this server does not have the handler");
-    LOG.warn("an outcome of {} is to be tried again: {}", type.value(), refusal.getMessage());
-    return refusal;
+    return new IllegalStateException("this server does not have the handler");
   }
 
   /**
@@ -201,13 +199,8 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
       if (StoredRecipient.CALL.equals(recipient.kind())) {
         throw elsewhere(type, recipient);
       }
-      try {
-        R to = read(type, recipients, recipient);
-        handler.deliver(to, reading.outcome(stored.get()), delivery);
-      } catch (Error e) {
-        // Pawl would log it with its message, which may quote the recipient.
-        throw new AgentTasks.Unquoted(e);
-      }
+      R to = read(type, recipients, recipient);
+      handler.deliver(to, reading.outcome(stored.get()), delivery);
       transactions.executeWithoutResult(status -> settled.run());
     };
   }
@@ -222,7 +215,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
     }
   }
 
-  /** Logs why an outcome stays owed, which Pawl's own log does not say. */
+  /** Logs why an outcome stays owed, naming the parent, which what is thrown does not. */
   private static IllegalStateException warned(
       AgentType type, AgentType parent, IllegalStateException refusal) {
     LOG.warn(

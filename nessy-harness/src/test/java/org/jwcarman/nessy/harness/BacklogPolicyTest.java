@@ -23,11 +23,8 @@ import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import static org.jwcarman.nessy.harness.Harnesses.RENDERER;
 import static org.jwcarman.nessy.harness.Harnesses.rowsWaiting;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
-import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.nio.charset.StandardCharsets;
@@ -62,7 +59,6 @@ import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.harness.Harnesses.Note;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @Tag("container")
@@ -557,7 +553,7 @@ class BacklogPolicyTest {
     }
 
     @Test
-    void a_failed_statement_that_a_policy_hides_is_not_logged_and_saves_nothing() {
+    void a_failed_statement_that_a_policy_hides_saves_nothing() {
       var jdbc = JdbcClient.create(Harnesses.dataSource());
       var harness =
           busy((backlog, incoming) -> {
@@ -574,25 +570,9 @@ class BacklogPolicyTest {
             }
           });
       var word = ann("word");
-      var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-      var tx = (Logger) LoggerFactory.getLogger("org.springframework");
-      var before = tx.getLevel();
-      var heard = new ListAppender<ILoggingEvent>();
-      heard.start();
-      root.addAppender(heard);
-      tx.setLevel(Level.DEBUG);
-      try {
-        assertThatThrownBy(() -> harness.tell(agent, word)).isInstanceOf(RuntimeException.class);
-      } finally {
-        tx.setLevel(before);
-        root.detachAppender(heard);
-      }
+      assertThatThrownBy(() -> harness.tell(agent, word)).isInstanceOf(RuntimeException.class);
 
       assertThat(rowsWaiting(agent)).isZero();
-      assertThat(List.copyOf(heard.list))
-          .isNotEmpty()
-          .extracting(BacklogPolicyTest::everythingIn)
-          .noneMatch(line -> line.contains("SECRET"));
     }
 
     @Test
@@ -663,36 +643,6 @@ class BacklogPolicyTest {
       assertThatThrownBy(() -> harness.tell(agent, boom)).isSameAs(thrown);
 
       assertThat(rowsWaiting(agent)).isZero();
-    }
-
-    @Test
-    void what_a_policy_throws_is_not_logged() {
-      var harness =
-          busy((backlog, incoming) -> {
-            if (!incoming.input().body().equals("start")) {
-              throw new IllegalStateException("SECRET-" + incoming.input().body());
-            }
-            backlog.append(incoming);
-          });
-      var word = ann("word");
-      var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-      var spring = (Logger) LoggerFactory.getLogger("org.springframework");
-      var before = spring.getLevel();
-      var heard = new ListAppender<ILoggingEvent>();
-      heard.start();
-      root.addAppender(heard);
-      spring.setLevel(Level.DEBUG);
-      try {
-        assertThatThrownBy(() -> harness.tell(agent, word)).hasMessage("SECRET-word");
-      } finally {
-        spring.setLevel(before);
-        root.detachAppender(heard);
-      }
-
-      assertThat(List.copyOf(heard.list))
-          .isNotEmpty()
-          .extracting(BacklogPolicyTest::everythingIn)
-          .noneMatch(line -> line.contains("SECRET"));
     }
 
     @Test

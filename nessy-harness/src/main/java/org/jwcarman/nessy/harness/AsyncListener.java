@@ -38,13 +38,12 @@ record AsyncListener(TurnListener delegate) implements TurnListener {
           try {
             delegate.on(agentId, event);
           } catch (RuntimeException e) {
-            // Its message may quote what was heard.
             LoggerFactory.getLogger(TurnListener.class)
                 .warn(
-                    "{}: a listener threw {} on {}",
+                    "{}: a listener threw on {}",
                     agentId.value(),
-                    e.getClass().getName(),
-                    event.getClass().getSimpleName());
+                    event.getClass().getSimpleName(),
+                    e);
           }
         });
   }

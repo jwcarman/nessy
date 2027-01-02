@@ -96,13 +96,25 @@ class FinalReviewTest {
   }
 
   private void askHoldingASecret(HarnessBuilder.Settings<String, Void> settings) {
+    askAndBeAnswered(settings);
+    assertLoggedOnceWhole("cannot show ");
+  }
+
+  private void askAndBeAnswered(HarnessBuilder.Settings<String, Void> settings) {
     listen();
     var recipient = Harnesses.ask(settings.deliver(Ref.class, outcomes).build(), agent, SECRET);
 
     assertThat(outcomes.of(recipient)).isInstanceOf(AskOutcome.Answered.class);
-    var said = List.copyOf(logged.list);
-    assertThat(said).isNotEmpty();
-    assertThat(said).extracting(FinalReviewTest::everythingIn).noneMatch(it -> it.contains(SECRET));
+  }
+
+  /** One line has what was thrown, what it quotes included, and says which agent it was. */
+  private void assertLoggedOnceWhole(String thrown) {
+    assertThat(List.copyOf(logged.list))
+        .extracting(FinalReviewTest::everythingIn)
+        .filteredOn(line -> line.contains(thrown))
+        .singleElement()
+        .asString()
+        .contains(SECRET, type.value(), agent.value().toString());
   }
 
   private HarnessBuilder.Settings<String, Void> settings() {
@@ -114,17 +126,17 @@ class FinalReviewTest {
   }
 
   @Test
-  void an_error_from_a_source_of_memory_that_quotes_the_input_is_not_logged_with_it() {
+  void an_error_from_a_source_of_memory_is_logged_whole() {
     askHoldingASecret(settings().memory("similar", failingOnceQuotingTheTurn()));
   }
 
   @Test
-  void an_error_from_a_source_of_state_that_quotes_the_input_is_not_logged_with_it() {
+  void an_error_from_a_source_of_state_is_logged_whole() {
     askHoldingASecret(settings().state("standing", failingOnceQuotingTheTurn()));
   }
 
   @Test
-  void an_error_from_the_work_after_a_turn_that_quotes_it_is_not_logged_with_it() {
+  void an_error_from_the_work_after_a_turn_is_logged_whole() {
     var calls = new AtomicInteger();
     var summaries =
         new SummariesContributor() {
@@ -139,12 +151,10 @@ class FinalReviewTest {
             throw new AssertionError("cannot summarize " + past.turns().getLast().turn().input());
           }
         };
-    askHoldingASecret(settings().history(HistoryContributor.capped(1000), summaries));
+    askAndBeAnswered(settings().history(HistoryContributor.capped(1000), summaries));
     await().atMost(LIMIT).until(() -> calls.get() > 0 && Harnesses.openTasks(agent) == 0);
 
-    var said = List.copyOf(logged.list);
-    assertThat(said).isNotEmpty();
-    assertThat(said).extracting(FinalReviewTest::everythingIn).noneMatch(it -> it.contains(SECRET));
+    assertLoggedOnceWhole("cannot summarize ");
   }
 
   /** Not a sealed family of records. */

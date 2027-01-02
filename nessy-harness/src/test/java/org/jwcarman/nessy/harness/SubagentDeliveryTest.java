@@ -674,7 +674,7 @@ class SubagentDeliveryTest {
   }
 
   @Test
-  void no_input_of_a_subagent_that_could_not_be_rendered_is_in_a_log() {
+  void what_a_subagents_renderer_threw_is_logged_whole() {
     var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     var level = root.getLevel();
     var logged = new ListAppender<ILoggingEvent>();
@@ -704,7 +704,7 @@ class SubagentDeliveryTest {
       assertThat(List.copyOf(logged.list))
           .filteredOn(event -> everything(event).contains("cannot show the-secret-order"))
           .extracting(ILoggingEvent::getLoggerName)
-          .isEmpty();
+          .contains("org.jwcarman.pawl.TaskRunner");
     } finally {
       root.detachAppender(logged);
       root.setLevel(level);
@@ -738,7 +738,7 @@ class SubagentDeliveryTest {
   }
 
   @Test
-  void no_input_of_a_subagent_whose_renderer_raises_an_error_is_in_a_log() {
+  void an_error_a_subagents_renderer_raises_is_logged_whole() {
     var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     var level = root.getLevel();
     var logged = new ListAppender<ILoggingEvent>();
@@ -768,7 +768,7 @@ class SubagentDeliveryTest {
       assertThat(List.copyOf(logged.list))
           .filteredOn(event -> everything(event).contains("cannot show the-secret-order"))
           .extracting(ILoggingEvent::getLoggerName)
-          .isEmpty();
+          .contains("org.jwcarman.pawl.TaskRunner");
     } finally {
       root.detachAppender(logged);
       root.setLevel(level);

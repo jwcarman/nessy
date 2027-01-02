@@ -159,7 +159,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.subagents = subagents;
     this.shownContext =
         new ShownContext(config.allInstructions(), bindings.descriptors(), knowledge);
-    this.strata = new Strata(type, config.shared, records);
+    this.strata = new Strata(config.shared, records);
     this.actionLines = new ActionLines(type, bindings);
     this.report = new TurnReport(type, bindings, observations);
   }
@@ -208,39 +208,9 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         : chosen.orElseGet(() -> TaskPolicy.once(timing.attempt()));
   }
 
-  /**
-   * What is thrown here Pawl logs, causes and all, and a message may quote an input, arguments or a
-   * result, or a recipient. So only the kind of failure and where it happened goes on, and for a
-   * record that cannot be read, what {@link RecordFamily.UnreadableRecord} says of it. At DEBUG, a
-   * model call, an approval and a tool call are logged with their messages and causes. The rest are
-   * logged as they go on, since their failures could quote a recipient or an input, and so is a
-   * call to a subagent, whose question is its input.
-   */
   @Override
   public TaskOutcome<AgentCommand> perform(AgentTask task, TaskContext context) {
     var agentId = agent(context);
-    try {
-      return attempt(agentId, task, context);
-    } catch (Exception | Error e) {
-      // An Error too: Pawl would log it with its message, which may quote the input.
-      var unquoted = e instanceof Unquoted already ? already : new Unquoted(e);
-      LOG.debug(
-          "{}/{}: an attempt failed",
-          type.value(),
-          agentId.value(),
-          mayBeLogged(task) ? e : unquoted);
-      throw unquoted;
-    }
-  }
-
-  /** Whether a failure of this task may be logged with what it says. */
-  private boolean mayBeLogged(AgentTask task) {
-    return task instanceof AgentTask.Perform(var effect)
-        && !(effect instanceof AgentEffect.CallTool call
-            && subagents.find(call.toolName().value()).isPresent());
-  }
-
-  private TaskOutcome<AgentCommand> attempt(AgentId agentId, AgentTask task, TaskContext context) {
     return switch (task) {
       case AgentTask.Perform(var effect) ->
           switch (effect) {
@@ -615,11 +585,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           }
           case InferenceResult.Failure failure -> {
             LOG.warn(
-                "{}/{}: the model call failed: {}", type.value(), agentId.value(), failure.kind());
-            LOG.debug(
-                "{}/{}: the model call failed: {}",
+                "{}/{}: the model call failed: {}: {}",
                 type.value(),
                 agentId.value(),
+                failure.kind(),
                 failure.reason());
             yield failed(effect, events, failureOf(failure), spent, record);
           }
@@ -1076,15 +1045,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return Truncator.dropMiddle().truncate(text, ToolConfig.DEFAULT_LINE_LIMIT);
   }
 
-  /**
-   * What may be logged of why a task was given up on: a failure's message may quote data, unless it
-   * is that of a fact or a recipient that cannot be read.
-   */
+  /** Why a task was given up on, in short: Pawl logs the failure itself. */
   static <T> String why(AbandonedTask<T> abandoned) {
     return switch (abandoned) {
       case AbandonedTask.Failed<T>(_, var cause) ->
           "It failed with "
-              + (cause instanceof Unquoted unquoted ? unquoted.kind : cause.getClass().getName())
+              + (cause instanceof RecordFamily.UnreadableRecord unreadable
+                  ? "a " + unreadable.noun() + " that cannot be read: " + unreadable.getMessage()
+                  : cause.getClass().getName())
               + ".";
       case AbandonedTask.Lost<T> _ -> "It never came back.";
       case AbandonedTask.Expired<T> _ -> "It ran out of time.";
@@ -1094,25 +1062,5 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   static AgentId agent(TaskContext context) {
     return new AgentId(UUID.fromString(context.instanceId()));
-  }
-
-  /**
-   * A failure with nothing of what it said, which may quote an input, a recipient or other data:
-   * its class name and its stack trace. Only what is said of a fact or a recipient that cannot be
-   * read is kept, to be logged.
-   */
-  static final class Unquoted extends RuntimeException {
-    private static final long serialVersionUID = 1L;
-
-    private final String kind;
-
-    Unquoted(Throwable failure) {
-      super(failure.getClass().getName(), null, false, true);
-      this.kind =
-          failure instanceof RecordFamily.UnreadableRecord unreadable
-              ? "a " + unreadable.noun() + " that cannot be read: " + unreadable.getMessage()
-              : failure.getClass().getName();
-      setStackTrace(failure.getStackTrace());
-    }
   }
 }
