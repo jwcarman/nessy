@@ -32,6 +32,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -42,6 +44,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Seq;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.ToolName;
@@ -51,6 +54,7 @@ import org.jwcarman.nessy.engine.core.AgentCommand;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.inference.Failure;
 import org.jwcarman.pawl.AbandonedTask;
+import org.jwcarman.pawl.Recorded;
 import org.jwcarman.pawl.TaskContext;
 import org.jwcarman.pawl.TaskOutcome;
 import org.slf4j.LoggerFactory;
@@ -87,6 +91,16 @@ class AgentTasksTest {
 
   private AgentTasks tasksOf(
       AgentState state, JdbcTemplate approvals, Owed owed, Audience audience) {
+    return tasksOf(state, approvals, owed, audience, id -> List.of(), (id, turn) -> {});
+  }
+
+  private AgentTasks tasksOf(
+      AgentState state,
+      JdbcTemplate approvals,
+      Owed owed,
+      Audience audience,
+      Function<AgentId, List<Recorded<AgentEvent>>> history,
+      BiConsumer<AgentId, TurnId> delivery) {
     var config =
         new BuilderSteps.Chosen<String, Void>().instructions("Hi.").inference(model, OPTIONS);
     config.tool(
@@ -115,12 +129,7 @@ class AgentTasksTest {
             Map.of(),
             id -> state),
         new Agents(
-            id -> state,
-            id -> List.of(),
-            id -> {},
-            (id, command, ifRecorded) -> {},
-            ended::add,
-            (id, turn) -> {}),
+            id -> state, history, id -> {}, (id, command, ifRecorded) -> {}, ended::add, delivery),
         audience,
         transactions(nothing));
   }
@@ -391,6 +400,50 @@ class AgentTasksTest {
 
       assertThat(tasks.onAbandoned(unreadable(), context())).isEmpty();
     }
+  }
+
+  @Test
+  void the_history_is_not_read_for_the_end_of_a_turn_nobody_hears() {
+    var read = new AtomicInteger();
+    List<TurnId> delivered = new ArrayList<>();
+    var tasks =
+        tasksOf(
+            AgentState.idle(Seq.NONE),
+            nothing,
+            new Owed(nothing, Codecs.plain(TYPE)),
+            new Audience(TYPE, List.of()),
+            id -> {
+              read.incrementAndGet();
+              return List.of();
+            },
+            (id, turn) -> delivered.add(turn));
+
+    tasks.perform(new AgentTask.DeliverOutcome(Stories.TURN), context());
+
+    assertThat(read).hasValue(0);
+    assertThat(delivered).containsExactly(Stories.TURN);
+  }
+
+  @Test
+  void a_history_that_cannot_be_read_does_not_hold_up_the_delivery() {
+    List<TurnId> delivered = new ArrayList<>();
+    try (var audience = new Audience(TYPE, List.of((_, _) -> {}))) {
+      var tasks =
+          tasksOf(
+              AgentState.idle(Seq.NONE),
+              nothing,
+              new Owed(nothing, Codecs.plain(TYPE)),
+              audience,
+              id -> {
+                throw new IllegalStateException("cannot read");
+              },
+              (id, turn) -> delivered.add(turn));
+
+      var outcome = tasks.perform(new AgentTask.DeliverOutcome(Stories.TURN), context());
+
+      assertThat(outcome).isEqualTo(TaskOutcome.done());
+    }
+    assertThat(delivered).containsExactly(Stories.TURN);
   }
 
   private static AgentCommand gaveUp(String reason) {
