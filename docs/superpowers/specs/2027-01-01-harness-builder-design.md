@@ -234,7 +234,9 @@ is the tool's result. To the model it is a tool like any other.
 - A parent adds it with `tool(pricing, approver)`. Its approver is asked about each call, and the
   harness's own enrichers apply. It can have settings of its own, like any tool. The `subagent(..)`
   setting goes.
-- Both come from one factory, as today.
+- Both come from one factory, as today. That is one database, which is what lets a call and its subagent
+  start together and the answer take effect exactly once. An agent of another application is an ordinary
+  tool.
 - Each call is a new agent with an empty history and no facts. What it should know goes in its input.
 
 **Its recipient is the call that asked.** Nessy saves that itself, in the same transaction that starts the
@@ -382,6 +384,8 @@ Against real Postgres with a scripted model, as the harness's tests are.
 
 ## Later
 
+- Tools that answer later, such as one that waits for a person, an outside system or an agent of another
+  application. Today only a subagent can.
 - Parameter resolvers of the application's own on `toolMethods`, for an object that also takes a `ToolContext`.
 - Cancelling a waiting ask. It would be delivered an outcome of its own.
 - Several recipients for one ask, each with its own delivery.
