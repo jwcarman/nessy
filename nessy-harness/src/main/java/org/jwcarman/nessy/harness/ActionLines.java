@@ -20,14 +20,12 @@ import java.util.function.BiFunction;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Stringifier;
-import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.tool.ToolConfig;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolDescriptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Writes the line that says what each call would do, once, when the model asks for the calls.
@@ -50,6 +48,10 @@ final class ActionLines {
   private static final Stringifier<String> ONE_LINE =
       Stringifier.<String>byToString().dropTail(ToolConfig.LINE_CAP);
 
+  /** For a tool without a description, whose end says as much as its start. */
+  private static final Stringifier<String> UNDESCRIBED =
+      Stringifier.<String>byToString().dropMiddle(ToolConfig.DEFAULT_LINE_LIMIT);
+
   private final AgentType type;
   private final Bindings<?> bindings;
 
@@ -66,8 +68,7 @@ final class ActionLines {
   private String line(AgentId agentId, Block.ToolCall call) {
     var description = bindings.find(call.tool()).flatMap(Binding::description);
     if (description.isEmpty()) {
-      return Truncator.dropMiddle()
-          .truncate(call.tool() + "(" + call.arguments() + ")", ToolConfig.DEFAULT_LINE_LIMIT);
+      return UNDESCRIBED.stringify(call.tool() + "(" + call.arguments() + ")");
     }
     var descriptor =
         bindings.descriptors().stream()
@@ -92,10 +93,7 @@ final class ActionLines {
       BiFunction<ToolDescriptor, JsonNode, String> description,
       ToolDescriptor descriptor,
       Block.ToolCall call) {
-    if (!(StoredJson.MAPPER.readTree(call.arguments()) instanceof ObjectNode arguments)) {
-      throw new IllegalArgumentException("the arguments are not an object");
-    }
-    var said = description.apply(descriptor, arguments);
+    var said = description.apply(descriptor, StoredJson.MAPPER.readTree(call.arguments()));
     var line = said == null ? "" : ONE_LINE.stringify(said);
     return line.isBlank() ? ONE_LINE.stringify(call.tool()) : line;
   }

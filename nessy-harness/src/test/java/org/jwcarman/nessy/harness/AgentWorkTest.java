@@ -812,4 +812,35 @@ class AgentWorkTest {
         .extracting(ApprovalRequest::agentId)
         .containsExactly(agents.get(1), agents.get(2));
   }
+
+  @Test
+  void approvals_asked_at_one_instant_are_paged_by_their_keys() {
+    var server = start();
+    var harness = bills(server, payer(), person);
+    List.of(AgentId.random(), AgentId.random(), AgentId.random(), AgentId.random())
+        .forEach(each -> harness.tell(each, "pay it"));
+    await().atMost(LIMIT).until(() -> server.factory.work().waitingApprovals(type).size() == 4);
+    var jdbc = JdbcClient.create(Harnesses.anotherDataSource());
+    jdbc.sql("UPDATE nessy_approval_task SET asked_at = now() WHERE agent_type = ?")
+        .param(type.value())
+        .update();
+    var byKey =
+        jdbc.sql(
+                "SELECT agent_id FROM nessy_approval_task WHERE agent_type = ?"
+                    + " ORDER BY idempotency_key")
+            .param(type.value())
+            .query(java.util.UUID.class)
+            .list();
+    // The whole first page cannot be read, so the second has to be found.
+    byKey
+        .subList(0, 2)
+        .forEach(broken ->
+            jdbc.sql("UPDATE pawl_event SET body = decode('00', 'hex') WHERE instance_id = ?")
+                .param(broken.toString())
+                .update());
+
+    assertThat(server.factory.workListingAtMost(2).waitingApprovals(type))
+        .extracting(request -> request.agentId().value())
+        .containsExactlyInAnyOrder(byKey.get(2), byKey.get(3));
+  }
 }

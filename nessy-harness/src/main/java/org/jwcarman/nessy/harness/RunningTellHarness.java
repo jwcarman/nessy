@@ -75,7 +75,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   /** What the history holds of an input that was asked and could not be used. */
   private static final String UNUSABLE_NOTE = "(This input could not be used.)";
 
-  /** How far down a failure's causes one that is not the input's fault is looked for. */
   private final AgentType type;
 
   private final Class<I> inputType;
@@ -490,11 +489,11 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     return Collections.unmodifiableSequencedMap(new Transcript(contents).read(agentId, turns));
   }
 
-  /** How many inputs wait behind the turn under way. */
   AgentType type() {
     return type;
   }
 
+  /** How many inputs wait behind the turn under way. */
   int queued(AgentId agentId) {
     return backlog.count(agentId);
   }

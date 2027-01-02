@@ -271,7 +271,7 @@ class DescribedActionTest {
 
     harness.tell(agent, "pay it");
 
-    assertThat(theRequest().action()).isEqualTo("pay(not\njson)");
+    assertThat(theRequest().action()).isEqualTo("pay(not json)");
   }
 
   @Test
@@ -306,11 +306,6 @@ class DescribedActionTest {
   @Test
   void arguments_that_are_not_json_refuse_a_call_that_has_one() {
     refusedWhenDescribedBy(pay("{\"to\":"), (_, _) -> "Send money");
-  }
-
-  @Test
-  void arguments_that_are_not_an_object_refuse_a_call_that_has_one() {
-    refusedWhenDescribedBy(pay("[\"sam\"]"), (_, _) -> "Send money");
   }
 
   @Test
@@ -401,5 +396,14 @@ class DescribedActionTest {
     harness.tell(agent, "go");
 
     assertThat(theRequest().action()).isEqualTo("check_fraud on order A1");
+  }
+
+  @Test
+  void without_one_it_is_still_one_line() {
+    var harness = bills(start(), pay("{\n  \"to\": \"sam\"\n}"), person, _ -> {});
+
+    harness.tell(agent, "pay it");
+
+    assertThat(theRequest().action()).isEqualTo("pay({ \"to\": \"sam\" })");
   }
 }

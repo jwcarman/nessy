@@ -25,8 +25,9 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
  * between calls, so it is the same from any process and after a restart. It runs no transaction and
  * takes no lock, so it may be a step behind an agent that is moving.
  *
- * <p>A failure that may pass, such as the database's, is thrown to the reader. An agent or a
- * request that can never be read is logged and left out, and hides none of the others.
+ * <p>A failure that may pass, such as the database's, is thrown to the reader. The lists of waiting
+ * approvals log and leave out an agent or a request that can never be read, so that it hides none
+ * of the others.
  */
 public interface AgentWork {
 
@@ -34,6 +35,9 @@ public interface AgentWork {
    * What one agent is doing; an agent nobody has told anything is idle with nothing queued. Its
    * waiting approvals include those of the subagents it waits for, however deep, each with the
    * subagent's own type, id and key, which is what answers it.
+   *
+   * <p>It throws for an agent whose own state can never be read. A request of it, or a subagent,
+   * that can never be read is logged and left out.
    */
   AgentStatus status(AgentType type, AgentId id);
 

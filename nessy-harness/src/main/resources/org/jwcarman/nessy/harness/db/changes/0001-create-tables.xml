@@ -102,6 +102,12 @@
       <column name="asked_at" type="TIMESTAMP WITH TIME ZONE"/>
       <column name="deadline" type="TIMESTAMP WITH TIME ZONE"/>
     </createTable>
+    <!-- The waiting approvals of a type are read oldest first, a page at a time. -->
+    <createIndex tableName="nessy_approval_task" indexName="ix_nessy_approval_task_asked">
+      <column name="agent_type"/>
+      <column name="asked_at"/>
+      <column name="idempotency_key"/>
+    </createIndex>
   </changeSet>
 
 </databaseChangeLog>

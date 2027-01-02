@@ -72,9 +72,9 @@ public final class ToolsConfig<F> {
    * line and cut to {@code ToolConfig.LINE_CAP} characters. If nothing is given, or only space, the
    * line is the tool's name. Without a description the line is the tool's name and its arguments.
    *
-   * <p>If this throws, or the arguments are not a JSON object, the call is refused and its approver
-   * is not asked, because there is nothing to consent to. It runs while the agent waits, so it
-   * should be quick and ask no other system. The last one given is used.
+   * <p>If this throws, or the arguments are not JSON, the call is refused and its approver is not
+   * asked, because there is nothing to consent to. It runs while the agent waits, so it should be
+   * quick and ask no other system. The last one given is used.
    */
   public ToolsConfig<F> describeAction(BiFunction<ToolDescriptor, JsonNode, String> description) {
     this.description = Optional.of(Objects.requireNonNull(description, "description"));
