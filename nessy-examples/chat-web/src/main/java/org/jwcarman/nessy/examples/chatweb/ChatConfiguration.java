@@ -55,7 +55,8 @@ class ChatConfiguration {
    * waits. The request is there for the page until somebody answers it, whatever happens to the tab
    * or the server.
    *
-   * <p>A long conversation is summarized, by the same model.
+   * <p>A long conversation is summarized, by the same model, so that a call's input stays under
+   * {@code chat.history-tokens}.
    *
    * @param providers a provider for each service under {@code varve.providers}, by name
    * @param providerName which of them answers
@@ -70,7 +71,8 @@ class ChatConfiguration {
       ChatTools.Email email,
       @Value("${chat.provider}") String providerName,
       @Value("${chat.model}") String model,
-      @Value("${chat.instructions}") String instructions) {
+      @Value("${chat.instructions}") String instructions,
+      @Value("${chat.history-tokens}") int historyTokens) {
     InferenceProvider provider = providers.get(providerName);
     if (provider == null) {
       throw new IllegalStateException(
@@ -79,7 +81,7 @@ class ChatConfiguration {
     InferenceOptions options = InferenceOptions.of(model);
     Approver deferring = _ -> Awaited.deferred();
     SummarizedHistory summarized =
-        SummarizedHistory.with(dataSource, transactions, provider, options);
+        SummarizedHistory.with(dataSource, transactions, provider, options).limit(historyTokens);
     return factory
         .harness(TYPE.value())
         .input(ChatInput.class, ChatInput::blocks)

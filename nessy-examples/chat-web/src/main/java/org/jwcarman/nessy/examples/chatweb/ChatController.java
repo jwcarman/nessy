@@ -59,13 +59,22 @@ public class ChatController {
 
   public record Decision(String decision, String note) {}
 
-  /** One line of the story; {@code turn} says which turn it belongs to. */
-  public record Line(long turn, String role, String text) {}
+  /**
+   * One line of the story; {@code turn} says which turn it belongs to. The request and the result
+   * of a tool call have the call's id in {@code call}, and no other line has one.
+   */
+  public record Line(long turn, String role, String text, String call) {
+
+    Line(long turn, String role, String text) {
+      this(turn, role, text, null);
+    }
+  }
 
   /**
    * An approval request as the page draws it. The id is the call's idempotency key: it addresses
    * the answer, and it is the same after a restart. {@code turn} is the turn the call was asked in,
-   * so the page can put what it says about a decision with that turn's lines.
+   * and {@code call} is its id there, so the page can put what it says about a decision with that
+   * call's lines.
    */
   public record Card(
       String id,
@@ -74,7 +83,8 @@ public class ChatController {
       String args,
       String what,
       Instant askedAt,
-      Instant deadline) {}
+      Instant deadline,
+      String call) {}
 
   private static final JsonMapper EVIDENCE = JsonMapper.builder().build();
 
@@ -179,7 +189,8 @@ public class ChatController {
         evidenceOf(request.arguments()),
         request.action(),
         request.askedAt(),
-        request.deadline());
+        request.deadline(),
+        request.callId().value());
   }
 
   /** The arguments, pretty-printed for a person, or as they came if they will not parse. */
@@ -220,10 +231,12 @@ public class ChatController {
       if (!commentary.isBlank()) {
         lines.add(new Line(t, "assistant", commentary));
       }
-      exchange.calls().forEach(call -> lines.add(new Line(t, "tool", "🔧 " + call.tool())));
+      exchange
+          .calls()
+          .forEach(call -> lines.add(new Line(t, "tool", "🔧 " + call.tool(), call.id())));
       exchange.results().stream()
           .filter(result -> turn.result().isPresent() || !pending(result))
-          .forEach(result -> lines.add(new Line(t, "tool", said(result))));
+          .forEach(result -> lines.add(new Line(t, "tool", said(result), result.callId())));
     }
     turn.result()
         .ifPresent(how ->

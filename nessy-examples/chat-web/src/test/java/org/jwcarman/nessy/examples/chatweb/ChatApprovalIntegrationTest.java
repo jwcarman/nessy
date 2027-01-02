@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.examples.chatweb;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
@@ -163,6 +164,29 @@ class ChatApprovalIntegrationTest {
 
     assertThat(chat.state(agentId).texts())
         .containsExactly("Email Jim about dinner", "I will send that.", "🔧 send_email");
+  }
+
+  @Test
+  void a_card_and_the_lines_of_its_call_name_the_same_call() {
+    ChatClient chat = chat();
+    String agentId = UUID.randomUUID().toString();
+
+    ChatClient.Card card = asked(chat, agentId);
+    assertThat(card.call()).isEqualTo("call-1");
+    assertThat(chat.state(agentId).transcript().getLast()).containsEntry("call", "call-1");
+    assertThat(chat.decide(agentId, card.id(), "deny", "no")).isEqualTo(202);
+
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() -> assertThat(chat.state(agentId).texts()).contains("Sent."));
+    assertThat(chat.state(agentId).transcript())
+        .extracting(line -> line.get("text"), line -> line.get("call"))
+        .containsExactly(
+            tuple("Email Jim about dinner", null),
+            tuple("I will send that.", null),
+            tuple("🔧 send_email", "call-1"),
+            tuple("denied: no", "call-1"),
+            tuple("Sent.", null));
   }
 
   @Test

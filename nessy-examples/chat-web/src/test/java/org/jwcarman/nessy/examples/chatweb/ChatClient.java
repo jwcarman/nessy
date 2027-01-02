@@ -34,7 +34,8 @@ final class ChatClient {
       String args,
       String what,
       String askedAt,
-      String deadline) {}
+      String deadline,
+      String call) {}
 
   record PageState(List<Map<String, Object>> transcript, List<Card> approvals, boolean working) {
 

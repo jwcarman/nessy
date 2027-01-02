@@ -29,6 +29,10 @@ chat:
   # Which of varve.providers answers.
   provider: ${CHAT_PROVIDER:lmstudio}
   model: ${CHAT_MODEL_ID:qwen/qwen4-35b-a3b}
+  # The limit on the input tokens of a model call, over which older turns are summarized. The model
+  # must be able to read more than twice this: set it below half the context a local model is
+  # loaded with.
+  history-tokens: ${CHAT_HISTORY_TOKENS:100000}
   instructions: |
     You are a helpful assistant in a chat window. Keep answers short unless asked for more.
     Answer the user once, in full, and do not repeat an answer you already gave.

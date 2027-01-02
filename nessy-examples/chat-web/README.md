@@ -40,7 +40,12 @@ starts its turn at once. A message that waits is not in the transcript until its
 turn starts: a page reloaded in the meantime shows it when the turn starts.
 
 **A long conversation is summarized** by `SummarizedHistory` of
-`nessy-summaries`, with the agent's own model.
+`nessy-summaries`, with the agent's own model, once a call's input passes
+`chat.history-tokens`, 100,000 unless set. **The model must be able to read more
+than twice that.** A local model is often loaded with far less, so set
+`CHAT_HISTORY_TOKENS` below half the context it is loaded with: for a model
+loaded with 8192 tokens, 3000. The instructions and the tools count against the
+limit too.
 
 **One stream carries what happens.** `GET /api/agents/{id}/events` is an Odyssey
 stream with the events of a turn, written by `OdysseyTurnListener`. Each event
@@ -56,7 +61,8 @@ is named by its kind and has the turn's `turnId`:
 | `tool-call-completed` | a call is over, and whether it failed; a denial is a failure |
 | `subagent-event` | an event of a subagent; this agent has none |
 
-An event carries no arguments, results or reasons. The page reads what was said,
+An event of a call also has its `callId` and the tool's name. An event carries
+no arguments, results or reasons. The page reads what was said,
 and how a turn ended, from `GET /api/agents/{id}`, which returns the transcript,
 the approvals that wait and whether the agent is working. A browser that
 reconnects with `Last-Event-ID` is sent what it missed. A stream is kept for a
@@ -92,6 +98,10 @@ from the agent's state any turn that ended while the page was away, and the turn
 in progress, and keeps the rest of the screen. If the browser closes the stream
 for good, because the server answered with something other than an event stream,
 or if the state read fails, the page opens a new stream after three seconds.
+
+**The address names the conversation.** Back, Forward or an edited address open
+the conversation it names, with what you had typed for it. An address that names
+no conversation is put back to the one on screen.
 
 **Two tabs on one conversation** show the same thing. The tab that did not send a
 message draws it from the state when its turn starts, and a card answered in one
@@ -162,17 +172,22 @@ they move into the block. Thinking is only seen live: the state does not have
 it, so after a reload a turn's block holds what it said and the calls it made.
 
 **Tool calls are chips.** In an open steps block, each run of calls is a row of
-chips, in the order they ran, with a check when the call is done and a cross
-when it failed or was denied. A chip opens to show what was asked, your answer
-to its card if there was one, and how the call ended. A call the page watched
-end says "done" or "failed"; one drawn from the state shows its result.
+chips, one for each call, in the order they were asked for. A chip is named for
+its tool, with a check when the call is done and a cross when it failed or was
+denied. Opened, it shows the tool's name, not the arguments; "you approved it"
+or "you denied it" if you answered its card in this tab; and how the call ended.
+For a call the page watched end that is "days_until done" or "send_email
+failed"; for one drawn from the state it is the result's text, which begins
+"failed:" or "denied:" when there is none to give. Pointing at a chip shows that
+last line.
 
 **Scrolling.** While you are at the bottom of the conversation, new content
 keeps the view at the bottom. If you scroll up, the view stays where you put
 it, and a **Jump to latest** button takes you back.
 
 **Approval cards** come up like toasts in the conversation's bottom corner and
-stay until answered. Each shows what will be done, the tool and its arguments.
+stay until answered. Each shows what will be done, the tool, how long is left to
+answer (in days and hours while there is a day or more) and the arguments.
 Approve comes first.
 
 **Themes.** The page uses a light or a dark theme, as your system is set,
@@ -214,6 +229,7 @@ appear. Close the tab and open it again: the card is still there.
 | `CHAT_PROVIDER` | `lmstudio` | which of `varve.providers` answers |
 | `CHAT_MODEL_ID` | `qwen/qwen4-35b-a3b` | the model |
 | `CHAT_MODEL_URL` | `http://localhost:1234/v1` | the base URL of the `lmstudio` provider |
+| `CHAT_HISTORY_TOKENS` | `100000` | the input tokens over which older turns are summarized; below half the context the model is loaded with |
 | `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD` | the compose file's database | where the agents are kept |
 
 ## What it does not do

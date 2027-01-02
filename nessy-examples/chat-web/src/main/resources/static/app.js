@@ -2,8 +2,8 @@
 //
 // A message is accepted at once (202, empty body) and answered later: the agent works on its own
 // threads, and what it does arrives on the stream as events, each naming its turn: the words and
-// the thinking as the model writes them, the tools it calls, whether each call failed. An event
-// carries no more than that. What was said, how a turn ended and what is waiting for a person are
+// the thinking as the model writes them, the tools it calls, whether each call failed. An event of
+// a call has the call's id. An event carries no more than that. What was said, how a turn ended and what is waiting for a person are
 // read from the server's state: when the page opens, when a turn starts or ends, and when a call
 // asks for approval or is over. A message sent while the agent is still working is accepted too;
 // the agent is given everything that arrived meanwhile together, as one message.
@@ -142,6 +142,8 @@ let following = true;
 // When the page first saw the agent busy, and the interval that redraws the clock; null while idle.
 let workingSince = null;
 let workingClock = null;
+// The interval that counts the approval cards down, while any card is on screen.
+let ticking = null;
 // Where the conversation was scrolled to when the page last looked, to tell the person scrolling
 // up from the page's own layout moving under them.
 let lastScrollTop = 0;
@@ -293,12 +295,12 @@ function finishAnswer(line) {
   addCopyButton(line);
 }
 
-// The tool calls are chips. A tool line in the log is the record: a request ("🔧 name: what")
-// or, for one that is not, the outcome of the request before it with that name. The lines are
-// kept but not drawn; what is drawn, in the turn's steps block, is a row of chips, one per
-// request, in the order they ran, each with a check when its call is done and a cross when it
-// failed or was denied. A chip opens to show the request's line, the person's answer to its card,
-// and its outcome.
+// The tool calls are chips. A tool line in the log is the record: a request ("🔧 name") or, for
+// one that is not, the outcome of a request. Each of the two, and a note on a decision, carries the
+// call's id. The lines are kept but not drawn; what is drawn, in the turn's steps block, is a row of
+// chips, one per request, in the order they were asked, each with a check when its call is done and
+// a cross when it failed or was denied. A chip opens to show the request's line, the person's answer
+// to its card, and its outcome.
 function isRequest(line) {
   return line.classList.contains("tool") && line.textContent.startsWith("🔧 ");
 }
@@ -308,25 +310,22 @@ function requestName(line) {
 }
 
 // Groups a run of lines into calls: each request with the lines that answer it. A note on a
-// decision answers the latest request of its tool that has no outcome yet, and an outcome the
-// latest request that has none: "name done" or "name failed" in the page's own words, or the
-// tool's result as the story has it.
+// decision, and an outcome ("name done" or "name failed" in the page's own words, or the tool's
+// result as the story has it), answers the request with its call id: the earliest that has none,
+// since a model may use an id again later in a turn.
 function callsAmong(lines) {
   const calls = [];
   for (const line of lines) {
     if (isRequest(line)) {
-      calls.push({ name: requestName(line), request: line, note: null, outcome: null });
+      const id = line.dataset.call;
+      calls.push({ id, name: requestName(line), request: line, note: null, outcome: null });
       continue;
     }
     const isNote = line.classList.contains("system") && line.dataset.tool !== undefined;
-    const isTool = line.classList.contains("tool");
-    if (!isNote && !isTool) continue;
-    const open = calls.findLast(
-      (call) => call.outcome === null && (!isNote || call.name === line.dataset.tool),
-    );
-    if (open === undefined) continue;
-    if (isNote) open.note = line;
-    else open.outcome = line;
+    if (!isNote && !line.classList.contains("tool")) continue;
+    const part = isNote ? "note" : "outcome";
+    const asked = calls.find((call) => call.id === line.dataset.call && call[part] === null);
+    if (asked !== undefined) asked[part] = line;
   }
   return calls;
 }
@@ -637,7 +636,36 @@ function drawCards(cards) {
     renderApproval(card);
   }
   waitingFor(cards);
+  tickDeadlines();
   keepView();
+}
+
+// How long each card has left, counted down once a second from the deadline the state gave it.
+// The card itself goes only when the state says it is no longer waiting.
+function tickDeadlines() {
+  const clocks = approvalsSection.querySelectorAll("[data-deadline]");
+  for (const clock of clocks) {
+    clock.textContent = timeLeft(Number(clock.dataset.deadline) - Date.now());
+  }
+  if (clocks.length > 0 && ticking === null) {
+    ticking = setInterval(tickDeadlines, 1000);
+  } else if (clocks.length === 0 && ticking !== null) {
+    clearInterval(ticking);
+    ticking = null;
+  }
+}
+
+// A day or more is said in days and hours, less in hours, minutes and seconds.
+function timeLeft(ms) {
+  if (ms <= 0) return "expired";
+  const seconds = Math.ceil(ms / 1000);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  if (days > 0) return `${days}d ${hours}h left`;
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const twoDigits = (n) => String(n).padStart(2, "0");
+  const clock = hours > 0 ? `${hours}:${twoDigits(minutes)}` : String(minutes);
+  return `${clock}:${twoDigits(seconds % 60)} left`;
 }
 
 // The state of the conversation, with a time limit: a server that does not answer must not hold
@@ -747,7 +775,11 @@ function drawTurn(turn, story) {
   } else {
     before = placeFor(turn);
   }
-  const lines = story.map((line) => makeLine(line.role, line.text, turn));
+  const lines = story.map((line) => {
+    const drawn = makeLine(line.role, line.text, turn);
+    if (line.call) drawn.dataset.call = line.call;
+    return drawn;
+  });
   placeNotes(lines, notes);
   // A marker holds the place, because the line it is taken from may itself move.
   const marker = makeLine("marker", "", null);
@@ -758,19 +790,19 @@ function drawTurn(turn, story) {
   drawSteps(turn);
 }
 
-// Puts each note on a decision after the request line for its tool, in the order the notes were
-// written; a second note for the same tool goes after the next such line. A note with no request
+// Puts each note on a decision after the request line of its call, in the order the notes were
+// written; a second note for the same call id goes after the next such line. A note with no request
 // line to follow goes last.
 function placeNotes(lines, notes) {
   const next = new Map();
   for (const note of notes) {
-    const request = "🔧 " + note.dataset.tool;
-    const from = next.get(note.dataset.tool) ?? 0;
-    const at = lines.findIndex((line, i) => i >= from && line.textContent === request);
+    const call = note.dataset.call;
+    const from = next.get(call) ?? 0;
+    const at = lines.findIndex((line, i) => i >= from && isRequest(line) && line.dataset.call === call);
     let index = at === -1 ? lines.length : at + 1;
     while (index < lines.length && lines[index].dataset.tool !== undefined) index++;
     lines.splice(index, 0, note);
-    next.set(note.dataset.tool, index + 1);
+    next.set(call, index + 1);
   }
 }
 
@@ -811,7 +843,9 @@ function catchUp(state) {
   for (const [turn, story] of turns) {
     if (drawnTurns.has(turn)) continue;
     drawTurn(turn, story);
-    if (turn === last && state.working && !isFinished(story)) follow(turn);
+    // The last turn may have started after the server saw whether the agent was working, so its own
+    // lines say whether it is over.
+    if (turn === last && !isFinished(story)) follow(turn);
     else drawnTurns.add(turn);
   }
 }
@@ -934,22 +968,22 @@ const handlers = {
     live.thinking.textContent += text;
     stepsSoon(turn);
   },
-  "tool-call-requested": ({ turnId: turn, toolName }) => {
+  "tool-call-requested": ({ turnId: turn, callId, toolName }) => {
     if (!hearing(turn)) return;
     if (live.bubble) finishAnswer(live.bubble);
     live.bubble = null;
     live.thinking = null;
     live.streamed = false;
-    appendLine("tool", "🔧 " + toolName, turn);
+    appendLine("tool", "🔧 " + toolName, turn).dataset.call = callId;
     drawSteps(turn);
     drawTyping();
   },
   // What is waiting for a person has changed, so the cards are read again.
   "approval-requested": () => refreshCards(),
   // A call that failed, was denied or ran out of time gave no result; the event does not say which.
-  "tool-call-completed": ({ turnId: turn, toolName, failed }) => {
+  "tool-call-completed": ({ turnId: turn, callId, toolName, failed }) => {
     if (hearing(turn)) {
-      appendLine("tool", toolName + (failed ? " failed" : " done"), turn);
+      appendLine("tool", toolName + (failed ? " failed" : " done"), turn).dataset.call = callId;
       drawSteps(turn);
     }
     return refreshCards();
@@ -1160,6 +1194,13 @@ function renderApproval(card) {
   tool.className = "approval-tool";
   tool.textContent = card.tool;
   meta.appendChild(tool);
+  const deadline = Date.parse(card.deadline);
+  if (!Number.isNaN(deadline)) {
+    const clock = document.createElement("span");
+    clock.setAttribute("role", "timer");
+    clock.dataset.deadline = String(deadline);
+    meta.appendChild(clock);
+  }
   const args = document.createElement("pre");
   args.textContent = card.args ?? "";
   const actions = document.createElement("div");
@@ -1212,6 +1253,7 @@ async function decide(card, decision, div) {
     const said = decision === "approve" ? "you approved it" : "you denied it";
     const note = appendLine("system", said, card.turn);
     note.dataset.tool = card.tool;
+    note.dataset.call = card.call;
   }
   // 202 or 409 (another tab answered first, or the deadline passed), the cards are redrawn from what
   // is waiting now rather than from the click.
@@ -1231,23 +1273,43 @@ function clearScreen() {
   stepsToDraw = new Set();
   drawnTurns = new Set();
   setWorking(false);
+  tickDeadlines();
   following = true;
   keepView();
 }
 
-// "New chat" takes a new id. The old conversation stays as it is, at its own address. The old
-// stream is closed first and its queued work is dropped, so nothing of the old conversation draws
-// into the new one. What is typed in the box stays there, for the new conversation.
-function startNewChat() {
+// Leaves the conversation on screen for another one. The old stream is closed first and its queued
+// work is dropped, so nothing of the old conversation draws into the new one.
+function openConversation(id) {
   if (events) events.close();
   generation += 1;
-  forgetDraft();
-  useAgent(crypto.randomUUID());
-  saveDraft();
+  useAgent(id);
   recall = null;
   clearScreen();
   listen();
 }
+
+// "New chat" takes a new id. The old conversation stays as it is, at its own address. What is typed
+// in the box stays there, for the new conversation.
+function startNewChat() {
+  forgetDraft();
+  openConversation(crypto.randomUUID());
+  saveDraft();
+}
+
+// Back, Forward or an edited address: the page opens the conversation the address names, with what
+// was typed for it. A change the page made itself names the conversation already open. An address
+// that names none is put right, without a new history entry.
+window.addEventListener("hashchange", () => {
+  const id = location.hash.slice(1);
+  if (id === agentId) return;
+  if (!UUID.test(id)) {
+    history.replaceState(null, "", "#" + agentId);
+    return;
+  }
+  openConversation(id);
+  restoreDraft();
+});
 
 // The message box. Enter sends and Shift+Enter starts a new line. The box grows with what is typed,
 // up to the six lines the stylesheet allows, and then scrolls.
