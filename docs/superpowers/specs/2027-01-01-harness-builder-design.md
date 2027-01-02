@@ -280,6 +280,20 @@ factory.harness("chat")
   over.
 - It is a setting like the others. An agent's own replaces that of the settings for every harness.
 
+To reach a browser, which may be connected to another server and may come back after a break, there is the
+module `nessy-narration-odyssey`:
+
+```java
+    .narrator(new OdysseyNarrator(streams, CHAT))     // a Function<AgentId, InferenceNarrator>
+
+streams.resume(CHAT, agentId, lastEventId)            // in the page's endpoint, a SseEmitter
+```
+
+Each agent has its own stream, `nessy/<type>/<id>`. It carries three events: `started` at each new narrator,
+so that the page clears its draft, and `text` and `thinking`, each `{"text": ".."}`. They are kept as long as
+the stream's time to live says, so a page can take up where it left off. Publishing an event never holds up or
+fails the model call more than a narrator may.
+
 A chat is an agent that is asked: the narrator shows the words, and the recipient says which page is told the
 outcome.
 

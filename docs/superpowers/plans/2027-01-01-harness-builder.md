@@ -460,6 +460,7 @@ The first commit only has the words always streamed. The rest, done before Task 
 **Files:** modify `HarnessBuilder.java`, `BuilderSteps.java`, `HarnessConfig.java`, `HarnessFactory.java`, `AgentTasks.java`, `AgentTask.java`, `PawlCore.java`, `RunningTellHarness.java`. Delete `Audience.java`, `AgentTask.Narrate`, and in `nessy-api` and `nessy-core` what only the events used: `Narration`, `Narrated`, `NarrationListener`, `NarrationListenerConfig`, `Narrator`, `AgentNarrator`, `StoryEvents`, and what reads them.
 
 - As in the spec's section Streaming.
+- `nessy-narration-odyssey` is rewritten and stays: `OdysseyNarrator(AgentStreams streams, AgentType type) implements Function<AgentId, InferenceNarrator>`. `AgentStreams` keeps `subscribe` and `resume`; what the stream carries is package-private, and so is `stream(..)`. Its tests of a page that comes back stay, with the three events.
 
 - [ ] **Step 1: Write the failing tests:**
 
@@ -470,6 +471,8 @@ The first commit only has the words always streamed. The rest, done before Task 
 @Test void a_narrator_that_throws_does_not_fail_the_turn()                 // from the function, and from text(..); logged once for each call
 @Test void a_slow_narrator_slows_no_other_agent()
 @Test void a_turn_no_longer_saves_a_task_for_narration()
+@Test void a_page_that_comes_back_hears_the_words_it_missed()                 // nessy-narration-odyssey
+@Test void a_page_hears_started_when_a_call_is_made_again()                   // nessy-narration-odyssey
 ```
 
 - [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat!: a narrator hears an agent's words, and the events are gone`
