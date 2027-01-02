@@ -331,6 +331,59 @@ Finish<TellHarness<I>> backlogPolicy(BacklogPolicy<I> policy);
 
 ---
 
+### Task 7: Adding tools, and `Subagent`
+
+Done after Task 3 and before Task 4.
+
+**Files:** create `Subagent.java`, `ToolMethods.java` (package-private: an object's tools, and what facts each method wants), `AddingToolsTest.java`. Modify `HarnessBuilder.java`, `BuilderSteps.java`, `HarnessConfig.java`, `HarnessFactory.java`, `Bindings.java`, `SubagentCalls.java`, `RunningSubagentHarness.java`, `ToolContext.java` (Javadoc), `nessy-harness/pom.xml` (`varve-tool-annotation` becomes a compile dependency) and every test that adds tools. Delete `SubagentHarness.java`. `ToolContexts` becomes package-private or is folded into `ToolMethods`.
+
+**Interfaces:**
+
+```java
+// HarnessBuilder.Settings<I, F>. Each short form is a default method that calls the long one with no settings.
+Settings<I, F> tool(Tool tool, Approver approver);
+Settings<I, F> tool(Tool tool, Approver approver, Customizer<ToolsConfig<F>> settings);
+Settings<I, F> tool(Subagent subagent, Approver approver);
+Settings<I, F> tool(Subagent subagent, Approver approver, Customizer<ToolsConfig<F>> settings);
+Settings<I, F> toolSource(ToolSource source, Approver approver);
+Settings<I, F> toolSource(ToolSource source, Approver approver, Customizer<ToolsConfig<F>> settings);
+Settings<I, F> toolMethods(Object annotated, Approver approver);
+Settings<I, F> toolMethods(Object annotated, Approver approver, Customizer<ToolsConfig<F>> settings);
+
+// HarnessBuilder.Answer
+Finish<Subagent> subagent(String name, String description);
+
+/** An agent that other agents use as a tool. */
+public final class Subagent {}   // package-private constructor and methods
+```
+
+All forms of `tools(..)` go. `HarnessConfig` has `tool(Tool, Approver)`, `toolSource(ToolSource, Approver)` and `toolMethods(Object, Approver)`, and the same with a `TaskPolicy` last.
+
+- `Subagent` holds what runs it, so a parent needs no cast and no `instanceof`. One from another factory is refused by the parent's `build()`.
+- The parameter resolver `toolMethods` adds says yes to every `ToolContext<X>` and `ToolContext<?>`, and records the method and `X`. `build()` compares. The message is `<Class>.<method> takes a ToolContext<X>, but the facts of "<agent>" are Y`, or `but "<agent>" has no facts`. The check while a call runs stays.
+
+- [ ] **Step 1: Write the failing tests** in `AddingToolsTest` (`container` where a database is needed):
+
+```java
+@Test void each_kind_of_tool_reaches_the_model_and_runs()
+@Test void a_subagent_can_be_offered_only_at_times_and_have_an_enricher_of_its_own()
+@Test void a_method_that_wants_other_facts_is_refused_by_build()
+@Test void a_method_that_wants_facts_is_refused_for_an_agent_without_any()
+@Test void a_method_that_takes_any_context_works_with_and_without_facts()     // and its idempotency key is the same when the call is tried again
+@Test void one_object_serves_two_agents_and_each_call_gets_its_own_context()
+@Test void an_object_without_tool_methods_is_refused()
+@Test void a_plain_source_whose_method_takes_a_context_is_refused_when_it_is_made()
+@Test void two_tools_with_one_name_are_refused()                              // two methods; a subagent and a method
+@Test void a_subagent_of_another_factory_is_refused()
+```
+
+`HarnessPathsTest`: `a_harness_is_not_a_subagent` (`tool(tellHarness, approver)` is refused by the compiler), `a_subagent_has_nothing_to_call`.
+
+- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Move the tests.** Fact-using tool objects go through `toolMethods`, without a resolver.
+- [ ] **Step 5: Whole build, `maven exit 0`. Commit:** `feat!: tool, toolSource and toolMethods, and a subagent is a Subagent`
+
+---
+
 ## At the end
 
 An Opus review of the whole branch since `ca97f0191`, one round of fixes, and the whole build again. Then the starter's spec and plan are changed to match "What this does to the starter".

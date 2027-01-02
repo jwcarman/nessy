@@ -57,18 +57,18 @@ harness(name)
                   ├ deliver(recipient type, handler) ─ build()      AskHarness<I, String, R>
                   └ answer(type)
                       ├ deliver(recipient type, handler) ─ build()  AskHarness<I, O, R>
-                      └ subagent(name, description) ─ build()       SubagentHarness<I, O>
+                      └ subagent(name, description) ─ build()       Subagent
 ```
 
 ```java
 TellHarness<Reading> monitor = factory.harness("monitor")
     .input(Reading.class, InputRenderer.text(Reading::summary))
     .instructions("You watch the sensors.")
-    .tools(alerts, askAPerson)
+    .tool(alert, askAPerson)
     .backlogPolicy(BacklogPolicy.replaceBy(Reading::sensor))
     .build();
 
-SubagentHarness<PriceQuestion, Quote> pricing = factory.harness("pricing")
+Subagent pricing = factory.harness("pricing")
     .input(PriceQuestion.class, InputRenderer.text(PriceQuestion::text))
     .instructions("You work out prices.")
     .answer(Quote.class)
@@ -83,8 +83,8 @@ AskHarness<Claim, Decision, Recipient> claims = factory.harness("claims")
         .fromInput((claim, context) -> context.establish(new ReasonGiven(claim.reason())))
         .shownAs(KnowledgeRenderer.eachFact(ClaimFact::sentence)))
     .instructions("You settle damage claims.")
-    .tools(pricing, Approver.allow())
-    .tools(refunds, askAPerson, tools -> tools
+    .tool(pricing, Approver.allow())
+    .toolMethods(new Refunds(), askAPerson, tools -> tools
         .enricher((request, context) -> ...)
         .offerWhen((tool, context) -> context.knowledge().has(OrderConfirmed.class)))
     .answer(Decision.class)
@@ -107,16 +107,45 @@ rule out did not compile.
 | `input(type, renderer)` | An `InputRenderer` gives text, pictures and documents in any mix. `InputRenderer.text(function)` is for one piece of text. It cannot be a second overload of `input`: Java cannot tell the two lambdas apart. |
 | `facts(type, ...)` | Opens `fromInput` and `shownAs`, which do what `factsFromInput` and `knowledgeRenderer` do today. Offered only between the input and the instructions, since the settings after it are typed to the facts. |
 | `instructions(text)` | Needed, and not blank. |
-| settings | `inference`, `tools`, `enricher`, `history`, `turnPolicy` and `listener`, as they are today. |
+| `tool`, `toolSource`, `toolMethods` | What the agent can use. See Tools. |
+| other settings | `inference`, `enricher`, `history`, `turnPolicy` and `listener`, as they are today. |
 | `build()` | Makes and registers the harness. Nothing exists before it. Calling it twice fails, since the name is then taken. |
 
 What the compiler cannot know is still checked by `build()`: a model is set here or for every harness, the
-name is free, no two tools share a name, and the model accepts its options.
+name is free, no two tools share a name, subagents included, no tool method wants
+other facts than the agent has, and the model accepts its options.
 
 `AskHarness` has no type for facts. Whoever asks has no reason to know of them.
 
 Facts stay as they are: only input and a successful tool call establish them. An enricher reads them and
 adds evidence to one approval request. Enrichers and `offerWhen` work without facts, and then find none.
+
+### Tools
+
+```java
+.tool(lookup, Approver.allow())                            // one Tool of Varve's
+.tool(pricing, Approver.allow())                           // a Subagent
+.toolSource(McpToolSource.of(client), askAPerson)          // several
+.toolMethods(new OrderTools(), Approver.allow())           // an object with @ToolMethod methods
+```
+
+Each has a second form with a `Customizer<ToolsConfig<F>>` last. The short form is a default method that
+calls the other. A retry policy is given in those settings, and its own form goes. Without facts, `F` is
+`Void`, and what the settings see of knowledge is empty.
+
+`toolMethods` makes the tools of the object's `@ToolMethod` methods and fills in a `ToolContext` parameter
+itself. `build()` compares what each method asks for with the agent's facts:
+
+| The method takes | Facts of that type | Other facts, or none |
+|---|---|---|
+| no `ToolContext`, or `ToolContext<?>` | works | works |
+| `ToolContext<ClaimFact>` | works | refused, naming the method and both types |
+
+An object with no such method is refused too. The harness depends on `varve-tool-annotation`.
+
+`ToolContexts` is no longer public. A plain `AnnotatedTools` still works as a tool source, with parameter
+resolvers of the application's own if it has any. Its methods cannot take a `ToolContext`: Varve refuses to
+make such a tool, since nothing fills the parameter in.
 
 ## Asking
 
@@ -195,13 +224,16 @@ So a bad deploy fails the questions that come up while it is running. That is th
 
 ## Subagents
 
-A subagent harness is a tool for another agent. Its input type is the tool's input and its answer is the
-tool's result.
+A `Subagent` is an agent that other agents use as a tool. Its input type is the tool's input and its answer
+is the tool's result. To the model it is a tool like any other.
 
-- It has neither `ask` nor `tell`. Only another agent can start it.
+- It is not a harness: nobody runs it. It has no public methods, and only an agent it was given to can start
+  it.
 - Its name and description for the model are given once, by the subagent, and no longer by each parent.
-- A parent adds it with `tools(pricing, approver)`, like any tool. Its approver is asked about each call, and
-  the harness's own enrichers apply. The `subagent(..)` setting goes.
+  The name must differ from those of the parent's other tools.
+- A parent adds it with `tool(pricing, approver)`. Its approver is asked about each call, and the
+  harness's own enrichers apply. It can have settings of its own, like any tool. The `subagent(..)`
+  setting goes.
 - Both come from one factory, as today.
 - Each call is a new agent with an empty history and no facts. What it should know goes in its input.
 
@@ -263,17 +295,19 @@ James has said yes to all of these.
 1. `HarnessFactory.harness(String)` and the builder's steps. The steps are types nested in one
    interface, `HarnessBuilder`, and nobody needs to name them.
 2. `AskHarness<I, O, R>` with `void ask(..)`.
-3. `SubagentHarness<I, O>`.
+3. `Subagent`, a final class with nothing public on it.
 4. `OutcomeHandler<R, O>`, the three-argument handler, and `Delivery`, its last argument.
 5. `InputRenderer.text(..)`.
 6. `FactsConfig<I, F>`, which has `fromInput` and `shownAs`.
 7. `HarnessConfig` loses its type parameters. It keeps only what suits every agent, and is what the
    settings for every harness are given.
+8. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
+   settings. `ToolContexts` goes from the public API.
 
 ## What this does to the starter
 
 - **Settings for every harness** become `List<Customizer<HarnessConfig>>`, where the approved spec has
-  `Customizer<HarnessConfig<?, ?>>`. They hold `inference`, `tools`, `enricher` without facts,
+  `Customizer<HarnessConfig<?, ?>>`. They hold `inference`, the tool methods, `enricher` without facts,
   `history`, `turnPolicy` and `listener`. The order and the rule for history stay. The rule for
   `keepAnswersFor` goes, and so does leaving out beans meant for one kind of agent, since there is only
   one type left.
@@ -282,7 +316,7 @@ James has said yes to all of these.
 - **Stopping gets simpler.** Nobody waits for an answer and nobody listens for subagents. A delivery that is cut
   off is made again after the next start, about 10 minutes later.
 - **Starting** loses its one exception, `whenAnswered`.
-- `SubagentHarness` beans are never lazy, like the other two.
+- `Subagent` beans are never lazy, like the harnesses.
 - The example's asked agent delivers to a row in the example's database.
 
 Tasks 1 and 2 of the starter's plan, the new Pawl and `start()`, stay as built.
@@ -328,6 +362,13 @@ Against real Postgres with a scripted model, as the harness's tests are.
 - A recipient that cannot be read is delivered after a restart with a harness that can read it.
 - Once delivered, the recipient is in no table. No recipient is ever in a log.
 
+**Tools**
+
+- Each kind works, with and without settings, and a subagent can be offered only at times.
+- A method that wants other facts than the agent has, or facts when it has none, is refused by `build()`.
+- One object can give its tools to two agents, and each call gets the context of its own agent.
+- Two tools with one name are refused, also when one is a subagent.
+
 **Subagents**
 
 - A parent gets its subagent's answer, refusal and failure, also when everything restarts in between, and
@@ -341,6 +382,7 @@ Against real Postgres with a scripted model, as the harness's tests are.
 
 ## Later
 
+- Parameter resolvers of the application's own on `toolMethods`, for an object that also takes a `ToolContext`.
 - Cancelling a waiting ask. It would be delivered an outcome of its own.
 - Several recipients for one ask, each with its own delivery.
 - Reading a saved history. A chat page needs it to show a conversation again after a reload.
