@@ -115,8 +115,8 @@ public interface HarnessBuilder {
      *
      * <p>Defaults to the input's simple class name, which is also what is written when this label
      * throws, returns null or returns a blank string. A label that fails never fails the turn; a
-     * warning names the agent type. One that leaves the transaction unable to commit is treated as
-     * an input renderer is that does so.
+     * warning names the agent type. Work it out from the input alone: a label does not read the
+     * database.
      */
     Settings<I, F> inputLabel(Stringifier<I> label);
 
