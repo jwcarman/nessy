@@ -266,7 +266,7 @@ What an agent does can be watched as it happens, on agents that are asked and ag
 ```java
 .listener(TurnListener.of(l -> l
     .onTextDelta((agentId, event) -> page(agentId).append(event.text()))
-    .onToolCallRequested((agentId, event) -> page(agentId).working(event.call()))
+    .onToolCallRequested((agentId, event) -> page(agentId).working(event.toolName()))
     .onTurnEnded((agentId, event) -> page(agentId).done())))
 ```
 
@@ -281,12 +281,14 @@ gives a listener a thread of its own for each event, and then order is not kept.
 | `TurnStarted` | a turn began |
 | `ModelCalled` | a model call began, one made again included: a new draft |
 | `TextDelta(text)`, `ThinkingDelta(text)` | words as they come; thinking only where the vendor sends it |
-| `ToolCallRequested(call)` | the model asked for a tool |
-| `ApprovalRequested(call)` | the call waits for somebody to decide |
-| `ToolCallCompleted(call, result)` | its result, a failure or a denial |
-| `SubagentEvent(call, event)` | an event of the subagent that the call went to, however deep |
-| `TurnEnded` | the turn is over, and how: answered, refused, failed or stopped |
+| `ToolCallRequested(callId, toolName)` | the model asked for a tool |
+| `ApprovalRequested(callId, toolName)` | the call waits for somebody to decide |
+| `ToolCallCompleted(callId, toolName, failed)` | the call is over; a denial is a failure |
+| `SubagentEvent(callId, event)` | an event of the subagent that the call went to, however deep |
+| `TurnEnded` | the turn is over, however it ended |
 
+- **Events say what happened and no more.** Apart from the deltas they carry no content: no arguments, results,
+  inputs or reasons. Those are in the saved turn.
 - **Listeners watch, and nothing depends on them.** An event may be lost, or told twice. The reply goes to the
   recipient, which is guaranteed, and asking for an approval is the approver's work.
 - The code that does a thing tells it: the task that calls the model, asks the approver or runs the tool. No

@@ -472,6 +472,7 @@ The first commit only has the words always streamed. The rest, done after Task 4
 @Test void a_subagents_events_reach_the_parents_listener_within_the_call()     // and two levels deep
 @Test void every_ending_is_told()                                             // answered, refused, failed, stopped
 @Test void a_listener_that_throws_fails_no_turn_and_the_others_hear()
+@Test void no_event_but_a_delta_carries_content()                              // arguments, results, inputs, reasons
 @Test void no_task_is_saved_to_tell_a_listener()
 @Test void a_turn_is_told_to_have_ended_once_that_is_saved()
 @Test void listeners_of_every_harness_and_of_this_one_both_hear()
