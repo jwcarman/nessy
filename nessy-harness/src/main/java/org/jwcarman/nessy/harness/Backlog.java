@@ -28,6 +28,7 @@ import java.util.UUID;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -39,6 +40,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * agent needs a transaction and the lock.
  */
 final class Backlog {
+
+  /** PostgreSQL's code for a statement sent after one has failed. */
+  private static final String IN_FAILED_TRANSACTION = "25P02";
 
   /** The input that has its turn next. */
   record Waiting(UUID id, byte[] input, Instant arrivedAt, StoredRecipient recipient) {}
@@ -77,6 +81,22 @@ final class Backlog {
 
   void releaseSavepoint() {
     operations.execute("RELEASE SAVEPOINT nessy_feed");
+  }
+
+  /** Whether a statement has failed in the transaction, so that it takes no more. */
+  boolean isAborted() {
+    try {
+      jdbc.sql("SELECT 1").query(Integer.class).single();
+      return false;
+    } catch (DataAccessException e) {
+      // The driver puts the statement that failed first among the causes, so each one is looked at.
+      for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+        if (cause instanceof SQLException sql && IN_FAILED_TRANSACTION.equals(sql.getSQLState())) {
+          return true;
+        }
+      }
+      throw e;
+    }
   }
 
   /**

@@ -71,12 +71,14 @@ import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.Turn;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -1109,6 +1111,8 @@ class DeliveryTest {
         });
     outcomes.of(recipients.getFirst());
     pass(down);
+    // Its row goes once the handler has returned.
+    await().atMost(LIMIT).until(() -> owed() == 0);
     stop(first);
     // Performs nothing yet, so only the ask can have found the one at the front.
     var second = unstarted();
@@ -1251,6 +1255,8 @@ class DeliveryTest {
         });
     outcomes.of(recipients.getFirst());
     pass(down);
+    // Its row goes once the handler has returned.
+    await().atMost(LIMIT).until(() -> owed() == 0);
     stop(first);
     var harness =
         rendering(unstarted(), failingFor("two", () -> new QueryTimeoutException("still away")));
@@ -1433,5 +1439,307 @@ class DeliveryTest {
                     assertThatThrownBy(() -> harness.ask(agent, "the-secret-input", recipient))
                         .isInstanceOf(AssertionError.class)))
         .isEmpty();
+  }
+
+  @Test
+  void one_whose_renderer_fails_in_a_transaction_of_the_application_is_delivered_as_failed() {
+    var recipients = waiting(agent, "one", "two", "three");
+
+    rendering(
+        started(),
+        input ->
+            // As a renderer does that calls a @Transactional method, which joins Nessy's.
+            Harnesses.transactions()
+                .execute(status -> {
+                  if (input.equals("two")) {
+                    throw new IllegalStateException("no such order");
+                  }
+                  return List.of(new Block.Text(input));
+                }));
+
+    assertThat(reasonOf(outcomes.of(recipients.get(1))))
+        .isEqualTo(UNUSABLE + IllegalStateException.class.getName());
+    assertThat(outcomes.of(recipients.get(2))).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(modelWasAsked()).containsExactly("one", "three");
+    assertThat(outcomes.all).hasSize(3);
+  }
+
+  @Test
+  void a_stored_fact_that_cannot_be_read_does_not_fail_the_ask() {
+    var recipients = waiting(agent, "one", "two");
+    var database = JdbcClient.create(Harnesses.anotherDataSource());
+    database
+        .sql(
+            """
+            INSERT INTO nessy_fact (id, agent_type, agent_id, body, turn, established_at)
+            VALUES (?, ?, ?, convert_to('{"type":"gone"}', 'UTF8'), 1, 1)
+            """)
+        .params(UUID.randomUUID(), type.value(), agent.value())
+        .update();
+    var tries = new AtomicInteger();
+    started()
+        .harness(type.value())
+        .input(String.class)
+        .facts(
+            Seen.class,
+            facts ->
+                facts.fromInput((input, context) -> {
+                  tries.incrementAndGet();
+                  context.establish(new Seen.Heard(input));
+                }))
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .deliver(Ref.class, outcomes)
+        .build();
+
+    await()
+        .atMost(LIMIT)
+        .until(() -> tries.get() >= 2 || !outcomes.to(recipients.get(1)).isEmpty());
+
+    assertThat(outcomes.to(recipients.get(1))).isEmpty();
+    assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(1);
+    // As once a deploy can read it.
+    database.sql("DELETE FROM nessy_fact WHERE agent_id = ?").param(agent.value()).update();
+    assertThat(outcomes.of(recipients.get(1))).isInstanceOf(AskOutcome.Answered.class);
+  }
+
+  @Test
+  void a_sender_that_is_interrupted_does_not_fail_the_ask_ahead_of_it() throws Exception {
+    var recipients = waiting(agent, "one", "two");
+    var down = new CountDownLatch(1);
+    var first = started();
+    rendering(
+        first,
+        input -> {
+          if (input.equals("two")) {
+            down.countDown();
+            throw new QueryTimeoutException("the database is away");
+          }
+          return List.of(new Block.Text(input));
+        });
+    outcomes.of(recipients.getFirst());
+    pass(down);
+    // Its row goes once the handler has returned.
+    await().atMost(LIMIT).until(() -> owed() == 0);
+    stop(first);
+    var looking = new CountDownLatch(1);
+    var harness =
+        rendering(
+            unstarted(),
+            input -> {
+              if (input.equals("two")) {
+                looking.countDown();
+                try {
+                  Thread.sleep(LIMIT);
+                } catch (InterruptedException e) {
+                  throw new IllegalStateException("stopped while rendering", e);
+                }
+              }
+              return List.of(new Block.Text(input));
+            });
+    var sender =
+        Thread.ofPlatform()
+            .start(() -> {
+              try {
+                harness.ask(agent, "three", Ref.fresh());
+              } catch (RuntimeException _) {
+                // Whether it is told of this is not what is asked here.
+              }
+            });
+    pass(looking);
+
+    sender.interrupt();
+    sender.join();
+
+    assertThat(owed()).isZero();
+  }
+
+  @Test
+  void one_whose_renderer_hides_a_statement_that_failed_is_still_delivered_as_failed() {
+    var recipients = waiting(agent, "one", "two");
+    var database = JdbcClient.create(Harnesses.dataSource());
+
+    rendering(
+        started(),
+        input -> {
+          if (input.equals("two")) {
+            try {
+              database.sql("SELECT 1/0").query(Integer.class).single();
+            } catch (RuntimeException _) {
+              // The transaction takes no more statements, and nothing says why.
+              throw new IllegalStateException("no such order");
+            }
+          }
+          return List.of(new Block.Text(input));
+        });
+
+    assertThat(reasonOf(outcomes.of(recipients.get(1))))
+        .isEqualTo(UNUSABLE + IllegalStateException.class.getName());
+    awaitNothingLeft(agent);
+  }
+
+  /**
+   * Fails in a transaction that joins the one that is open, as a call of a @Transactional method
+   * does, and goes on without what it wanted.
+   */
+  private static void failAndCarryOn() {
+    try {
+      Harnesses.transactions()
+          .executeWithoutResult(status -> {
+            throw new IllegalStateException("no such order");
+          });
+    } catch (IllegalStateException _) {
+      // The transaction it joined can no longer commit.
+    }
+  }
+
+  /** Has a statement fail, and goes on without what it wanted. */
+  private static void queryAndCarryOn() {
+    try {
+      JdbcClient.create(Harnesses.dataSource()).sql("SELECT 1/0").query(Integer.class).single();
+    } catch (DataAccessException _) {
+      // The transaction takes no more statements.
+    }
+  }
+
+  static Stream<Named<Runnable>> hiddenFailures() {
+    return Stream.of(
+        Named.of("in a transaction it joined", DeliveryTest::failAndCarryOn),
+        Named.of("of a statement", DeliveryTest::queryAndCarryOn));
+  }
+
+  private static InputRenderer<String> hiding(String bad, Runnable failure) {
+    return input -> {
+      if (input.equals(bad)) {
+        failure.run();
+      }
+      return List.of(new Block.Text(input));
+    };
+  }
+
+  @ParameterizedTest
+  @MethodSource("hiddenFailures")
+  void one_whose_renderer_hides_a_failure_that_spoils_the_transaction_is_delivered_as_failed(
+      Runnable failure) {
+    var recipients = waiting(agent, "one", "two", "three");
+
+    rendering(started(), hiding("two", failure));
+
+    assertThat(reasonOf(outcomes.of(recipients.get(1))))
+        .isEqualTo(UNUSABLE + UnexpectedRollbackException.class.getName());
+    assertThat(outcomes.of(recipients.get(2))).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(modelWasAsked()).containsExactly("one", "three");
+  }
+
+  @ParameterizedTest
+  @MethodSource("hiddenFailures")
+  void an_ask_whose_own_input_spoils_the_transaction_says_so_and_saves_nothing(Runnable failure) {
+    var looks = new AtomicInteger();
+    var harness =
+        rendering(
+            started(),
+            input -> {
+              // The first look is the one before anything is saved.
+              if (looks.incrementAndGet() > 1) {
+                failure.run();
+              }
+              return List.of(new Block.Text(input));
+            });
+    var recipient = Ref.fresh();
+
+    assertThatThrownBy(() -> harness.ask(agent, "one", recipient))
+        .isInstanceOf(UnexpectedRollbackException.class);
+
+    assertThat(Harnesses.rowsWaiting(agent)).isZero();
+    assertThat(owed()).isZero();
+  }
+
+  /**
+   * Leaves the agent idle with the second of these at the front, and gives the recipients. The
+   * database fails whenever it is looked at.
+   */
+  private List<Ref> leftAtTheFront(String first, String second) {
+    var recipients = waiting(agent, first, second);
+    var down = new CountDownLatch(1);
+    var server = started();
+    rendering(
+        server,
+        input -> {
+          if (input.equals(second)) {
+            down.countDown();
+            throw new QueryTimeoutException("the database is away");
+          }
+          return List.of(new Block.Text(input));
+        });
+    outcomes.of(recipients.getFirst());
+    pass(down);
+    // Its row goes once the handler has returned.
+    await().atMost(LIMIT).until(() -> owed() == 0);
+    stop(server);
+    return recipients;
+  }
+
+  static Stream<Named<Runnable>> spoilingFailures() {
+    return Stream.of(
+        Named.of(
+            "in a transaction it joined",
+            () ->
+                Harnesses.transactions()
+                    .executeWithoutResult(status -> {
+                      throw new IllegalStateException("no such order");
+                    })),
+        Named.of(
+            "after a statement that failed",
+            () -> {
+              queryAndCarryOn();
+              throw new IllegalStateException("no such order");
+            }));
+  }
+
+  @ParameterizedTest
+  @MethodSource("spoilingFailures")
+  void one_ahead_of_an_ask_that_spoils_the_transaction_is_ended_and_the_ask_is_saved(
+      Runnable failure) {
+    var recipients = leftAtTheFront("one", "two");
+    var server = unstarted();
+    var harness = rendering(server, hiding("two", failure));
+
+    var third = ask(harness, agent, "three");
+
+    // One outcome is owed already, of the one that was ahead; the other is this ask's, which waits
+    // or has its turn.
+    assertThat(owed()).isPositive();
+    assertThat(owed() + Harnesses.rowsWaiting(agent)).isEqualTo(2);
+    server.start();
+    assertThat(reasonOf(outcomes.of(recipients.get(1))))
+        .isEqualTo(UNUSABLE + IllegalStateException.class.getName());
+    assertThat(outcomes.of(third)).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(modelWasAsked()).containsExactly("one", "three");
+  }
+
+  @Test
+  void listeners_hear_that_one_began_and_ended_with_no_model_called() {
+    var recipients = waiting(agent, "one", "two");
+    var heard = new CopyOnWriteArrayList<TurnEvent>();
+
+    started()
+        .harness(type.value())
+        .input(String.class, failingFor("two", IllegalStateException::new))
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .listener((of, event) -> heard.add(event))
+        .deliver(Ref.class, outcomes)
+        .build();
+
+    outcomes.of(recipients.get(1));
+    // Of the first turn, which began before this server, and then of the one that failed.
+    await()
+        .atMost(LIMIT)
+        .until(() -> heard.stream().filter(TurnEvent.TurnEnded.class::isInstance).count() == 2);
+    assertThat(heard).containsSubsequence(new TurnEvent.TurnStarted(), new TurnEvent.TurnEnded());
+    assertThat(heard).filteredOn(TurnEvent.ModelCalled.class::isInstance).hasSize(1);
   }
 }

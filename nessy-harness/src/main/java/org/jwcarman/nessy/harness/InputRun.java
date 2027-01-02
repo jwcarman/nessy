@@ -117,9 +117,7 @@ final class InputRun<F> implements InputContext<F> {
     facts.save(agentId, at, turn, Optional.empty(), changes);
   }
 
-  /**
-   * Read now, so that a fact that cannot be read is found while this is still the input's fault.
-   */
+  /** Read now, so that a fact that cannot be read is found before the turn begins. */
   private synchronized void readWhatSavingNeeds() {
     if (!changes.isEmpty() && !changes.cleared()) {
       known();
