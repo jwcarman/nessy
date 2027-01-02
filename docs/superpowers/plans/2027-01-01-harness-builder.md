@@ -386,7 +386,7 @@ All forms of `tools(..)` go. `HarnessConfig` has `tool(Tool, Approver)`, `toolSo
 
 ### Task 8: The root codec, and what an application adds to it
 
-**Waits** for Codec 0.13.0 and the Pawl after 0.4.0 on Maven Central.
+Uses Codec 0.13.0 and Pawl 0.5.0, both on Maven Central: the root pom moves to them first, in a commit of its own. Anything else in the build that still needs the Codec before is named in the report.
 
 Done after Task 5 and before Task 6.
 
