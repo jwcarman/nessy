@@ -49,7 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and tasks, not as a tool call. `NessyMetrics` and `NessyTracing`, registered ahead of
   Micrometer's own handlers, give each turn OpenTelemetry's `gen_ai.invoke_agent.*` metrics and
   span, and each approval a person was waited for the `nessy.approval` timer. The names are in
-  [Observability](docs/guides/observability.md).
+  [Observability](docs/guides/observability.md). The `chat-web` example sends both to a Grafana in
+  its compose file.
 - **`Trajectory` is the path a turn took**, not its hash: the rounds of tool calls, each call's tool
   and outcome, how the turn ended, and the `Fingerprint`. The version and the hash that `Trajectory`
   held are `Fingerprint`, and they are worked out as before.

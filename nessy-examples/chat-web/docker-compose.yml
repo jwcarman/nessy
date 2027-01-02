@@ -14,11 +14,11 @@
 # limitations under the License.
 #
 
-# What chat-web needs that is not chat-web: its database.
+# What chat-web needs that is not chat-web: its database, and somewhere to send metrics and traces.
 #
 # `docker compose up -d` beside this file, then run the example. The credentials are the ones
-# application.yml defaults to, so nothing needs exporting. The port is published on this
-# computer's loopback address only, so the database cannot be reached from the network.
+# application.yml defaults to, so nothing needs exporting. The ports are published on this
+# computer's loopback address only, so neither can be reached from the network.
 services:
   postgres:
     image: postgres:17.12
@@ -38,5 +38,18 @@ services:
       timeout: 5s
       retries: 10
 
+  # Grafana's own all-in-one: Grafana, Prometheus, Tempo and Loki behind one OTLP endpoint.
+  lgtm:
+    image: grafana/otel-lgtm:0.44.0
+    container_name: chat-web-lgtm
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000" # Grafana
+      - "127.0.0.1:4317:4317" # OTLP/gRPC
+      - "127.0.0.1:4318:4318" # OTLP/HTTP, where application.yml sends metrics and traces
+    volumes:
+      - chat-web-lgtm:/data
+
 volumes:
   chat-web-db:
+  chat-web-lgtm:

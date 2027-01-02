@@ -119,6 +119,13 @@ the box of its own conversation.
 message draws it from the state when its turn starts, and a card answered in one
 tab goes from the other.
 
+**Metrics and traces** go over OTLP to the Grafana of the compose file. The harness factory is
+given the application's `ObservationRegistry`, and `NessyConfiguration` declares `NessyMetrics`,
+`NessyTracing` and `PawlTracing` ahead of Boot's own handlers; Varve's starter declares its own. Open
+Grafana on <http://localhost:3000>: Explore, then Tempo for the traces and Prometheus for the
+metrics. Each turn has a span `invoke_agent chat` and the `gen_ai.invoke_agent.*` metrics; the names
+are in [Observability](../../docs/guides/observability.md).
+
 **The endpoint decides who may answer.** Nessy does not check who is answering.
 This example puts no login in front of the page's endpoint, so an application
 that copies it must guard it.
@@ -220,7 +227,7 @@ motion. While a card waits for you there is no bubble, and the page says
 ## Run it
 
 Run the example from the repository root. `spring-boot:run` starts the compose
-file beside this README (Postgres) and stops it on exit. Defaults target
+file beside this README (Postgres and Grafana) and stops it on exit. Defaults target
 [LM Studio](https://lmstudio.ai) on `localhost:1234`:
 
 ```bash
@@ -230,9 +237,9 @@ file beside this README (Postgres) and stops it on exit. Defaults target
 
 The `install` builds the example and everything it depends on; `spring-boot:run`
 then runs the example alone. Run the `install` again after changing any module.
-The compose file publishes Postgres on port 5432 of the loopback address only,
-so nothing else on the network reaches it, and the example cannot run beside
-another one that uses that port.
+The compose file publishes Postgres on port 5432, and Grafana on 3000, 4317 and 4318, on the
+loopback address only, so nothing else on the network reaches them, and the example cannot run
+beside another one that uses those ports.
 
 Then open <http://localhost:8080>. Ask it to email someone and watch the card
 appear. Close the tab and open it again: the card is still there.
@@ -244,6 +251,8 @@ appear. Close the tab and open it again: the card is still there.
 | `CHAT_MODEL_URL` | `http://localhost:1234/v1` | the base URL of the `lmstudio` provider |
 | `CHAT_HISTORY_TOKENS` | `100000` | the input tokens over which older turns are summarized; below half the context the model is loaded with |
 | `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD` | the compose file's database | where the agents are kept |
+| `OTLP_TRACES_URL` | `http://localhost:4318/v1/traces` | where traces go |
+| `OTLP_METRICS_URL` | `http://localhost:4318/v1/metrics` | where metrics go |
 
 ## What it does not do
 

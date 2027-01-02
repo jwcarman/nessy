@@ -108,6 +108,15 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>
     </dependency>
+    <!-- Metrics and traces: an ObservationRegistry, and OTLP export of both. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-opentelemetry</artifactId>
+    </dependency>
     <!-- The page draws answers as Markdown with markdown-it's bundled browser build, served by
          Boot from /webjars/** with nothing fetched from the network. -->
     <dependency>

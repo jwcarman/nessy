@@ -15,23 +15,37 @@
  */
 package org.jwcarman.nessy.examples.chatweb;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
 import java.time.Duration;
 import javax.sql.DataSource;
 import org.jwcarman.codec.CodecFactory;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.nessy.harness.HarnessFactory;
+import org.jwcarman.nessy.harness.observation.NessyMetrics;
+import org.jwcarman.nessy.harness.observation.NessyTracing;
 import org.jwcarman.nessy.narration.odyssey.AgentStreams;
 import org.jwcarman.odyssey.core.Odyssey;
 import org.jwcarman.odyssey.core.TtlPolicy;
+import org.jwcarman.pawl.PawlTracing;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.json.JsonMapper;
 
-/** What a Nessy Spring Boot starter would supply: the harness factory and the agents' streams. */
+/**
+ * What a Nessy Spring Boot starter would supply: the harness factory, its metrics and traces, and
+ * the agents' streams.
+ */
 @Configuration(proxyBeanMethods = false)
 class NessyConfiguration {
+
+  /** Ahead of Spring Boot's handlers, which are at 1000, because only one handler gets each. */
+  private static final int BEFORE_SPRING_BOOT = 500;
 
   /**
    * A stream is kept for a day after its last event, so that a conversation can be picked up the
@@ -46,9 +60,35 @@ class NessyConfiguration {
     return new JacksonCodecFactory(mapper);
   }
 
+  /**
+   * The registry is the application's, which reports the agents' commands, tasks, tool calls and
+   * turns. Varve's starter gives it to the providers, which report the model calls.
+   */
   @Bean
-  HarnessFactory harnessFactory(DataSource dataSource, PlatformTransactionManager transactions) {
-    return HarnessFactory.of(dataSource, transactions);
+  HarnessFactory harnessFactory(
+      DataSource dataSource,
+      PlatformTransactionManager transactions,
+      ObservationRegistry observations) {
+    return HarnessFactory.of(dataSource, transactions).observations(observations);
+  }
+
+  @Bean
+  @Order(BEFORE_SPRING_BOOT)
+  NessyMetrics nessyMetrics(MeterRegistry meters) {
+    return new NessyMetrics(meters);
+  }
+
+  @Bean
+  @Order(BEFORE_SPRING_BOOT)
+  NessyTracing nessyTracing(Tracer tracer) {
+    return new NessyTracing(tracer);
+  }
+
+  /** Links the traces of the agents' work. Varve's starter declares its own handlers. */
+  @Bean
+  @Order(BEFORE_SPRING_BOOT)
+  PawlTracing pawlTracing(Tracer tracer, Propagator propagator) {
+    return new PawlTracing(tracer, propagator);
   }
 
   /**

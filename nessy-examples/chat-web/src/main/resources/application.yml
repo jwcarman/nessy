@@ -18,6 +18,28 @@ spring:
 server:
   shutdown: graceful
 
+# Metrics and traces go over OTLP. `spring-boot:run` takes the endpoints from the compose file's
+# Grafana; run the jar and these are where they go.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_URL:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_METRICS_URL:http://localhost:4318/v1/metrics}
+        # Micrometer sends milliseconds otherwise, and OpenTelemetry's conventions ask for seconds.
+        base-time-unit: seconds
+  tracing:
+    sampling:
+      probability: 1.0
+
 # Where the models are. LM Studio on this computer asks for no key.
 varve:
   providers:
