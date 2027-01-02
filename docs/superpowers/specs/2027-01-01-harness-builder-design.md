@@ -108,7 +108,7 @@ rule out did not compile.
 | `facts(type, ...)` | Opens `fromInput` and `shownAs`, which do what `factsFromInput` and `knowledgeRenderer` do today. Offered only between the input and the instructions, since the settings after it are typed to the facts. |
 | `instructions(text)` | Needed, and not blank. |
 | `tool`, `toolSource`, `toolMethods` | What the agent can use. See Tools. |
-| other settings | `inference`, `enricher`, `history` and `turnPolicy`, as they are today. `narrator` was `listener`: see Narration. `encryption` is new: see How things are saved. |
+| other settings | `inference`, `enricher`, `history` and `turnPolicy`, as they are today. `narrator` takes the place of `listener`: see Streaming. `encryption` is new: see How things are saved. |
 | `build()` | Makes and registers the harness. Nothing exists before it. Calling it twice fails, since the name is then taken. |
 
 What the compiler cannot know is still checked by `build()`: a model is set here or for every harness, the
@@ -259,26 +259,29 @@ call, and the parent's turn goes on. What the parent's model reads does not chan
 An asked harness can no longer be a subagent. Each kind does one job, and since every call is a new agent, the
 two uses never shared more than their set-up.
 
-## Narration
+## Streaming
 
-A narrator hears what an agent does as it happens, the model's words included:
+An agent's words can be heard as the model writes them, on agents that are asked and agents that are told:
 
 ```java
 factory.harness("chat")
     ...
-    .narrator(new OdysseyNarrator(streams))
+    .narrator(agentId -> new PageNarrator(streams, agentId))
 ```
 
-- `Narrator` is the one type: `void narrate(Narrated narrated)`, with `Narrator.of(..)` for only some kinds of
-  event, `async()` for slow work, and `silent()`. It takes the place of `NarrationListener` and of the
-  interface of the same name that nothing uses. `NarratorConfig` was `NarrationListenerConfig`. `AgentNarrator`
-  goes.
-- Agents that are told and agents that are asked can both have one, and more than one. The settings for every
-  harness can have them too.
-- An agent without one has a silent one. The model is always asked in the same way, with its words streamed, so
-  adding a narrator never changes how it is asked, and a long answer does not leave a silent connection.
-- The recipient gets the answer, and the narrator shows the work. Narration may drop things. Nothing decides by
-  it that a turn is over.
+- It is a function from an agent's id to Varve's own `InferenceNarrator`, which hears text, and thinking where
+  the vendor sends it. Nessy has no narrator type of its own, and no events.
+- It is asked for a new one at each model call, one made again after a failure included. So a new narrator means
+  a new draft.
+- Without one, words go nowhere. The model is always asked in the same way, with its words streamed.
+- It is called on the thread of the model call. What it throws is logged and does not reach the model call. A
+  slow one slows its own agent and no other.
+- It is for showing and not for keeping: the recipient gets the answer. Nothing decides by it that a turn is
+  over.
+- It is a setting like the others. An agent's own replaces that of the settings for every harness.
+
+A chat is an agent that is asked: the narrator shows the words, and the recipient says which page is told the
+outcome.
 
 ## How things are saved
 
@@ -362,11 +365,11 @@ is today. So is changing between asked and subagent.
 | `keepAnswersFor` | nothing expires |
 | `HarnessFactory.of(.., MailboxFactory)` | no mailboxes |
 | `nessy-harness`'s use of Substrate | none is left. The Odyssey module still uses it. |
+| `listener`, `Narration`, `Narrated`, `NarrationListener` and the rest of them | `narrator` |
 | `whenTurnEnds` | see below |
 
 **`whenTurnEnds` goes, and nothing replaces it.** It is an older, weaker form of this: one callback, no
-recipient, and a raw turn to pick apart. Whoever needs to hear how a turn ended asks. Whoever wants to
-watch a told agent adds a listener.
+recipient, and a raw turn to pick apart. Whoever needs to hear how a turn ended asks.
 
 Waiting for an answer is no longer something the harness does. An application that wants to can complete a
 future from its handler.
@@ -388,8 +391,8 @@ James has said yes to all of these.
    settings for every harness are given.
 8. `encryption(BoundCodecFactory<? super Saved, byte[]>)`, on the builder and on `HarnessConfig`, and the
    sealed interface `Saved` with its records.
-9. `narrator(Narrator)`, on the builder and on `HarnessConfig`, in place of `listener`; `Narrator` and
-   `NarratorConfig`.
+9. `narrator(Function<AgentId, InferenceNarrator>)`, on the builder and on `HarnessConfig`, in place of
+   `listener`.
 10. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
 

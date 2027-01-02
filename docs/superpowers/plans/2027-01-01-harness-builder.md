@@ -453,25 +453,26 @@ Done right after Task 3 and before Task 7. No number ever comes from the databas
 
 ---
 
-### Task 10: `Narrator`, and words that are always streamed
+### Task 10: Words are always streamed, and a narrator hears them
 
-Done after Task 9 and before Task 4.
+The first commit only has the words always streamed. The rest, done before Task 4:
 
-**Files:** in `nessy-api`, rewrite `Narrator.java`, rename `NarrationListenerConfig.java` to `NarratorConfig.java`, delete `NarrationListener.java` and `AgentNarrator.java`, and move their tests. Modify `HarnessBuilder.java`, `BuilderSteps.java`, `HarnessConfig.java`, `Audience.java`, `AgentTasks.java`, `OdysseyNarrator.java`, `DirectHarnessConfig.java` and `QueuedHarnessConfig.java` (delete what only names the old types, or both files if nothing uses them), and every caller.
+**Files:** modify `HarnessBuilder.java`, `BuilderSteps.java`, `HarnessConfig.java`, `HarnessFactory.java`, `AgentTasks.java`, `AgentTask.java`, `PawlCore.java`, `RunningTellHarness.java`. Delete `Audience.java`, `AgentTask.Narrate`, and in `nessy-api` and `nessy-core` what only the events used: `Narration`, `Narrated`, `NarrationListener`, `NarrationListenerConfig`, `Narrator`, `AgentNarrator`, `StoryEvents`, and what reads them.
 
-- As in the spec's section Narration. `NarrationListener.Async` becomes `Narrator.Async`, and keeps what it does.
-- `AgentTasks.infer` always calls `provider.infer(context, options, narrator)`. With no narrator, nothing is queued for the audience and no thread is started, as now.
+- As in the spec's section Streaming.
 
 - [ ] **Step 1: Write the failing tests:**
 
 ```java
-@Test void a_model_is_asked_with_its_words_streamed_though_nobody_listens()
-@Test void adding_a_narrator_does_not_change_what_the_provider_is_given()
+@Test void an_agents_narrator_hears_its_words_in_order()
+@Test void each_model_call_gets_a_new_narrator_one_made_again_included()
+@Test void an_agent_without_one_is_asked_in_the_same_way()
+@Test void a_narrator_that_throws_does_not_fail_the_turn()                 // from the function, and from text(..); logged once for each call
+@Test void a_slow_narrator_slows_no_other_agent()
+@Test void a_turn_no_longer_saves_a_task_for_narration()
 ```
 
-The tests of listeners move and keep what they assert.
-
-- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat!: a harness has a narrator, and words are always streamed`
+- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat!: a narrator hears an agent's words, and the events are gone`
 
 ---
 
