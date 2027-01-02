@@ -522,10 +522,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     // Before the model is asked, so that nothing is spent on a call that cannot be recorded.
     var record = Optional.of(records.write(agentId, shown, options, shownPast, turns));
     audience.live(agentId, new Narration.Thinking());
-    var result =
-        audience.listening()
-            ? config.shared.provider.infer(shown, options, narratorFor(agentId))
-            : config.shared.provider.infer(shown, options);
+    // Always with a narrator, so that whether anybody listens never changes how the model is asked.
+    var result = config.shared.provider.infer(shown, options, narratorFor(agentId));
     var spent = usage(result);
     return TaskOutcome.tell(
         switch (result) {

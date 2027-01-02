@@ -305,15 +305,46 @@ class ListenerTest {
     }
 
     @Test
-    void the_model_is_called_without_a_narrator() {
-      var model = answering();
+    void a_model_is_asked_with_its_words_streamed_though_nobody_listens() {
+      var model =
+          answering()
+              .writing(narrator -> {
+                narrator.thinking("hm");
+                narrator.text("done");
+              });
       var harness = told(model, _ -> {});
 
       harness.tell(agent, "pay it");
 
-      turns.atLeast(1);
+      assertThat(turns.atLeast(1)).hasSize(1);
       assertThat(model.shown).hasSize(1);
-      assertThat(model.narrators).isEmpty();
+      assertThat(model.narrators).hasSize(1);
+    }
+
+    @Test
+    void adding_a_narrator_does_not_change_what_the_provider_is_given() {
+      var model = answering();
+      var silent = told(model, _ -> {});
+      var narratedSettings =
+          factory
+              .harness(Harnesses.freshType().value())
+              .input(String.class)
+              .instructions("You pay bills.")
+              .inference(model, OPTIONS)
+              .whenTurnEnds(turns)
+              .tool(Harnesses.echo("pay"), Approver.allow());
+      narratedSettings.listener(heard::add);
+      var narrated = narratedSettings.build();
+
+      silent.tell(agent, "pay it");
+      turns.atLeast(1);
+      narrated.tell(AgentId.random(), "pay it");
+      turns.atLeast(2);
+
+      assertThat(model.narrators).hasSize(2);
+      assertThat(model.shown).hasSize(2);
+      assertThat(model.shown.getLast()).isEqualTo(model.shown.getFirst());
+      assertThat(model.asked.getLast()).isEqualTo(model.asked.getFirst());
     }
   }
 
