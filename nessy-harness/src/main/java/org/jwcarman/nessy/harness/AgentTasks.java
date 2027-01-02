@@ -231,7 +231,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return switch (task) {
       case AgentTask.Perform(var effect) ->
           switch (effect) {
-            case AgentEffect.Infer infer -> infer(agentId, infer);
+            case AgentEffect.Infer infer -> infer(agentId, infer, context);
             case AgentEffect.Approve approve -> approve(agentId, approve, context);
             case AgentEffect.CallTool call -> call(agentId, call, context);
           };
@@ -245,8 +245,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       }
       case AgentTask.DeliverOutcome(var turn) -> {
         // Before the delivery, while a parent's call still waits for a subagent: so the end is
-        // heard within the call.
-        audience.voice(agentId).tell(new TurnEvent.TurnEnded(turn));
+        // heard within the call. A delivery made again does not tell it again.
+        if (context.attempt() == 1) {
+          audience.voice(agentId).tell(new TurnEvent.TurnEnded(turn));
+        }
         deliverOutcome.accept(agentId, turn);
         yield TaskOutcome.done();
       }
@@ -273,15 +275,18 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       AbandonedTask<AgentTask> abandoned, TaskContext context) {
     var agentId = agent(context);
     var command = whatBecomesOf(agentId, abandoned, context);
-    command.ifPresent(becomes -> tellGivenUp(agentId, becomes));
+    var unread = abandoned instanceof AbandonedTask.Unreadable<AgentTask>;
+    command.ifPresent(becomes -> tellGivenUp(agentId, becomes, unread));
     return command;
   }
 
   /**
-   * Tells what giving up on a task ends: a call, which then has no result, or a turn that no model
-   * was ever asked about, whose start nothing has told. Read before the command is applied.
+   * Tells what giving up on a task ends: a call, which then has no result, or a turn whose start
+   * nothing has told, because the task of its first model call could not be read and so was never
+   * attempted. A task that could be read told the start at its first attempt. Read before the
+   * command is applied.
    */
-  private void tellGivenUp(AgentId agentId, AgentCommand command) {
+  private void tellGivenUp(AgentId agentId, AgentCommand command, boolean unread) {
     if (!audience.listening()) {
       return;
     }
@@ -289,7 +294,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         && states.apply(agentId) instanceof AgentState.AwaitingActions awaiting
         && awaiting.outstanding().get(done.callId()) instanceof OutstandingAction call) {
       tellCompleted(agentId, done.turn(), done.callId(), call.toolName(), true);
-    } else if (command instanceof AgentCommand.CompleteInference done
+    } else if (unread
+        && command instanceof AgentCommand.CompleteInference done
         && isBeforeItsFirstModelCall(done.turn(), TurnEvents.split(events(agentId)))) {
       audience.voice(agentId).tell(new TurnEvent.TurnStarted(done.turn()));
     }
@@ -518,7 +524,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         new AgentCommand.ToolOutcome.Failed(CallFailure.NOT_AUTHORISED, UNAPPROVED, evidence));
   }
 
-  private TaskOutcome<AgentCommand> infer(AgentId agentId, AgentEffect.Infer effect) {
+  private TaskOutcome<AgentCommand> infer(
+      AgentId agentId, AgentEffect.Infer effect, TaskContext context) {
     if (!(states.apply(agentId) instanceof AgentState.Inferring inferring)
         || !inferring.turn().equals(effect.turn())) {
       return TaskOutcome.done();
@@ -526,6 +533,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     var turn = effect.turn();
     var events = events(agentId);
     var turns = TurnEvents.split(events);
+    var voice = audience.voice(agentId);
+    // Before anything that can fail, so that a turn that is given up on has told its start.
+    if (context.attempt() == 1 && isBeforeItsFirstModelCall(turn, turns)) {
+      voice.tell(new TurnEvent.TurnStarted(turn));
+    }
     var shownPast = past.of(agentId, turn, turns);
     var underWay = turns.stream().filter(each -> each.id().equals(turn)).toList();
     var active = transcript.read(agentId, underWay).get(turn);
@@ -536,10 +548,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             : config.shared.options;
     // Before the model is asked, so that nothing is spent on a call that cannot be recorded.
     var record = Optional.of(records.write(agentId, shown, options, shownPast, turns));
-    var voice = audience.voice(agentId);
-    if (isBeforeItsFirstModelCall(turn, turns)) {
-      voice.tell(new TurnEvent.TurnStarted(turn));
-    }
     voice.tell(new TurnEvent.ModelCalled(turn));
     // Always with a narrator, so that whether anybody listens never changes how the model is asked.
     var result = config.shared.provider.infer(shown, options, narratorFor(voice, turn));

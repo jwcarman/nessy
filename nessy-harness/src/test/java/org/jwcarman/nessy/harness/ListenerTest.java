@@ -87,6 +87,7 @@ class ListenerTest {
   void close() {
     gate.countDown();
     database.sql("DROP FUNCTION IF EXISTS " + trigger + " CASCADE").update();
+    database.sql("DROP SEQUENCE IF EXISTS " + trigger + "_tries").update();
     if (factory != null) {
       factory.close();
     }
@@ -221,6 +222,15 @@ class ListenerTest {
 
   private static ScriptedModel writing(ScriptedModel model, String word) {
     return model.writing(narrator -> narrator.text(word));
+  }
+
+  /** A subagent that keeps what it does in a list of its own. */
+  private Subagent checker(ScriptedModel model, List<TurnEvent> its) {
+    return subagent("check_fraud", model, (_, event) -> its.add(event), null);
+  }
+
+  private static long count(List<TurnEvent> events, Class<? extends TurnEvent> kind) {
+    return events.stream().filter(kind::isInstance).count();
   }
 
   @Nested
@@ -418,6 +428,36 @@ class ListenerTest {
       awaitEnded(its);
       return events(its).stream().filter(ANSWERED::equals).count();
     }
+
+    @Test
+    void whoever_hears_that_a_call_waits_finds_it_marked() {
+      factory = Harnesses.factory();
+      List<Boolean> marked = new CopyOnWriteArrayList<>();
+      var harness =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You pay.")
+              .inference(new ScriptedModel(callingThenAnswering(call("a", "pay"))), OPTIONS)
+              .tool(Harnesses.echo("pay"), (Approver) _ -> Awaited.deferred())
+              .listener(
+                  TurnListener.of(l ->
+                      l.onApprovalRequested((agentId, _) ->
+                          marked.add(
+                              database
+                                  .sql(
+                                      "SELECT put_off FROM nessy_approval_task"
+                                          + " WHERE agent_id = ?")
+                                  .param(agentId.value())
+                                  .query(Boolean.class)
+                                  .single()))))
+              .build();
+
+      harness.tell(agent, "pay it");
+
+      await().atMost(LIMIT).until(() -> !marked.isEmpty());
+      assertThat(marked).containsExactly(true);
+    }
   }
 
   @Nested
@@ -537,6 +577,101 @@ class ListenerTest {
           .contains(STARTED, ANSWERED)
           .noneMatch(TurnEvent.SubagentEvent.class::isInstance);
     }
+
+    @Test
+    void a_delivery_made_again_and_again_does_not_tell_the_end_each_time() {
+      factory = Harnesses.factory();
+      List<TurnEvent> parents = new CopyOnWriteArrayList<>();
+      List<TurnEvent> childs = new CopyOnWriteArrayList<>();
+      var harness =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You decide.")
+              .inference(new ScriptedModel(callingThenAnswering(check("check_fraud"))), OPTIONS)
+              .tool(
+                  checker(new ScriptedModel(_ -> Samples.answer("clean")), childs),
+                  Approver.allow())
+              .listener((_, event) -> parents.add(event))
+              .build();
+      // The parent cannot take the answer for a while, as when its database fails.
+      database.sql("CREATE SEQUENCE " + trigger + "_tries").update();
+      database
+          .sql(
+              ("CREATE FUNCTION %1$s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+                      + " PERFORM nextval('%1$s_tries'); RAISE EXCEPTION 'away'; END $$")
+                  .formatted(trigger))
+          .update();
+      database
+          .sql(
+              ("CREATE TRIGGER %1$s BEFORE DELETE ON nessy_subagent_call FOR EACH ROW"
+                      + " WHEN (OLD.agent_id = '%2$s') EXECUTE FUNCTION %1$s()")
+                  .formatted(trigger, agent.value()))
+          .update();
+
+      harness.tell(agent, "refund it");
+
+      await()
+          .atMost(Duration.ofSeconds(60))
+          .until(() ->
+              database
+                      .sql(
+                          "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM "
+                              + trigger
+                              + "_tries")
+                      .query(Long.class)
+                      .single()
+                  >= 4);
+      database.sql("DROP FUNCTION " + trigger + " CASCADE").update();
+      await()
+          .atMost(Duration.ofSeconds(60))
+          .until(() -> count(parents, TurnEvent.TurnEnded.class) == 1);
+      assertThat(count(childs, TurnEvent.TurnEnded.class)).isBetween(1L, 2L);
+    }
+
+    @Test
+    void a_subagents_event_names_the_parents_turn_and_holds_its_own() {
+      factory = Harnesses.factory();
+      List<TurnEvent> parents = new CopyOnWriteArrayList<>();
+      List<TurnEvent> childs = new CopyOnWriteArrayList<>();
+      var asked = new AtomicInteger();
+      var model =
+          new ScriptedModel(_ ->
+              asked.incrementAndGet() == 2
+                  ? Samples.calls(check("check_fraud"))
+                  : Samples.answer("done"));
+      var harness =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You decide.")
+              .inference(model, OPTIONS)
+              .tool(
+                  checker(new ScriptedModel(_ -> Samples.answer("clean")), childs),
+                  Approver.allow())
+              .listener((_, event) -> parents.add(event))
+              .build();
+      harness.tell(agent, "first");
+      await().atMost(LIMIT).until(() -> count(parents, TurnEvent.TurnEnded.class) == 1);
+
+      harness.tell(agent, "second");
+
+      await().atMost(LIMIT).until(() -> count(parents, TurnEvent.TurnEnded.class) == 2);
+      var second =
+          parents.stream()
+              .filter(TurnEvent.TurnStarted.class::isInstance)
+              .map(TurnEvent::turnId)
+              .toList()
+              .getLast();
+      var inside =
+          parents.stream()
+              .filter(TurnEvent.SubagentEvent.class::isInstance)
+              .map(TurnEvent.SubagentEvent.class::cast)
+              .toList();
+      assertThat(second).isNotEqualTo(TurnId.of(1));
+      assertThat(inside).isNotEmpty().allMatch(event -> event.turnId().equals(second));
+      assertThat(inside).allMatch(event -> event.event().turnId().equals(TurnId.of(1)));
+    }
   }
 
   @Nested
@@ -622,6 +757,31 @@ class ListenerTest {
       await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
       awaitEnded(heard);
       assertThat(events()).containsExactlyInAnyOrder(STARTED, MODEL_CALLED, ANSWERED);
+    }
+
+    @Test
+    void a_model_call_that_keeps_throwing_does_not_tell_the_start_each_time() {
+      factory = Harnesses.factory();
+      List<TurnEvent> parents = new CopyOnWriteArrayList<>();
+      var harness =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You answer.")
+              .inference(
+                  new ScriptedModel(_ -> {
+                    throw new IllegalStateException("away");
+                  }),
+                  OPTIONS)
+              .listener((_, event) -> parents.add(event))
+              .build();
+
+      harness.tell(agent, "one");
+
+      await()
+          .atMost(Duration.ofSeconds(60))
+          .until(() -> count(parents, TurnEvent.TurnEnded.class) >= 1);
+      assertThat(count(parents, TurnEvent.TurnStarted.class)).isBetween(1L, 2L);
     }
   }
 
