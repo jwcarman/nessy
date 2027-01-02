@@ -12,22 +12,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The old engine and everything built on it are gone**: `nessy-engine`, `nessy-backend-jdbc`,
   `nessy-backend-inmemory`, `nessy-inference-anthropic`, `nessy-inference-openai`,
   `nessy-inference-gemini`, `nessy-inference-bedrock`, `nessy-console`, `nessy-spring-boot-starter`,
-  `nessy-spring-boot-autoconfigure`, and the examples but `policy`. `nessy-harness` runs agents, and
-  Varve talks to the models with the vendor libraries it chooses. `DefaultEmbedderFactory` and
-  `ObservedEmbedder` keep their packages and are now in `nessy-embedding-spi`.
-- **The Odyssey stream carries `Narrated`, not `Narration`.** `AgentStreams.stream` returns
-  `OdysseyStream<Narrated>`. The JSON of each entry holds `agentType`, `agentId`, `event` and
-  `position`, so a page reads the event from `event`, and a saved event's number from
-  `position.seq`. Entries journaled before cannot be read back.
+  `nessy-spring-boot-autoconfigure` with its `nessy.*` properties, and the examples but `policy` and
+  `chat-web`. `nessy-harness` runs agents on Postgres, and Varve talks to the models. There is no
+  in-memory backend. The entries below about the inference adapters are for the released engine.
+  `DefaultEmbedderFactory` and `ObservedEmbedder` keep their packages and are now in
+  `nessy-embedding-spi`.
+- **A harness is built with `HarnessFactory.harness(name)`**, in place of `DirectHarnessFactory`,
+  `QueuedHarnessFactory` and their `DirectHarnessConfig` and `QueuedHarnessConfig`, which are gone.
+  An agent is told, asked, or a subagent. Nothing runs a turn on the calling thread or hands the
+  answer back to the caller, and nothing implements `DirectHarness` or `QueuedHarness`.
+- **The outcome of an ask goes to a handler.** `AskHarness.ask(agentId, input, recipient)` returns
+  nothing. The handler given to `deliver(..)` is told the recipient and an
+  `org.jwcarman.nessy.harness.AskOutcome`: `Answered`, `Refused` or `Failed`. There is no `Busy` and
+  no `Terminated`, as asks wait their turn and nothing can terminate an agent yet.
+- **Tools and models are Varve's.** A tool is a Varve `Tool`, a `ToolSource`, or a `@ToolMethod`
+  method, and a model is a Varve `InferenceProvider` with `InferenceOptions`. The harness does not
+  take Nessy's `Tool`, so neither does it take the tools of `nessy-tool-mcp`: use
+  `varve-tool-mcp`. Approvers are Nessy's `Approver`, as before.
+- **`Narration` is replaced by `TurnEvent`.** `Narration`, `Narrated`, `NarrationListener`,
+  `NarrationListenerConfig`, `Narrator` and `AgentNarrator` are gone from `nessy-api`. A
+  `TurnListener` hears nine kinds of event, which carry no arguments, results or reasons.
+- **`AgentStories`, `AgentStory` and `StoryProjection` are gone.** Read an agent with
+  `HarnessFactory.turns(type, id)`, and what waits with `HarnessFactory.work()`.
+- **The Odyssey stream carries `TurnEvent`.** `AgentStreams.stream` returns
+  `OdysseyStream<TurnEvent>`, `OdysseyNarrator` is replaced by `OdysseyTurnListener`, and each
+  entry names its kind in `type`. Entries journaled before cannot be read back.
+- **The notebook and the plan are added with `feature(..)`**: `NotebookTools.feature(notebook)` and
+  `PlanTools.feature(plans)`. The methods that made the single tools and ambient sources
+  (`NotebookTools.index`, `remember`, `revise`, `recall`, `forget`, `PlanTools.updatePlan` and
+  `plan`) are gone. The model is shown the index of its notes as state, read when a turn starts.
+- **Nothing saved by the released version is read.** The harness keeps its agents in new tables, and
+  the notebook's table changes. Start with a new database.
+- **No metrics and no traces yet.** `nessy-harness` records neither.
+- **`OutputReader.json` takes `org.jwcarman.specular.TypeRef`**, which is where Codec 0.13.0 has it.
 - **An approval request's facts are now its evidence.** `ApprovalRequest.facts()` and `fact(...)` are
   `evidence()` and `evidence(...)`, and `StoryContent.approvalFacts` is `approvalEvidence`. The same
   goes for the `facts` of `ToolApproved`, `ToolDenied`, `ToolFailed`, `ApprovalDeferred` and
-  `Verdict.Delegate`, and `Risk.FACT` is `Risk.EVIDENCE`. Two changes reach outside Java:
-  - The stored JSON field is `evidence`. Events and effect outcomes stored before are not converted,
-    so recreate the database.
-  - `InputDocumentRenderer.standard(...)` and `authzen(...)` send `evidence` where they sent `facts`. A
-    Rego rule that reads `input.facts` must read `input.evidence`, and one that reads
-    `input.context.facts` must read `input.context.evidence`.
+  `Verdict.Delegate`, and `Risk.FACT` is `Risk.EVIDENCE`. `InputDocumentRenderer.standard(...)` and
+  `authzen(...)` send `evidence` where they sent `facts`, so a Rego rule that reads `input.facts`
+  must read `input.evidence`, and one that reads `input.context.facts` must read
+  `input.context.evidence`.
 - **A `switch` over `Block` outside Nessy needs a `Media` arm.** `Block.Media` joins the sealed
   grammar, so an exhaustive switch (or a visitor) written against it no longer compiles until it
   handles the new case.
@@ -44,30 +68,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`nessy-harness`**, a new module: agent harnesses that keep their agents in Postgres, run on
+  [Pawl](https://github.com/jwcarman/pawl) and talk to models through
+  [Varve](https://github.com/jwcarman/varve). A builder makes one of three kinds: told (with any
+  `BacklogPolicy`), asked, or a subagent that other agents use as a tool. Telling, asking and
+  answering join the caller's transaction, which must be read committed. No work starts before
+  `HarnessFactory.start()`.
+- **Every ask that commits is delivered an outcome**, by a handler that may be called more than once
+  and out of order. `Delivery.key()` is the same each time.
+- **Approvals wait without holding anything.** Answer them with `HarnessFactory.replies()`.
+  `describeAction` writes the line a person reads. A tool call is made once unless its tools are
+  given a policy of their own.
+- **Typed facts.** `facts(..)` gives an agent records that inputs and tools establish and refute.
+  The model is shown them, enrichers turn them into evidence for an approval, `offerWhen` offers a
+  tool by them, and `HarnessFactory.knowledge(..)` reads them.
+- **`TurnListener`** hears the events of a turn as it runs, subagents included.
+- **Features.** A `Customizer<HarnessConfig>` gives one harness, or every one, what a module needs.
+- **`state`, `memory` and `ambient`** add named sections to what the model is shown.
+- **`encryption(..)`** encrypts what is saved, each value bound to its place, which `Saved` names.
+- **A history you can choose.** `HistoryContributor` picks the turns shown and
+  `SummariesContributor` says what is told of the others. The default is
+  `HistoryContributor.capped(100_000)` input tokens. The whole history is stored, and each model
+  call records what it was shown, so that the calls of one turn are shown the same past.
+- **`nessy-summaries`**, a new module: `SummarizedHistory` has a model, or your own `Summarizer`,
+  summarize older turns after a turn ends. It keeps its own tables.
+- **A failed tool result is kept whole**, images and files included, in the new `result` of
+  `AgentEvent.ToolFailed`. The model reads the message, cut to 1,000 characters.
 - **`nessy-core`**, a new artifact: the agent's state machine, commands in and events and effects
-  out, with nothing that runs them. It moved out of `nessy-engine`, which depends on it; package
-  names are unchanged.
-- **`nessy-harness`** (not yet released as part of Nessy's API): `TellHarness`, an agent harness
-  that runs Nessy's core on [Pawl](https://github.com/jwcarman/pawl) and talks to models through
-  [Varve](https://github.com/jwcarman/varve), on Postgres. Inputs are queued in a backlog,
-  approvals may be answered later through `Replies.approve`, a tool call runs once unless its
-  tools are given a policy of their own, and `whenTurnEnds` hears each finished turn. Telling or
-  answering an agent joins the caller's transaction, which must be read committed.
-- **`nessy-harness` chooses what a model sees of the past, through two contributors.** A
-  `HistoryContributor` picks the turns shown, and a `SummariesContributor` says what is told of the
-  others. History alone is set with `history(...)`, and summaries only together with their history.
-  The default is `HistoryContributor.capped(100_000)`: when a call was over 100,000 input tokens,
-  the next turn leaves out the oldest turns, down to about half. The whole history is still stored.
-- **`nessy-harness` records what each model call was shown**, the summaries and the turns included,
-  in the `InferenceRequestManifest` on the event of the reply. Every later call of a turn shows the
-  past that the first one did, also on another server or after a restart.
-- **`nessy-summaries`** (not yet released as part of Nessy's API), a new module for long
-  conversations on `nessy-harness`: `SummarizedHistory` has a model, or your own `Summarizer`, write
-  summaries of older turns after a turn ends, and shows the newer turns whole. It keeps its own
-  tables.
-- **`nessy-harness` keeps a failed tool result whole.** `AgentEvent.ToolFailed` has a new component,
-  `result`, that refers to everything the tool returned, images and files included. The model still
-  reads the message, which is cut to 1,000 characters. `nessy-engine` leaves `result` empty.
+  out, with nothing that runs them. Package names are unchanged.
 - **`Block.Media`** (`mediaType`, base64 `data`, optional `name`): an image or document, legal in
   input and in a tool result. The Anthropic and Bedrock adapters send it as the vendor's image or
   document block, or, for a type or size the model cannot take, a short text note in its place; the
@@ -83,6 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`AgentWork.status` includes the waiting approvals of an agent's subagents**, and each list of
+  waiting approvals has at most 500, the oldest first.
 - **migratory 0.2.0**, which declares itself to [mimeo](https://github.com/jwcarman/mimeo) so a
   test template holds Nessy's tables.
 - **`JdbcBackendAutoConfiguration.NessySchema` carries its `DataSource`**, the database whose

@@ -20,227 +20,314 @@
 
 An agent harness framework for Java.
 
-> **This branch is the next generation of Nessy, and it is not finished.** `nessy-harness` and
-> `nessy-summaries` replace the engine, with [Varve](https://github.com/jwcarman/varve) talking to
-> the models. The old engine, inference adapters, JDBC and in-memory backends, console, Spring Boot
-> starter and most examples are deleted here. The rest of this page and the documentation site
-> describe the released version, on `main`.
+> **This branch is the next generation of Nessy, and it is not finished.** Nothing on it is released.
+> The [documentation site](https://jwcarman.org/nessy/) describes the released version, which is on
+> `main`.
 
-## Read the docs
+An agent type is a harness. It has instructions, a model, tools, and one Postgres database that
+holds its agents. [Varve](https://github.com/jwcarman/varve) talks to the models.
+[Pawl](https://github.com/jwcarman/pawl) runs the work and takes it up again after a restart.
 
-The [documentation site](https://jwcarman.org/nessy/) is the manual:
-concepts, guides, examples, and reference, in one place. This README is just
-the front door: enough to run something real and decide what to install.
-
-## The five-minute example
-
-Two harness doors, and they are peers. `DirectHarness<I, O>.ask` runs a
-turn on the calling thread and hands back an `AskOutcome<O>` — for a caller
-standing there waiting on an answer. `QueuedHarness<I>.tell` returns a
-`TellOutcome` — `Accepted` or `Terminated` — for work nobody is waiting on. Build one once, keep
-it, and ask it things:
-
-```bash
-export ANTHROPIC_API_KEY=...
-```
+## An agent
 
 ```java
-record Add(int left, int right) {}
+public class OrderTools {
 
-class AddTool implements Tool<Add> {
-    public ToolName name() { return new ToolName("add"); }
-    public String description() { return "Adds two integers"; }
-    public Class<Add> inputType() { return Add.class; }
-
-    public Awaited<ToolResult> call(ToolCallRequest<Add> request) {
-        Add input = request.input();
-        return Awaited.ready(ToolResult.ok(new Block.Text(String.valueOf(input.left() + input.right()))));
-    }
-}
-
-CodecFactory codecs = new JacksonCodecFactory(JsonMapper.builder().build());
-DirectBackend backend = new InMemoryDirectBackend(codecs);   // nothing durable
-
-DirectHarnessFactory factory = DefaultDirectHarnessFactory.of(config -> config
-        .backend(backend)
-        .provider(ProviderId.of("anthropic"), AnthropicInferenceProvider.fromEnv()));
-
-DirectHarness<String, String> harness = factory.<String>create(
-        new AgentType("assistant"),
-        config -> config
-                .systemPrompt("You are a terse assistant.")
-                .inference(in -> in.provider("anthropic").model("claude-sonnet-5-5"))
-                .tool(new AddTool()));
-
-AskOutcome<String> outcome = harness.ask(AgentId.random(), "what is 2+2?");
-```
-
-The example needs Java 25 and four dependencies: `nessy-engine`,
-`nessy-backend-inmemory`, `nessy-inference-anthropic` and
-`org.jwcarman.codec:codec-jackson` (version `0.10.0`; the BOM below does not
-manage it). [Getting Started](https://jwcarman.org/nessy/guides/getting-started/)
-has the pom and the imports.
-
-`ask` never throws for anything it understands: a model declining, a turn
-running out of budget or the agent already being busy are `AskOutcome` arms —
-`Answered`, `Refused`, `Failed`, `Busy`, `Terminated` — to branch on, not faults. See
-[The Harness](https://jwcarman.org/nessy/guides/harness/) for the
-queued door, which trades that returned outcome for a backlog and answers
-narrated to listeners.
-
-For a terminal agent, one call does the whole bootstrap: provider, harness and
-loop. It needs `nessy-console` and one provider adapter on the classpath, and
-the conversation stays in memory:
-
-```java
-public static void main(String[] args) {
-    Repl.run(config -> config
-            .systemPrompt("You are a helpful assistant.")
-            .tool(new AddTool())
-            .tool(new SendEmailTool(), binding -> binding
-                    .approver(ConsoleApprover.atTheTerminal())
-                    .action(email -> "Send an email to " + email.to())));
+  @ToolMethod("Looks up the status of an order")
+  public String orderStatus(@Schema(description = "The order number") String order) {
+    return "Order " + order + " has shipped";
+  }
 }
 ```
 
-## Try it
+```java
+InferenceProvider model = AnthropicProvider.of(config -> config.fromEnv());
+InferenceOptions options = InferenceOptions.of("claude-sonnet-5-5");
+PlatformTransactionManager transactions = new DataSourceTransactionManager(dataSource);
+HarnessFactory factory = HarnessFactory.of(dataSource, transactions);
 
-`nessy-examples` has six modules. The ones that talk to a model want an
-OpenAI-compatible endpoint, [LM Studio](https://lmstudio.ai) on `:1234`
-or [Ollama](https://ollama.ai) on `:11434` works and costs nothing, and a
-PostgreSQL to keep the agents in:
+TellHarness<String> support =
+    factory
+        .harness("support")
+        .input(String.class)
+        .instructions("You answer questions about orders.")
+        .inference(model, options)
+        .toolMethods(new OrderTools(), Approver.allow())
+        .build();
 
-```bash
-export NESSY_PROVIDERS_LMSTUDIO_ENABLED=true
-export NESSY_PROVIDER=lmstudio
-export NESSY_MODEL=<a model id your endpoint serves>
-export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/nessy
-export SPRING_DATASOURCE_USERNAME=nessy
-export SPRING_DATASOURCE_PASSWORD=secret
+factory.start();
+
+AgentId customer = AgentId.random();
+support.tell(customer, "Where is order 1138?");
 ```
 
-**`chat-cli`**: a terminal agent with a notebook, a plan and the date as
-ambient background, gated on a tool that asks at the prompt:
+`tell` saves the input and returns. The agent takes its turn on the factory's threads. What was said
+is read back with `factory.turns(new AgentType("support"), customer)`.
 
-```bash
-./mvnw -q -pl :nessy-example-chat-cli -am compile exec:java
+- `dataSource` is Postgres. Nessy and Pawl name their table changelogs in
+  `META-INF/migratory.properties`. In Spring Boot, migratory runs them at startup. Elsewhere, run
+  them yourself.
+- No work starts before `factory.start()`. Close the factory to stop it.
+- `tell` joins your transaction if there is one. It must be read committed.
+- Each parameter of a `@ToolMethod` needs Swagger's `@Schema(description = ..)`, and the code needs
+  compiling with `-parameters`, so that the model is told what to fill in.
+- `AskOutcome` below is `org.jwcarman.nessy.harness.AskOutcome`.
+
+## Told, asked, or a subagent
+
+A **told** agent is the one above. Inputs wait in order. A `backlogPolicy(..)` can merge or drop the
+ones that wait.
+
+An **asked** agent gives every ask its own turn and its own outcome. The ask names a recipient, and
+the harness's handler is told how it turned out.
+
+```java
+record Email(String address) {}
+
+record Quote(String item, int cents) {}
 ```
 
-**`chat-web`**: the same agent as a page, on the queued door. A message
-is told and the request returns. A resumable SSE stream says what the agent
-is doing and when the turn has answered, and the page reads the answer from
-the agent's state. The email tool's approval waits in Nessy, so the page lists it as a
-card and it survives a closed tab or a restart.
+```java
+AskHarness<String, Quote, Email> quotes =
+    factory
+        .harness("quotes")
+        .input(String.class)
+        .instructions("You quote prices.")
+        .inference(model, options)
+        .answer(Quote.class)
+        .deliver(
+            Email.class,
+            (email, outcome) -> {
+              switch (outcome) {
+                case AskOutcome.Answered<Quote> answered -> send(email, answered.value());
+                case AskOutcome.Refused<Quote> _, AskOutcome.Failed<Quote> _ -> apologize(email);
+              }
+            })
+        .build();
 
-```bash
-./mvnw -q -pl :nessy-example-chat-web -am install -DskipTests
-./mvnw -q -pl :nessy-example-chat-web spring-boot:run
+quotes.ask(AgentId.random(), "Ten blue widgets", new Email("pat@example.com"));
 ```
 
-**`mcp`**: a terminal agent whose tools come from somebody else's server.
-It connects to DeepWiki's public MCP endpoint, grants the three tools it
-advertises, and gates the one that spends DeepWiki's own model budget:
+Leave out `answer(..)` for a plain text answer. Try your model first: some local servers stop
+calling tools once they are given the shape of an answer.
 
-```bash
-./mvnw -q -pl :nessy-example-mcp -am compile exec:java
+A **subagent** is an agent that another agent uses as a tool. Make both with the same factory.
+
+```java
+record PriceQuestion(String item, int count) {}
 ```
 
-**`policy`**: the gate as data. A `PolicyApprover` that asks Open Policy
-Agent, so the rules are Rego reviewed by whoever owns the risk rather than
-Java that ships with a release. No model and no key: it runs the real OPA
-binary in a container.
+```java
+Subagent pricing =
+    factory
+        .harness("pricing")
+        .input(PriceQuestion.class)
+        .instructions("You work out prices.")
+        .inference(model, options)
+        .answer(Quote.class)
+        .subagent("get_price", "Works out the price of an order")
+        .build();
 
-```bash
-./mvnw -pl :nessy-example-policy test -Dnessy.excludedGroups=
+TellHarness<String> sales =
+    factory
+        .harness("sales")
+        .input(String.class)
+        .instructions("You sell widgets.")
+        .inference(model, options)
+        .tool(pricing, Approver.allow())
+        .build();
 ```
 
-**`watchman`**: the Spring Boot soak. It lives on a real box, does rounds on
-a timer, proposes remediations it is not allowed to run itself, and waits
-for a person to answer through a page. `nessy-examples/watchman/soak.sh`
-runs it and then **asserts what happened**, including that something
-actually parked.
+The parent's turn waits for the subagent's answer. Nothing is held while it waits.
 
-**`chapter-lab`**: a command-line lab that replays one long recorded
-conversation through the engine under the chapter policy and summariser you
-choose, then asks questions with known answers from the context the engine
-built. Its own README says what it needs and how to run it.
+## Who approves
 
-## Install
+Every tool names an approver. `Approver.allow()` lets each call run. An approver that defers leaves
+the call waiting for a person. `describeAction` writes the line that the person reads.
 
-Every module shares `groupId` `org.jwcarman.nessy` and is published to Maven
-Central.
+```java
+Approver person = request -> Awaited.deferred();
 
-Import the BOM to align versions, then pick the artifacts your application
-actually needs:
-
-```xml
-<dependencyManagement>
-  <dependencies>
-    <dependency>
-      <groupId>org.jwcarman.nessy</groupId>
-      <artifactId>nessy-bom</artifactId>
-      <version>0.8.0</version>
-      <type>pom</type>
-      <scope>import</scope>
-    </dependency>
-  </dependencies>
-</dependencyManagement>
+TellHarness<String> assistant =
+    factory
+        .harness("assistant")
+        .input(String.class)
+        .instructions("You send mail when asked.")
+        .inference(model, options)
+        .toolMethods(
+            new Mailer(), // sendEmail(to)
+            person,
+            tools ->
+                tools.describeAction(
+                    (tool, arguments) -> "Send an email to " + arguments.get("to").asString()))
+        .build();
 ```
 
-Tool and policy authors compile against `nessy-api` alone; adapter authors
-add `nessy-inference-spi`; an application building an agent depends on
-`nessy-engine` plus one provider adapter and one backend.
+Nessy keeps what waits, so the approver saves nothing. Read it, and answer it later, from any server:
 
-| Artifact | What it is for |
+```java
+for (ApprovalRequest request : factory.work().waitingApprovals()) {
+  factory
+      .replies()
+      .approve(
+          request.agentType(),
+          request.agentId(),
+          request.idempotencyKey(),
+          ApprovalResult.approvedBy("pat")); // or ApprovalResult.denied("why")
+}
+```
+
+An approval waits 10 days. Nessy does not check who answers, so guard the endpoint that does.
+
+## Seeing it work
+
+A turn listener hears what happens, on the builder or for every harness:
+
+```java
+.listener(
+    TurnListener.of(
+        l ->
+            l.onToolCallRequested((agentId, event) -> log.info("calls {}", event.toolName()))
+                .onTurnEnded((agentId, event) -> log.info("done {}", agentId))))
+```
+
+An event may be lost or told twice, so nothing should depend on one. For a page in a browser,
+`nessy-narration-odyssey` puts the events on an [Odyssey](https://github.com/jwcarman/odyssey)
+stream that any server can write and a browser can resume:
+
+```java
+AgentType type = new AgentType("support");
+
+// on the builder
+.listener(new OdysseyTurnListener(streams, type))
+
+// in the page's endpoint
+return streams.resume(type, agentId, lastEventId);
+```
+
+`streams` is `new AgentStreams(odyssey, ttl)`.
+
+## Features
+
+A feature gives a harness everything an optional module needs. Give it to one harness:
+
+```java
+.feature(NotebookTools.feature(new JdbcNotebook(dataSource, type, codecs)))
+.feature(PlanTools.feature(new JdbcPlans(dataSource, type, codecs)))
+.feature(SummarizedHistory.with(dataSource, transactions, model, options).feature())
+```
+
+`type` is the harness's `AgentType`, and `codecs` is a
+[Codec](https://github.com/jwcarman/codec) `CodecFactory`, such as `JacksonCodecFactory`.
+
+Or to every harness, before the first `harness(..)`:
+
+```java
+factory.feature(
+    config -> config.ambient("today", (agentId, turn) -> LocalDate.now().toString()));
+```
+
+A feature is a `Customizer<HarnessConfig>`, so yours can add tools, listeners, and the rest.
+
+## What the model is shown
+
+Besides the instructions and the conversation, you can add named sections:
+
+```java
+.state("account", (agentId, turn) -> accounts.summary(agentId))
+.memory("similar", (agentId, turn) -> search.closeTo(turn.input()))
+.ambient("now", (agentId, turn) -> Instant.now().toString())
+```
+
+| | For | Read |
+|---|---|---|
+| `state` | how things stand | once, when a turn starts |
+| `memory` | what is recalled because it bears on the input | once, when a turn starts |
+| `ambient` | what merely happens to be so | before every model call |
+
+The history is capped at 100,000 input tokens unless `history(..)` says otherwise. `nessy-summaries`
+summarizes the turns that fall out. The whole history stays stored. An agent can also keep typed
+facts, with `facts(..)`: tools establish them, and the model and the approvers read them.
+
+## Encryption
+
+`encryption(..)` encrypts what is saved about a harness's agents. With `EnvelopeCodec` from
+`org.jwcarman.codec:codec-crypto`, and a `DataKeyProvider` of your own:
+
+```java
+BoundCodecFactory<Saved, byte[]> encryption =
+    EnvelopeCodec.builder(keys).buildBoundFactory(Saved::toBytes);
+
+factory.feature(config -> config.encryption(encryption)); // every harness
+
+// or on one harness's builder
+.encryption(encryption)
+```
+
+It does not reach everything:
+
+- A notebook's or a plan's own store takes a `CodecFactory`. Give it one that encrypts.
+- Odyssey's streams are saved by Substrate. Add `substrate-crypto` and set its
+  `substrate.crypto.shared-key` property. It has its own key.
+- Ids, agent types, tool names and counts stay readable.
+- A hash of each piece of plain content is saved beside it. Somebody who can read the database can
+  use it to confirm a guess of the content.
+
+## Outcomes
+
+What an application that asks must know:
+
+- A handler may be called more than once for one outcome. `Delivery.key()` is the same each time, so
+  use it to spot a repeat:
+
+  ```java
+  .deliver(
+      Email.class,
+      (email, outcome, delivery) -> outbox.sendOnce(delivery.key(), email, outcome))
+  ```
+
+- Outcomes can arrive out of order. One that is being tried again does not hold up the next.
+- A handler that throws is called again. It has 10 minutes. It is given up on after 100,000 tries or
+  a year, which is logged as an error, and the recipient is kept.
+- A recipient is a record, or a sealed interface of records. It is saved with the input as plain
+  JSON unless you encrypt. Put an address or an id in it, never a password or a token.
+
+## Examples and modules
+
+- [`chat-web`](nessy-examples/chat-web/README.md): a chat page on a told agent, with approvals, a
+  notebook, a plan, summaries and a resumable stream. Its README says which model it expects.
+
+  ```bash
+  ./mvnw -q -pl :nessy-example-chat-web -am install -DskipTests
+  ./mvnw -q -pl :nessy-example-chat-web spring-boot:run
+  ```
+
+- [`policy`](nessy-examples/policy/README.md): an approver that asks Open Policy Agent. It needs
+  Docker and no model.
+
+To use this branch, build it with Java 25 (`./mvnw install -DskipTests`), then depend on
+`org.jwcarman.nessy:nessy-harness:0.9.0-SNAPSHOT` and one Varve provider, such as
+`org.jwcarman.varve:varve-anthropic:0.1.0`.
+
+| Module | What it is for |
 |---|---|
-| `nessy-api` | the shared vocabulary: `Tool`, `Approver`, `Awaited`, blocks, `NarrationListener`, `AskOutcome` |
-| `nessy-inference-spi` | adapter authors: `InferenceProvider` |
-| `nessy-backend-spi` | backend authors: `DirectBackend`, `QueuedBackend`, `Chapters` for an agent's closed chapters, and `Leases` for work that must run once across processes |
-| `nessy-backend-jdbc` | one PostgreSQL `DataSource` behind either door, with its tables as a migratory changelog |
-| `nessy-backend-inmemory` | the same stores with nothing behind them but the process |
-| `nessy-core` | the agent's state machine: commands in, events and effects out |
-| `nessy-engine` | the two doors' factories, and what runs behind them |
-| `nessy-inference-anthropic`, `nessy-inference-openai`, `nessy-inference-gemini`, `nessy-inference-bedrock` | the provider adapters; the OpenAI module speaks Chat Completions and the Responses API, and reaches every OpenAI-compatible endpoint |
-| `nessy-console` | terminal applications: `Repl.run` |
-| `nessy-spring-boot-starter` | the one dependency a Boot application adds; no code of its own |
-| `nessy-spring-boot-autoconfigure` | the beans, the `nessy.*` properties, and every optional module's auto-configuration |
-| `nessy-prompt`, `nessy-prompt-spring`, `nessy-prompt-mustache` | prompts as templates, and two engines |
-| `nessy-embedding-spi`, `nessy-embedding-openai`, `nessy-embedding-gemini`, `nessy-embedding-bedrock`, `nessy-embedding-voyage` | text into vectors: the `Embedder` seam, and four embedders; the OpenAI one reaches any OpenAI-compatible endpoint |
-| `nessy-memory-notebook` | notes an agent keeps and recalls by heading |
-| `nessy-planning` | the Planning pattern: a plan an agent writes and works through across turns |
-| `nessy-narration-odyssey` | agent events as resumable streams, for a browser |
-| `nessy-approval-risk` | the risk gate: two thresholds with a person in between |
-| `nessy-approval-policy` | deciding a tool call by policy: approve, deny, or delegate |
-| `nessy-approval-policy-opa` | an engine backed by Open Policy Agent |
-| `nessy-tool-mcp` | importing a remote MCP server's tools |
+| `nessy-harness` | the harness: tell, ask, subagents, approvals, facts, listeners |
+| `nessy-summaries` | summaries of long conversations |
+| `nessy-memory-notebook` | notes an agent keeps and recalls |
+| `nessy-planning` | a plan an agent writes and works through |
+| `nessy-narration-odyssey` | turn events as resumable streams, for a browser |
+| `nessy-api` | the shared types, such as `AgentId`, `Approver` and `BacklogPolicy` |
+| `nessy-core`, `nessy-backend-spi` | the agent's state machine and what it records |
+| `nessy-approval-risk`, `nessy-approval-policy`, `nessy-approval-policy-opa` | approvers: by risk, by policy, by Open Policy Agent |
+| `nessy-prompt`, `nessy-prompt-spring`, `nessy-prompt-mustache` | prompts as templates |
+| `nessy-embedding-spi`, `-openai`, `-gemini`, `-bedrock`, `-voyage` | text into vectors |
+| `nessy-inference-spi`, `nessy-tool-mcp` | the released engine's model and MCP tool types; `nessy-harness` does not take them |
+| `nessy-bom` | versions; it does not yet list `nessy-harness` or `nessy-summaries` |
 
-## What Nessy gives you
+For the tools of an MCP server, use Varve's `varve-tool-mcp` with
+`.toolSource(McpToolSource.of(client), approver)`.
 
-| Capability | Site page |
-|---|---|
-| Agent as scope: one lock per id, durable state instead of a live instance | [Agent as Scope](https://jwcarman.org/nessy/concepts/agent-as-scope/) |
-| Durable computation: effects as rows, deadlines as columns, recovery without a sweep | [Durable Computation](https://jwcarman.org/nessy/concepts/durable-computation/) |
-| Tools: structured calls, typed inputs, and deferring to the world | [Tools](https://jwcarman.org/nessy/concepts/tools/) |
-| Authorization: approvers, answering a waiting call, and describing what a person is consenting to | [Authorization](https://jwcarman.org/nessy/concepts/authorization/) |
-| Risk: an assessment over the NIST SP 800-30 matrix, and two thresholds with a person in between | [Authorization](https://jwcarman.org/nessy/concepts/authorization/#gating-on-risk) |
-| Context: six strata, from instructions to ambient, history cut into summarised chapters, and keeping the cache | [Context](https://jwcarman.org/nessy/concepts/context/) |
-| Memory: what an agent recalls, memory and state sources, notes, and embeddings | [Memory](https://jwcarman.org/nessy/concepts/memory/) |
-| Planning: a plan the model holds, and the family of patterns to come | [Planning](https://jwcarman.org/nessy/concepts/planning/) |
-| Storage: a table per thing, a codec seam for encryption, every model call on record | [Storage](https://jwcarman.org/nessy/concepts/storage/) |
-| Providers: four adapter modules, both OpenAI shapes, every OpenAI-compatible endpoint, and thinking as a provider setting | [Providers](https://jwcarman.org/nessy/guides/providers/) |
-| Prompts: a system prompt fixed at build, as a template with holes and variables for the values | [Prompts](https://jwcarman.org/nessy/guides/prompts/) |
-| Narration: listeners, the builder, and streams a browser can resume | [Narration](https://jwcarman.org/nessy/guides/narration/) |
-| MCP: import a remote server's tools as ordinary tools | [MCP Clients](https://jwcarman.org/nessy/guides/mcp-clients/) |
-| The harness: two doors, kept not closed; outcomes, coalescing, and approval desks | [The Harness](https://jwcarman.org/nessy/guides/harness/) |
-| Trajectories: a deterministic behavioral fingerprint on every completed turn, and behavior across turns as a query | [Trajectories](https://jwcarman.org/nessy/concepts/trajectories/) |
-| Observability: GenAI semantic conventions, traces that cross the outbox, and the record | [Observability](https://jwcarman.org/nessy/guides/observability/) |
-| Spring Boot: a harness and every optional module from `nessy.*` properties and beans | [Spring Boot](https://jwcarman.org/nessy/guides/spring-boot/) |
-
-## Roadmap
-
-Where this is all headed lives in [ROADMAP.md](ROADMAP.md): memory that
-learns, planning that replans, delegation that scales, and the road to a
-first release.
+[ROADMAP.md](ROADMAP.md) says where Nessy is headed.
 
 ## Contributing
 
