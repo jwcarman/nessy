@@ -274,18 +274,19 @@ What an agent does can be watched as it happens, on agents that are asked and ag
 handlers for the events it names. Several handlers for one event run in the order they were added. `async()`
 gives a listener a thread of its own for each event, and then order is not kept.
 
-`TurnEvent` is a sealed interface of nine records:
+`TurnEvent` is a sealed interface of nine records. Each has the id of its turn, `turnId()`, as its first
+component, which the table leaves out:
 
 | | |
 |---|---|
-| `TurnStarted(turnId)` | a turn began |
+| `TurnStarted` | a turn began |
 | `ModelCalled` | a model call began, one made again included: a new draft |
 | `TextDelta(text)`, `ThinkingDelta(text)` | words as they come; thinking only where the vendor sends it |
 | `ToolCallRequested(callId, toolName)` | the model asked for a tool |
 | `ApprovalRequested(callId, toolName)` | the call waits for somebody to decide |
 | `ToolCallCompleted(callId, toolName, failed)` | the call is over; a denial is a failure |
-| `SubagentEvent(callId, event)` | an event of the subagent that the call went to, however deep |
-| `TurnEnded(turnId)` | the turn is over, however it ended |
+| `SubagentEvent(callId, event)` | an event of the subagent that the call went to, however deep. Its turn is the parent's, and the event inside has the subagent's |
+| `TurnEnded` | the turn is over, however it ended |
 
 - **Events say what happened and no more.** Apart from the deltas they carry no content: no arguments, results,
   inputs or reasons. Those are in the saved turn.
@@ -294,8 +295,8 @@ gives a listener a thread of its own for each event, and then order is not kept.
 - The code that does a thing tells it: the task that calls the model, asks the approver or runs the tool. No
   task is saved to tell a listener. So a page may hear of a call just before it is saved.
 - `TurnStarted` and `TurnEnded` are told once the turn's start and end are saved, so a page that hears
-  `TurnEnded` can read the finished turn. One turn's end may be heard after the next one's start, so both say
-  which turn.
+  `TurnEnded` can read the finished turn. One turn's end may be heard after the next one's start, and
+  the turn's id tells them apart.
 - `ApprovalRequested` is told once `work()` lists the approval, so a page that hears it can read what waits.
 - A listener that throws is logged, and the others still hear. It fails no turn.
 - `.listener(..)` may be called more than once. Those of `HarnessConfig` hear every harness, and an agent's own
