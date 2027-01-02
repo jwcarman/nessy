@@ -386,39 +386,70 @@ All forms of `tools(..)` go. `HarnessConfig` has `tool(Tool, Approver)`, `toolSo
 
 ### Task 8: The root codec, and what an application adds to it
 
-**Waits** for Codec 0.13.0 and the Pawl after 0.4.0 on Maven Central, and for the change the spec marks.
+**Waits** for Codec 0.13.0 and the Pawl after 0.4.0 on Maven Central.
 
 Done after Task 5 and before Task 6.
 
-**Files:** create `Codecs.java` (package-private: the root and the transform of one agent type) and `StorageTransformTest.java`. Modify `StoredJson.java`, `HarnessFactory.java`, `Contents.java`, `Changes.java`, `Facts.java`, `Backlog.java`, `Owed.java`, `ApprovalTasks.java`, `CallRecords.java`, `CallRecipient.java`, `RecordFamily.java`, and `nessy-summaries` if it saves bytes.
+**Files:** create `Codecs.java` (package-private: the root and the encryption of one agent type) and `EncryptionTest.java`. Modify `StoredJson.java`, `HarnessFactory.java`, `Contents.java`, `Changes.java`, `Facts.java`, `Backlog.java`, `Owed.java`, `ApprovalTasks.java`, `CallRecords.java`, `CallRecipient.java`, `RecordFamily.java`, and `nessy-summaries` if it saves bytes.
 
 **Interfaces:**
 
 ```java
 // HarnessBuilder.Settings and HarnessConfig. Given twice on one agent, it is refused, as history is.
-Settings<I, F> storageTransform(Codec<byte[]> transform);
-HarnessConfig storageTransform(Codec<byte[]> transform);
+Settings<I, F> encryption(BoundCodecFactory<? super Saved, byte[]> encryption);
+HarnessConfig encryption(BoundCodecFactory<? super Saved, byte[]> encryption);
+
+public sealed interface Saved { String agentType(); UUID agentId(); default byte[] toBytes(); }   // records as in the spec
 ```
 
-- Codecs are no longer static fields. Each agent type has its own, made of the root and its transform. Pawl takes its codecs when it is made and not for each state machine, so an agent type with a transform needs a `Pawl` of its own on the same backend, or whatever else gives its machines their codecs. Say in the report what that costs in threads and queries.
+- Codecs are no longer static fields. Each agent type has the root and its own encryption.
+- One `Pawl` for the factory, with an `encryption(..)` that finds the agent type by the state machine's name, those for deliveries and for work after turns included, and turns Pawl's `Saved` into ours. An agent type without encryption is written as it is.
+- `toBytes()` joins its parts each after its length, beginning with a fixed name for the record, as Pawl's does. Its bytes are pinned by a test.
 - What a parent saves in its subagent's rows, the input and the call to answer, is written with the subagent's.
-- `Contents` hashes the root's bytes and stores the transformed ones, as `main`'s `JdbcDirectBackend` and `StorageCodecs` do. Whatever compares facts by their bytes compares the root's.
+- `Contents` hashes the root's bytes and stores the encrypted ones, as `main`'s `JdbcDirectBackend` and `StorageCodecs` do with a transform. Whatever compares facts by their bytes compares the root's.
 - A `TransientCodecException` is never "unusable" or "unreadable": the work is tried again, as for a database that is down.
 - The `SIMPLE_NAME` mixin for `AgentState` in `StoredJson` is replaced by a fixed name for each state, lower case with hyphens, given there. `nessy-core` does not change.
 
-- [ ] **Step 1: Write the failing tests** (`container`), with a transform that writes different bytes each time, such as AES-GCM with a random nonce from the JDK:
+- [ ] **Step 1: Write the failing tests** (`container`), with codec-crypto's `EnvelopeCodec` and a local key:
 
 ```java
-@Test void everything_an_agent_does_works_with_a_transform()                 // told, asked, subagent, approval with evidence, facts, backlog, restart
+@Test void everything_an_agent_does_works_when_encrypted()                 // told, asked, subagent, approval with evidence, facts, backlog, restart
 @Test void no_saved_bytes_can_be_read_without_it()                            // every BYTEA column of every nessy_ and pawl_ table: a marker word used in each place is found nowhere
 @Test void a_parent_and_its_subagent_can_have_different_ones()
+@Test void bytes_moved_to_another_row_or_agent_are_refused()                  // for each record of Saved
+@Test void no_two_things_saved_have_the_same_bytes_to_belong_to()
 @Test void the_same_content_is_saved_once()
 @Test void the_same_fact_is_established_once()
-@Test void a_transform_that_is_down_for_a_while_loses_no_work()
-@Test void no_name_of_a_class_is_saved()                                      // without a transform: no saved bytes hold the simple name of a state, task, fact or recipient class of the harness
+@Test void a_key_service_that_is_down_for_a_while_loses_no_work()
+@Test void no_name_of_a_class_is_saved()                                      // without encryption: no saved bytes hold the simple name of a state, task, fact or recipient class of the harness
 ```
 
 - [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat!: an application can encrypt what is saved, and no class name is`
+
+---
+
+### Task 9: Every id is a UUID that Nessy makes
+
+Done right after Task 3 and before Task 7. No number ever comes from the database.
+
+**Files:** modify `0001-create-tables.xml`, `0002-create-fact.xml` and `0006-create-owed.xml` of the harness and `0001-create-tables.xml` of `nessy-summaries` in place (databases are recreated), `Backlog.java`, `Owed.java`, `Facts.java`, `SummaryStore.java`, and whatever reads them.
+
+- `nessy_backlog.seq` becomes `id UUID`, `nessy_fact.id` and `nessy_summary.id` become `UUID`, `folded_into` becomes `UUID`. No `autoIncrement` is left, and no `RETURNING` of an id.
+- `nessy_owed` gets `input_id UUID NOT NULL`, the id of the input its recipient came with.
+- Ids are UUIDs of version 7 from `java-uuid-generator`, already managed in the root pom, made by one shared generator that is in order within a millisecond: `Generators.timeBasedEpochGenerator()`, not the one that is random within it. One package-private place makes them.
+- The backlog is ordered by `id`. Facts are ordered by `established_at, id`.
+- `IdempotencyKey.of(UUID.randomUUID())` in `AgentTasks` stays.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```java
+@Test void no_table_makes_its_own_ids()                        // no identity column and no sequence in the schema, for every nessy_ table
+@Test void inputs_told_within_one_millisecond_are_taken_in_order()   // 1,000 told at once by one caller
+@Test void facts_of_one_event_are_read_in_the_order_they_were_established()
+@Test void an_owed_outcome_knows_the_input_it_came_with()
+```
+
+- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat!: every id is a UUID made here`
 
 ---
 

@@ -108,7 +108,7 @@ rule out did not compile.
 | `facts(type, ...)` | Opens `fromInput` and `shownAs`, which do what `factsFromInput` and `knowledgeRenderer` do today. Offered only between the input and the instructions, since the settings after it are typed to the facts. |
 | `instructions(text)` | Needed, and not blank. |
 | `tool`, `toolSource`, `toolMethods` | What the agent can use. See Tools. |
-| other settings | `inference`, `enricher`, `history`, `turnPolicy` and `listener`, as they are today. `storageTransform` is new: see How things are saved. |
+| other settings | `inference`, `enricher`, `history`, `turnPolicy` and `listener`, as they are today. `encryption` is new: see How things are saved. |
 | `build()` | Makes and registers the harness. Nothing exists before it. Calling it twice fails, since the name is then taken. |
 
 What the compiler cannot know is still checked by `build()`: a model is set here or for every harness, the
@@ -261,27 +261,51 @@ two uses never shared more than their set-up.
 
 ## How things are saved
 
-**Being changed:** `storageTransform(Codec<byte[]>)` below becomes a `BoundCodecFactory<.., byte[]>` of Codec
-0.13.0, as in Pawl's `encryption(..)`, so that bytes moved to another agent are refused. The type that says
-what a value belongs to is still to be agreed.
+### Ids
+
+Every row Nessy saves has a UUID that Nessy makes before it is written, of version 7, so ids made later sort
+later. No id ever comes from the database.
+
+- Inputs that wait are taken in the order of their ids. Ids made on one server are always in order. Two inputs
+  told to one agent on two servers at nearly the same moment are ordered by those servers' clocks.
+- Facts are read in the order of the event each was established at, and then of their ids. No clock matters,
+  because the facts of one event are saved together.
+
+### The codec
 
 Nessy makes the root codec. It knows how every one of its types is written, and names each with a fixed
 name, the agent's own state included, so none of its classes' names is ever saved. An application cannot
 replace it.
 
-An application adds to it what should happen to the bytes afterwards, such as encryption or compression:
+An application may add encryption, which is given what each value belongs to:
 
 ```java
 factory.harness("claims")
     ...
-    .storageTransform(envelope)   // a Codec<byte[]>
+    .encryption(EnvelopeCodec.builder(keys).buildBoundFactory(Saved::toBytes))
 ```
 
+It is a `BoundCodecFactory<? super Saved, byte[]>`, of Codec 0.13.0. `Saved` is Nessy's own sealed interface,
+with a record for each thing that is saved. Each has the agent's type and id, and what else tells its row from
+any other:
+
+| Record | What else |
+|---|---|
+| `Input` | the input's id |
+| `Recipient` | the id of the input it came with, which stays the same when its turn begins |
+| `Content` | the hash of the content |
+| `Fact` | the fact's id |
+| `Evidence` | the key of the call that waits for approval |
+| `Summary` | the summary's id |
+| `Event`, `Snapshot`, `Task` | which of the agent's state machines, and the version or the task's id |
+
+- `toBytes()` is different for any two things saved, and never changes, because what was encrypted with it is
+  only read with it. A value moved to another row is refused.
+- The last three stand for what Pawl keeps. Pawl's own `Saved` is turned into them and never shown, and one
+  `Pawl` serves every agent, each with its own encryption.
 - It is a setting like the others, so it can be given to one agent or, with the settings for every harness, to
   all of them. An agent's own replaces that one.
 - A subagent has its own. What its parent asks it is saved with the subagent's, and not with the parent's.
-- It is applied with `Codec.andThen` to everything saved as bytes: inputs, recipients, facts, content,
-  evidence, summaries, and the state and tasks Pawl keeps.
 - Whatever compares or hashes saved bytes does so before it is applied, since encrypting one thing twice
   gives different bytes. A hash of plain content can still confirm a guess of it.
 - Ids, agent types, tool and call ids and counts stay readable columns.
@@ -340,7 +364,8 @@ James has said yes to all of these.
 6. `FactsConfig<I, F>`, which has `fromInput` and `shownAs`.
 7. `HarnessConfig` loses its type parameters. It keeps only what suits every agent, and is what the
    settings for every harness are given.
-8. `storageTransform(Codec<byte[]>)`, on the builder and on `HarnessConfig`.
+8. `encryption(BoundCodecFactory<? super Saved, byte[]>)`, on the builder and on `HarnessConfig`, and the
+   sealed interface `Saved` with its records.
 9. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
 
