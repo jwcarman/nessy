@@ -402,6 +402,10 @@ any other:
 - A subagent has its own. What its parent asks it is saved with the subagent's, and not with the parent's.
 - Whatever compares or hashes saved bytes does so before it is applied, since encrypting one thing twice
   gives different bytes. A hash of plain content can still confirm a guess of it.
+- Every payload is saved through Codec, in the optional modules too. What keeps something of an agent's history
+  gets the agent's encryption from `PastTurns.encryption()`, so that it is set once. Summaries do this.
+- Streams are saved by Substrate, through the Codec it is given. They are encrypted there, for example with
+  `substrate-crypto`, and not by this setting.
 - Ids, agent types, tool and call ids and counts stay readable columns.
 - A value it cannot read for the moment, as when a key service is down, is tried again and is not taken for
   one that can never be read.
@@ -466,6 +470,7 @@ James has said yes to all of these.
    settings. `ToolContexts` goes from the public API.
 11. `SequencedMap<TurnId, Turn> HarnessFactory.turns(AgentType, AgentId)` and `HarnessFactory.work()`.
 12. `describeAction(BiFunction<ToolDescriptor, JsonNode, String>)` on `ToolsConfig`.
+13. `BoundCodecFactory<Saved, byte[]> PastTurns.encryption()`.
 
 ## What this does to the starter
 
