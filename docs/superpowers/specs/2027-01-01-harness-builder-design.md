@@ -608,8 +608,11 @@ Against real Postgres with a scripted model, as the harness's tests are.
 - Several recipients for one ask, each with its own delivery.
 - The ready-made policy approver of the released version.
 - A test that changes the model partway through a history.
-- Metrics and traces of turns, model calls and tool calls, as the released version has, after the starter and
-  before this replaces it. They also show how often a step fails and is made again, such as for want of a key.
+- Metrics and traces, as the released version has, after the starter and before this replaces it. Wired in as Pawl
+  does it, with `.observations(ObservationRegistry)` and no wrappers, and nothing reported without one. Each library
+  reports what it does itself: Varve's providers the model calls with their usage, Pawl the tasks and how often they
+  are made again, which it does already, and `HarnessFactory` the turns, tool calls, approvals, refused turns and
+  what waits. The factory passes its registry on to its `Pawl`. Varve's part is work in Varve.
 
 ## Left to the builder
 
