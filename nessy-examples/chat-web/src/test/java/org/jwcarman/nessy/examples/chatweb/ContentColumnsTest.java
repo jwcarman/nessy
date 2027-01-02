@@ -32,7 +32,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Every table Nessy creates, as this application sees them: the harness's and the summaries'.
+ * Every table Nessy creates, as this application sees them: the harness's, the summaries', the
+ * notebook's and the plan's.
  *
  * <p>The guard is an allowlist of the columns that may be text, rather than a list of the columns
  * that must be bytes. A new content column added as {@code TEXT} is not on the list, so the test
@@ -64,6 +65,15 @@ class ContentColumnsTest {
           "nessy_backlog.agent_type",
           "nessy_content.agent_type",
           "nessy_fact.agent_type",
+          "nessy_note.agent_type",
+          "nessy_plan_task.agent_type",
+          // The agent's id, which the notes and the plan are kept by.
+          "nessy_note.agent_id",
+          "nessy_plan_task.agent_id",
+          // A note's minted id, which is how the model names it back.
+          "nessy_note.note_id",
+          // A fixed word for where a task stands.
+          "nessy_plan_task.status",
           "nessy_owed.agent_type",
           "nessy_subagent_call.agent_type",
           "nessy_summarized.agent_type",
@@ -135,7 +145,10 @@ class ContentColumnsTest {
             "nessy_backlog.recipient",
             "nessy_content.body",
             "nessy_fact.body",
+            "nessy_note.body",
+            "nessy_note.hook",
             "nessy_owed.recipient",
+            "nessy_plan_task.title",
             "nessy_summary.body");
   }
 }

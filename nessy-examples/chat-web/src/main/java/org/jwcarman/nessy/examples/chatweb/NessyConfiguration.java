@@ -40,9 +40,9 @@ class NessyConfiguration {
   private static final TtlPolicy KEPT =
       new TtlPolicy(Duration.ofDays(1), Duration.ofDays(1), Duration.ofHours(1));
 
-  /** What Substrate writes the streams with. */
+  /** What the streams, and the agent's notes and plans, are written with. */
   @Bean
-  CodecFactory substrateCodecs(JsonMapper mapper) {
+  CodecFactory codecs(JsonMapper mapper) {
     return new JacksonCodecFactory(mapper);
   }
 

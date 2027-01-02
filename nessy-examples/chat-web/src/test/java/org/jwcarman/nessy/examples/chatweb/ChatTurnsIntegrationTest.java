@@ -138,6 +138,26 @@ class ChatTurnsIntegrationTest {
   }
 
   @Test
+  void the_notebook_and_plan_tools_are_offered_once_each() {
+    ChatClient chat = chat();
+    String agentId = UUID.randomUUID().toString();
+    assertThat(chat.say(agentId, "what can you do")).isEqualTo(202);
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() -> assertThat(chat.state(agentId).texts()).contains("Noted."));
+
+    InferenceContext asked =
+        SHOWN.stream()
+            .filter(context -> "what can you do".equals(ScriptedProvider.said(context)))
+            .findFirst()
+            .orElseThrow();
+
+    assertThat(asked.tools())
+        .extracting(ToolDescriptor::name)
+        .containsOnlyOnce("remember", "revise", "recall", "forget", "update_plan", "days_until");
+  }
+
+  @Test
   void messages_sent_during_a_turn_are_batched_into_one_turn_in_the_order_they_arrived() {
     ChatClient chat = chat();
     String agentId = UUID.randomUUID().toString();

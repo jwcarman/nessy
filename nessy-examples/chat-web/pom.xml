@@ -63,6 +63,16 @@
     </dependency>
     <dependency>
       <groupId>org.jwcarman.nessy</groupId>
+      <artifactId>nessy-memory-notebook</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.nessy</groupId>
+      <artifactId>nessy-planning</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.nessy</groupId>
       <artifactId>nessy-narration-odyssey</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -71,7 +81,7 @@
       <groupId>org.jwcarman.substrate</groupId>
       <artifactId>substrate-postgresql</artifactId>
     </dependency>
-    <!-- The CodecFactory that Substrate writes the streams with. -->
+    <!-- The CodecFactory that the streams, the notes and the plans are written with. -->
     <dependency>
       <groupId>org.jwcarman.codec</groupId>
       <artifactId>codec-jackson</artifactId>

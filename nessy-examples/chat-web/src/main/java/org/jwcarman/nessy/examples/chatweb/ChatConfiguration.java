@@ -19,14 +19,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
+import org.jwcarman.codec.CodecFactory;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.BacklogPolicy;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.TellHarness;
+import org.jwcarman.nessy.memory.notebook.JdbcNotebook;
+import org.jwcarman.nessy.memory.notebook.NotebookTools;
 import org.jwcarman.nessy.narration.odyssey.AgentStreams;
 import org.jwcarman.nessy.narration.odyssey.OdysseyTurnListener;
+import org.jwcarman.nessy.planning.JdbcPlans;
+import org.jwcarman.nessy.planning.PlanTools;
 import org.jwcarman.nessy.summaries.SummarizedHistory;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.InferenceProvider;
@@ -35,7 +40,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
 
-/** The chat agent: a date tool, and an email tool that a person has to approve. */
+/**
+ * The chat agent: a date tool, an email tool that a person has to approve, a notebook and a plan.
+ */
 @Configuration(proxyBeanMethods = false)
 class ChatConfiguration {
 
@@ -58,6 +65,9 @@ class ChatConfiguration {
    * <p>A long conversation is summarized, by the same model, so that a call's input stays under
    * {@code chat.history-tokens}.
    *
+   * <p>The notebook and the plan are features of their modules: each adds its tools and what the
+   * model is shown of it. The model keeps both for itself, so neither waits for a person.
+   *
    * @param providers a provider for each service under {@code varve.providers}, by name
    * @param providerName which of them answers
    */
@@ -67,6 +77,7 @@ class ChatConfiguration {
       DataSource dataSource,
       PlatformTransactionManager transactions,
       AgentStreams streams,
+      CodecFactory codecs,
       Map<String, InferenceProvider> providers,
       ChatTools.Email email,
       @Value("${chat.provider}") String providerName,
@@ -100,6 +111,8 @@ class ChatConfiguration {
                             arguments.get("subject").asString(),
                             arguments.get("body").asString())))
         .feature(summarized.feature())
+        .feature(NotebookTools.feature(new JdbcNotebook(dataSource, TYPE, codecs)))
+        .feature(PlanTools.feature(new JdbcPlans(dataSource, TYPE, codecs)))
         .listener(new OdysseyTurnListener(streams, TYPE))
         .backlogPolicy(together())
         .build();

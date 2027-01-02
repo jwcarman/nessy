@@ -32,6 +32,15 @@ once, and `send_email`, which a person approves. `toolMethods` gives each to the
 agent with its approver, and `describeAction` writes the line a person reads
 before approving an email.
 
+**A notebook and a plan** come from `nessy-memory-notebook` and `nessy-planning`,
+each installed with one `feature(..)` line in `ChatConfiguration`. The model
+keeps notes with `remember`, `revise`, `recall` and `forget`, and its task list
+with `update_plan`. Neither waits for a person, as both change only what the
+agent keeps for itself. The model is shown an index of its notes, as it was when
+the turn started, and its plan as it stands before each call. Both are kept per
+conversation, in the database, so a new chat has neither. The page shows them
+only as the tool chips of the turn that used them.
+
 **Messages sent while the agent is working are batched.** They wait in the
 agent's queue and are given to it together, as one message: joined with a blank
 line, in the order they arrived, and answered in one turn
@@ -234,10 +243,8 @@ appear. Close the tab and open it again: the card is still there.
 
 ## What it does not do
 
-**It has no notebook and no plan.**
-
-**It needs Postgres.** Agents, their turns, what waits for a person and the
-streams are all rows. The `docker-compose.yml` beside this README runs the
+**It needs Postgres.** Agents, their turns, their notes and plans, what waits for
+a person and the streams are all rows. The `docker-compose.yml` beside this README runs the
 database the defaults point at (`localhost:5432/nessy`, user `nessy`, password
 `nessy`); `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and
 `SPRING_DATASOURCE_PASSWORD` point it somewhere else.
