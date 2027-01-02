@@ -15,106 +15,67 @@
  */
 package org.jwcarman.nessy.planning;
 
-import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.Objects;
-import org.jwcarman.nessy.api.AmbientSource;
-import org.jwcarman.nessy.api.Awaited;
+import org.jspecify.annotations.Nullable;
+import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Customizer;
-import org.jwcarman.nessy.api.HarnessConfig;
-import org.jwcarman.nessy.api.block.Block;
-import org.jwcarman.nessy.api.tool.Tool;
-import org.jwcarman.nessy.api.tool.ToolCallRequest;
-import org.jwcarman.nessy.api.tool.ToolName;
-import org.jwcarman.nessy.api.tool.ToolResult;
+import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.harness.HarnessConfig;
+import org.jwcarman.nessy.harness.ToolContext;
+import org.jwcarman.varve.Block;
+import org.jwcarman.varve.ToolResult;
+import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The one verb a model uses on its plan, and the stage that keeps the plan in front of it.
+ * The plan on an agent: the one tool a model keeps its plan with, {@code update_plan}, and the plan
+ * in the ambient it is shown.
  *
  * <p><b>Wholesale replacement, not CRUD.</b> The model sends the ENTIRE task list every time
- * anything changes. That is the shape models are trained on, and it is the one that survives this
- * engine: a durable re-drive executes at-least-once, and a replayed wholesale write stores the
- * identical list — idempotent by construction, with no task ids to keep straight and no merge to
- * get wrong. An empty list clears the plan.
+ * anything changes. That is the shape models are trained on, and it survives a call that is made
+ * again: a replayed wholesale write stores the identical list, with no task ids to keep straight
+ * and no merge to get wrong. An empty list clears the plan.
  *
- * <p>Note the contrast with the notebook next door, which mints ids. Neither is a style choice: a
- * plan is small enough to resend whole, so replacement is atomic and replay-safe; a notebook is
- * not, so it needs addressable notes and pays for them by having to say which one it means.
+ * <p>The notebook mints ids, and a plan does not. A plan is small enough to resend whole, so
+ * replacement is atomic and safe to repeat; a notebook is not, so it needs addressable notes.
  */
 public final class PlanTools {
 
-  /** What this background is, so an adapter can label it the way its vendor likes. */
+  /** The name of the plan in the ambient the model is shown. */
   private static final String KIND = "plan";
-
-  private static final String STORE_REQUIRED = "store must not be null";
 
   private static final Logger log = LoggerFactory.getLogger(PlanTools.class);
 
   private PlanTools() {}
 
   /**
-   * The wire twin of {@link Plan}, kept separate so the domain record grows no schema annotations.
-   */
-  public record UpdatePlan(
-      @JsonPropertyDescription(
-              "The complete task list, in order. Send every task every time, including the ones"
-                  + " that have not changed. An empty list clears the plan.")
-          List<PlannedTask> tasks) {}
-
-  public record PlannedTask(
-      @JsonPropertyDescription("What this step is") String title,
-      @JsonPropertyDescription("PENDING, IN_PROGRESS or DONE") Plan.Status status) {}
-
-  /**
-   * The tool.
+   * Installs the plan on an agent: the current plan as ambient, and the tool that changes it,
+   * approved without asking, since it changes only what the agent keeps for itself.
    *
-   * <p>Its description is written for the model, and says the three things that make a plan useful
-   * rather than decorative: send the whole list, keep one task in progress, mark work done as it
-   * finishes.
-   */
-  public static Tool<UpdatePlan> updatePlan(Plans store) {
-    Objects.requireNonNull(store, STORE_REQUIRED);
-    return new PlanTool(store);
-  }
-
-  /**
-   * The read half: the agent's own plan, in front of it on every turn.
+   * <p>The plan is read before every model call, so what the model sees is the plan as it stands.
+   * An agent with no plan is shown nothing: a heading over no tasks tells the model it has a plan,
+   * which is a claim.
    *
-   * <p>Ambient rather than a message. A plan written into the story would be re-sent as it was when
-   * written, so a task marked DONE on turn four would still read as PENDING forever -- the model
-   * would be looking at a list of things it has already finished. Asked afresh on every call, it is
-   * the current plan or nothing at all.
-   *
-   * <p>An empty plan contributes nothing: a heading over no tasks tells the model it has a plan,
-   * which is a claim, and saying nothing is not.
+   * <p>The store passed in keeps the plans of one agent type, so a caller that installs the feature
+   * for several types builds one store for each.
    */
-  public static AmbientSource plan(Plans store) {
-    Objects.requireNonNull(store, STORE_REQUIRED);
-    return AmbientSource.of(source ->
-        source
-            .kind(KIND)
-            .text(agentId ->
-                store.find(agentId).filter(plan -> !plan.isEmpty()).map(PlanTools::render)));
-  }
-
-  /**
-   * Installs the plan on an agent: the current plan as ambient background, and the one tool that
-   * changes it.
-   *
-   * <p>One call equips a harness, which is what a factory-level feature needs; the notebook's
-   * feature is the precedent. The store passed in is keyed by this agent's type, so a caller
-   * installing it for several types builds one per type and calls this for each.
-   */
-  public static Customizer<HarnessConfig<?>> feature(Plans store) {
-    Objects.requireNonNull(store, STORE_REQUIRED);
+  public static Customizer<HarnessConfig> feature(Plans store) {
+    Objects.requireNonNull(store, "store must not be null");
     return config -> {
-      config.ambient(plan(store)).tool(updatePlan(store));
+      config
+          .ambient(KIND, (agentId, _) -> shown(store, agentId))
+          .toolMethods(new Update(store), Approver.allow());
       // Says so, because a tool nobody wired by hand is otherwise a mystery in the logs.
       log.info(
           "NESSY PLAN: agent type '{}' keeps a plan (update_plan)", config.agentType().value());
     };
+  }
+
+  private static @Nullable String shown(Plans store, AgentId agentId) {
+    return store.find(agentId).filter(plan -> !plan.isEmpty()).map(PlanTools::render).orElse(null);
   }
 
   /** A checklist, in the model's own order. */
@@ -134,45 +95,48 @@ public final class PlanTools {
     };
   }
 
-  private record PlanTool(Plans store) implements Tool<UpdatePlan> {
+  /** One task as the model writes it. {@link Plan.Task} grows no schema annotations. */
+  record PlannedTask(
+      @Schema(description = "What this step is") String title,
+      @Schema(description = "PENDING, IN_PROGRESS or DONE") Plan.Status status) {}
 
-    @Override
-    public Class<UpdatePlan> inputType() {
-      return UpdatePlan.class;
+  private static final class Update {
+
+    private final Plans store;
+
+    private Update(Plans store) {
+      this.store = store;
     }
 
-    @Override
-    public ToolName name() {
-      return new ToolName("update_plan");
-    }
-
-    @Override
-    public String description() {
-      return "Record or update your task list for multi-step work. Send the COMPLETE list every"
-          + " time, including unchanged tasks — this replaces the whole plan. Keep at most one"
-          + " task IN_PROGRESS, and mark tasks DONE as you finish them. An empty list clears the"
-          + " plan.";
-    }
-
-    @Override
-    public Awaited<ToolResult> call(ToolCallRequest<UpdatePlan> request) {
+    @ToolMethod(
+        name = "update_plan",
+        value =
+            "Record or update your task list for multi-step work. Send the COMPLETE list every"
+                + " time, including unchanged tasks — this replaces the whole plan. Keep at most"
+                + " one task IN_PROGRESS, and mark tasks DONE as you finish them. An empty list"
+                + " clears the plan.")
+    public ToolResult updatePlan(
+        ToolContext<?> context,
+        Block.ToolCall call,
+        @Schema(
+                description =
+                    "The complete task list, in order. Send every task every time, including the"
+                        + " ones that have not changed. An empty list clears the plan.")
+            @Nullable List<PlannedTask> tasks) {
       try {
-        Plan plan = toPlan(request.input());
-        store.save(request.agentId(), plan);
-        return Awaited.ready(ToolResult.ok(new Block.Text(confirm(plan))));
-      } catch (IllegalArgumentException | NullPointerException invalid) {
-        // A failed call, not a failed turn: the model can read this and send a better list.
-        return Awaited.ready(new ToolResult.Failure(invalid.getMessage()));
+        List<PlannedTask> sent = tasks == null ? List.of() : tasks;
+        Plan plan =
+            new Plan(
+                sent.stream().map(task -> new Plan.Task(task.title(), task.status())).toList());
+        store.save(context.agentId(), plan);
+        return ToolResult.of(call, confirm(plan));
+      } catch (IllegalArgumentException invalid) {
+        // A failed result, not an exception: the model can read this and send a better list.
+        return ToolResult.failed(call, invalid.getMessage());
       }
     }
 
-    private static Plan toPlan(UpdatePlan input) {
-      List<PlannedTask> tasks = input.tasks() == null ? List.of() : input.tasks();
-      return new Plan(
-          tasks.stream().map(task -> new Plan.Task(task.title(), task.status())).toList());
-    }
-
-    /** One line the model reads back in-band, so it knows the plan it now has. */
+    /** One line the model reads back, so it knows the plan it now has. */
     private static String confirm(Plan plan) {
       if (plan.isEmpty()) {
         return "Plan cleared.";

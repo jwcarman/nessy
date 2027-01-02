@@ -32,9 +32,9 @@ import org.jwcarman.nessy.api.AgentId;
  * room. A hook per note costs a line and lets the model choose, which is the same trade a person
  * makes with a table of contents.
  *
- * <p><b>Keyed by agent.</b> Agents are durable and sharded, so an agent already IS the identity a
- * note belongs to. An application that wants notes shared across agents can put a resolver in front
- * of this without any of the tools changing.
+ * <p><b>Keyed by agent.</b> Agents are durable, so an agent already IS the identity a note belongs
+ * to. An application that wants notes shared across agents can put a resolver in front of this
+ * without any of the tools changing.
  */
 public interface Notebook {
 
@@ -43,9 +43,8 @@ public interface Notebook {
    *
    * <p><b>The id is minted, not chosen.</b> A model-chosen name and a hook are two descriptions of
    * one note, and the second is better at it — so the name stops being a description and becomes an
-   * identifier. It also removes a quiet failure: a model reusing a name for an unrelated note used
-   * to overwrite the first one, and an id it did not choose cannot collide with a meaning it did
-   * not intend.
+   * identifier. An id the model did not choose also cannot collide with a meaning it did not
+   * intend, so a note is never overwritten because two names matched.
    *
    * @param id short, opaque, and unique within one agent's notebook
    * @param hook one line saying what this note is about, which is what the index carries
@@ -79,9 +78,8 @@ public interface Notebook {
   /**
    * Files a new note under an id this notebook mints, and returns it.
    *
-   * <p>Always a new note. Replacing one is {@link #revise}, which has to be told which — the
-   * difference between adding and overwriting is now something the caller states rather than
-   * something that happens because two names matched.
+   * <p>Always a new note. Replacing one is {@link #revise}, which has to be told which: the
+   * difference between adding and overwriting is something the caller states.
    */
   Entry write(AgentId agentId, String hook, String body);
 

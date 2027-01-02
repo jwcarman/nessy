@@ -23,7 +23,7 @@ import org.jwcarman.nessy.api.AgentId;
  *
  * <p><b>Last write wins, and that is safe here rather than merely tolerated.</b> The only writer is
  * the {@code update_plan} tool, and an agent runs one turn at a time — so there is no concurrent
- * writer to lose to. A durable re-drive after a crash replays the same wholesale write and stores
+ * writer to lose to. A call made again after a crash replays the same wholesale write and stores
  * the identical list, which makes a clobbered write re-done work rather than a lost word.
  */
 public interface Plans {

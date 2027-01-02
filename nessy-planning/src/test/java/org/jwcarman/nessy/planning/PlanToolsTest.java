@@ -16,62 +16,61 @@
 package org.jwcarman.nessy.planning;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.jwcarman.nessy.planning.Chat.said;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.jwcarman.nessy.api.Ambient;
-import org.jwcarman.nessy.api.AmbientSource;
-import org.jwcarman.nessy.api.Awaited;
-import org.jwcarman.nessy.api.ChapterPolicy;
-import org.jwcarman.nessy.api.HarnessConfig;
-import org.jwcarman.nessy.api.MemorySource;
-import org.jwcarman.nessy.api.StateSource;
-import org.jwcarman.nessy.api.Summarizer;
-import org.jwcarman.nessy.api.TurnPolicy;
-import org.jwcarman.nessy.api.block.Block;
-import org.jwcarman.nessy.api.tool.Tool;
-import org.jwcarman.nessy.api.tool.ToolName;
-import org.jwcarman.nessy.api.tool.ToolResult;
+import org.jwcarman.varve.Exchange;
+import org.jwcarman.varve.InferenceContext;
+import org.jwcarman.varve.Section;
+import org.jwcarman.varve.ToolDescriptor;
+import org.jwcarman.varve.ToolResult;
 
+@Tag("container")
 @DisplayName("The plan a model works with")
 class PlanToolsTest {
 
   // Fresh per test: the database is shared by the whole JVM, and an agent is the unit of isolation.
   private final AgentId thisAgent = Calls.agent();
+  private final AgentType type = Chat.freshType();
 
   private Plans plans;
+  private Chat chat;
 
   @BeforeEach
   void fresh() {
-    plans = new JdbcPlans(Calls.database(), Calls.TYPE, Calls.codecs());
+    plans = new JdbcPlans(Calls.database(), type, Calls.codecs());
+    chat = new Chat(type, PlanTools.feature(plans));
   }
 
-  /** What the engine hands a running tool. No mocking library, and none needed. */
-  private <I> ToolResult run(Tool<I> tool, I input) {
-    Awaited<ToolResult> answer = tool.call(Calls.by(thisAgent, input));
-    assertThat(answer).isInstanceOf(Awaited.Ready.class);
-    return ((Awaited.Ready<ToolResult>) answer).value();
+  @AfterEach
+  void close() {
+    chat.close();
   }
 
-  /** What a tool actually said, which is now blocks rather than a string. */
-  private static String said(ToolResult result) {
-    assertThat(result).isInstanceOf(ToolResult.Success.class);
-    return ((Block.Text) ((ToolResult.Success) result).blocks().getFirst()).text();
+  private static String sending(String... tasks) {
+    return Stream.of(tasks).collect(Collectors.joining(",", "{\"tasks\":[", "]}"));
   }
 
-  private static PlanTools.UpdatePlan sending(PlanTools.PlannedTask... tasks) {
-    return new PlanTools.UpdatePlan(List.of(tasks));
+  private static String task(String title, Plan.Status status) {
+    return "{\"title\":\"" + title + "\",\"status\":\"" + status + "\"}";
   }
 
-  private static PlanTools.PlannedTask task(String title, Plan.Status status) {
-    return new PlanTools.PlannedTask(title, status);
+  private ToolResult update(String arguments) {
+    return chat.call(thisAgent, "update_plan", arguments);
+  }
+
+  private static Chat.Ask updating(String... tasks) {
+    return new Chat.Ask("update_plan", sending(tasks));
   }
 
   @Nested
@@ -80,8 +79,7 @@ class PlanToolsTest {
 
     @Test
     void records_the_list_the_model_sent() {
-      run(
-          PlanTools.updatePlan(plans),
+      update(
           sending(
               task("Read the spec", Plan.Status.DONE),
               task("Write the code", Plan.Status.IN_PROGRESS)));
@@ -95,9 +93,9 @@ class PlanToolsTest {
     @Test
     @DisplayName("a second call replaces the plan whole, which is the contract")
     void the_latest_call_is_the_whole_plan() {
-      run(PlanTools.updatePlan(plans), sending(task("First", Plan.Status.PENDING)));
+      update(sending(task("First", Plan.Status.PENDING)));
 
-      run(PlanTools.updatePlan(plans), sending(task("Second", Plan.Status.DONE)));
+      update(sending(task("Second", Plan.Status.DONE)));
 
       assertThat(plans.find(thisAgent).orElseThrow().tasks())
           .containsExactly(new Plan.Task("Second", Plan.Status.DONE));
@@ -105,22 +103,22 @@ class PlanToolsTest {
 
     @Test
     void an_empty_list_clears_the_plan() {
-      run(PlanTools.updatePlan(plans), sending(task("First", Plan.Status.PENDING)));
+      update(sending(task("First", Plan.Status.PENDING)));
 
-      ToolResult result = run(PlanTools.updatePlan(plans), sending());
+      ToolResult result = update(sending());
 
-      assertThat(result).isInstanceOf(ToolResult.Success.class);
+      assertThat(result.failed()).isFalse();
+      assertThat(said(result)).isEqualTo("Plan cleared.");
       assertThat(plans.find(thisAgent)).isEmpty();
     }
 
     /** A re-drive executes the same call again; the plan must not double or drift. */
     @Test
     void running_the_same_call_twice_leaves_the_same_plan() {
-      PlanTools.UpdatePlan call =
-          sending(task("Read", Plan.Status.DONE), task("Write", Plan.Status.PENDING));
+      String call = sending(task("Read", Plan.Status.DONE), task("Write", Plan.Status.PENDING));
 
-      run(PlanTools.updatePlan(plans), call);
-      run(PlanTools.updatePlan(plans), call);
+      update(call);
+      update(call);
 
       assertThat(plans.find(thisAgent).orElseThrow().tasks()).hasSize(2);
     }
@@ -129,17 +127,19 @@ class PlanToolsTest {
     @Test
     @DisplayName("a blank title is a failed call, not a failed turn")
     void a_blank_title_comes_back_as_an_error() {
-      ToolResult result = run(PlanTools.updatePlan(plans), sending(task(" ", Plan.Status.PENDING)));
+      ToolResult result = update(sending(task(" ", Plan.Status.PENDING)));
 
-      assertThat(result).isInstanceOf(ToolResult.Failure.class);
+      assertThat(result.failed()).isTrue();
+      assertThat(said(result)).isEqualTo("task titles must not be blank");
       assertThat(plans.find(thisAgent)).isEmpty();
     }
 
     @Test
     void a_missing_status_comes_back_as_an_error() {
-      ToolResult result = run(PlanTools.updatePlan(plans), sending(task("Read", null)));
+      ToolResult result = update(sending("{\"title\":\"Read\"}"));
 
-      assertThat(result).isInstanceOf(ToolResult.Failure.class);
+      assertThat(result.failed()).isTrue();
+      assertThat(said(result)).contains("status");
       assertThat(plans.find(thisAgent)).isEmpty();
     }
 
@@ -147,40 +147,42 @@ class PlanToolsTest {
     @DisplayName("the confirmation tells the model what plan it now has")
     void the_model_reads_back_a_count() {
       ToolResult result =
-          run(
-              PlanTools.updatePlan(plans),
-              sending(task("Read", Plan.Status.DONE), task("Write", Plan.Status.IN_PROGRESS)));
+          update(sending(task("Read", Plan.Status.DONE), task("Write", Plan.Status.IN_PROGRESS)));
 
       assertThat(said(result)).isEqualTo("Plan updated: 2 tasks (1 in progress, 1 done).");
     }
 
     /**
      * A model that omits the field entirely (rather than sending {@code []}) must clear the plan
-     * the same way — {@code toPlan} treats a null list the same as an empty one.
+     * the same way.
      */
     @Test
     @DisplayName("an absent tasks field is treated as an empty list, not a null pointer")
     void a_null_tasks_list_clears_the_plan_like_an_empty_one() {
-      run(PlanTools.updatePlan(plans), sending(task("First", Plan.Status.PENDING)));
+      update(sending(task("First", Plan.Status.PENDING)));
 
-      ToolResult result = run(PlanTools.updatePlan(plans), new PlanTools.UpdatePlan(null));
+      ToolResult omitted = update("{}");
 
-      assertThat(result).isInstanceOf(ToolResult.Success.class);
+      assertThat(omitted.failed()).isFalse();
+      assertThat(plans.find(thisAgent)).isEmpty();
+
+      update(sending(task("Again", Plan.Status.PENDING)));
+      ToolResult nulled = update("{\"tasks\":null}");
+
+      assertThat(nulled.failed()).isFalse();
       assertThat(plans.find(thisAgent)).isEmpty();
     }
 
-    /**
-     * These three answer the schema and the tool registry ask, not the model mid-turn -- but they
-     * are load-bearing wiring and deserve pinning like anything else on {@link Tool}.
-     */
     @Test
     @DisplayName("the tool declares its wire shape, name, and description")
     void the_tool_describes_itself() {
-      Tool<PlanTools.UpdatePlan> tool = PlanTools.updatePlan(plans);
+      List<ToolDescriptor> tools = chat.tools();
 
-      assertThat(tool.inputType()).isEqualTo(PlanTools.UpdatePlan.class);
-      assertThat(tool.name()).isEqualTo(new ToolName("update_plan"));
-      assertThat(tool.description()).contains("COMPLETE list");
+      assertThat(tools).hasSize(1);
+      assertThat(tools.getFirst().arguments().json())
+          .contains("\"tasks\"", "\"title\"", "\"status\"", "PENDING", "IN_PROGRESS", "DONE");
+      assertThat(tools.getFirst().name()).isEqualTo("update_plan");
+      assertThat(tools.getFirst().description()).contains("COMPLETE list");
     }
   }
 
@@ -188,21 +190,24 @@ class PlanToolsTest {
   @DisplayName("the plan as ambient background")
   class AsAmbient {
 
-    /** What the harness would ask on the way into a turn. */
-    private Optional<Ambient> ambient() {
-      return PlanTools.plan(plans).forAgent(thisAgent);
+    /** What the model is shown of the plan on the way into a turn. */
+    private List<Section> ambient() {
+      return chat.turn(thisAgent).getFirst().activeTurn().ambient().stream()
+          .filter(section -> section.kind().equals("plan"))
+          .toList();
     }
 
     private String shown() {
-      return ((Block.Text) ambient().orElseThrow().content().getFirst()).text();
+      assertThat(ambient()).hasSize(1);
+      return ambient().getFirst().text();
     }
 
     private void planned(String... titles) {
-      List<PlanTools.PlannedTask> tasks =
-          java.util.Arrays.stream(titles)
-              .map(title -> new PlanTools.PlannedTask(title, Plan.Status.PENDING))
-              .toList();
-      run(PlanTools.updatePlan(plans), new PlanTools.UpdatePlan(tasks));
+      update(
+          sending(
+              Stream.of(titles)
+                  .map(title -> task(title, Plan.Status.PENDING))
+                  .toArray(String[]::new)));
     }
 
     /** A heading over no tasks tells a model it has a plan, which is a claim. */
@@ -223,18 +228,16 @@ class PlanToolsTest {
     @Test
     @DisplayName("each task is marked with where it stands")
     void status_is_visible_per_task() {
-      run(
-          PlanTools.updatePlan(plans),
-          new PlanTools.UpdatePlan(
-              List.of(
-                  new PlanTools.PlannedTask("Done one", Plan.Status.DONE),
-                  new PlanTools.PlannedTask("Doing one", Plan.Status.IN_PROGRESS),
-                  new PlanTools.PlannedTask("Later one", Plan.Status.PENDING))));
+      update(
+          sending(
+              task("Done one", Plan.Status.DONE),
+              task("Doing one", Plan.Status.IN_PROGRESS),
+              task("Later one", Plan.Status.PENDING)));
 
       assertThat(shown())
-          .contains("- [x] Done one")
-          .contains("- [>] Doing one")
-          .contains("- [ ] Later one");
+          .isEqualTo(
+              "- [x] Done one\n- [>] Doing one\n- [ ] Later one\n"
+                  + "Keep this current with the update_plan tool as you work.");
     }
 
     @Test
@@ -242,15 +245,9 @@ class PlanToolsTest {
     void the_ambient_is_kinded_plan() {
       planned("something");
 
-      assertThat(ambient().orElseThrow().kind()).isEqualTo("plan");
+      assertThat(ambient()).extracting(Section::kind).containsExactly("plan");
     }
 
-    /**
-     * <b>Ambient, which is the whole reason a plan works.</b> A plan written into the story would
-     * be re-sent as it was when written, so a task marked DONE on turn four would read as PENDING
-     * forever and the model would be looking at work it has already finished. Asked afresh on every
-     * call, it is the plan as it stands or nothing at all.
-     */
     @Test
     @DisplayName("it is asked afresh, so a task added now is visible now")
     void the_ambient_reflects_the_plan_as_it_stands() {
@@ -259,93 +256,73 @@ class PlanToolsTest {
       planned("Just planned");
       assertThat(shown()).contains("Just planned");
 
-      run(PlanTools.updatePlan(plans), new PlanTools.UpdatePlan(List.of()));
+      update(sending());
       assertThat(ambient()).as("and an emptied plan stops being mentioned").isEmpty();
+    }
+
+    @Test
+    void the_plan_is_shown_as_it_is_before_each_call() {
+      List<InferenceContext> contexts =
+          chat.turn(
+              thisAgent,
+              updating(task("Read", Plan.Status.PENDING)),
+              updating(task("Read", Plan.Status.IN_PROGRESS)),
+              updating(task("Read", Plan.Status.DONE)));
+
+      assertThat(contexts).hasSize(4);
+      var last = contexts.getLast().activeTurn();
+      var points =
+          Stream.concat(Stream.of(last.ambient()), last.exchanges().stream().map(Exchange::ambient))
+              .map(sections -> sections.stream().map(Section::text).toList())
+              .toList();
+      String rest = " Read\nKeep this current with the update_plan tool as you work.";
+      assertThat(points)
+          .containsExactly(
+              List.of(), List.of("- [ ]" + rest), List.of("- [>]" + rest), List.of("- [x]" + rest));
     }
 
     /** One agent's plan is not another's, which is the whole reason a tool is told whose. */
     @Test
     void another_agents_plan_is_not_this_agents_ambient() {
-      run(PlanTools.updatePlan(plans), new PlanTools.UpdatePlan(List.of()));
+      update(sending());
       plans.save(
           Calls.agent(),
           new Plan(List.of(new Plan.Task("Somebody else's task", Plan.Status.PENDING))));
 
       assertThat(ambient()).isEmpty();
     }
+
+    @Test
+    void agents_keep_their_plans_apart() {
+      AgentId other = Calls.agent();
+      planned("Mine alone");
+      chat.call(other, "update_plan", sending(task("Theirs alone", Plan.Status.PENDING)));
+
+      assertThat(shown()).contains("Mine alone").doesNotContain("Theirs alone");
+      assertThat(plans.find(other).orElseThrow().tasks())
+          .extracting(Plan.Task::title)
+          .containsExactly("Theirs alone");
+      assertThat(chat.turn(other).getFirst().activeTurn().ambient())
+          .extracting(Section::text)
+          .singleElement()
+          .asString()
+          .contains("Theirs alone")
+          .doesNotContain("Mine alone");
+    }
   }
 
   @Nested
   class Installing {
 
-    /**
-     * A recording {@link HarnessConfig}: the feature is a customizer, and what a customizer does is
-     * call methods on a config. Recording which were called is the whole assertion.
-     */
-    private static final class Recording implements HarnessConfig<Recording> {
-      private final List<Tool<?>> tools = new ArrayList<>();
-      private final List<AmbientSource> ambients = new ArrayList<>();
-
-      @Override
-      public AgentType agentType() {
-        return Calls.TYPE;
-      }
-
-      @Override
-      public Recording turnPolicy(TurnPolicy policy) {
-        return this;
-      }
-
-      @Override
-      public <T> Recording tool(Tool<T> tool) {
-        tools.add(tool);
-        return this;
-      }
-
-      @Override
-      public Recording instructions(String text) {
-        return this;
-      }
-
-      @Override
-      public Recording memory(MemorySource source) {
-        return this;
-      }
-
-      @Override
-      public Recording state(StateSource source) {
-        return this;
-      }
-
-      @Override
-      public Recording ambient(AmbientSource source) {
-        ambients.add(source);
-        return this;
-      }
-
-      @Override
-      public Recording chapterPolicy(ChapterPolicy policy) {
-        return this;
-      }
-
-      @Override
-      public Recording summarizer(Summarizer summarizer) {
-        return this;
-      }
-    }
-
     @Test
     @DisplayName("one call equips an agent with the plan ambient and the update_plan tool")
     void the_feature_installs_the_ambient_and_the_tool() {
-      Recording config = new Recording();
+      update(sending(task("Read", Plan.Status.PENDING)));
 
-      PlanTools.feature(plans).customize(config);
+      InferenceContext shown = chat.turn(thisAgent).getFirst();
 
-      assertThat(config.ambients).hasSize(1);
-      assertThat(config.tools).isNotEmpty();
-      assertThat(config.tools)
-          .extracting(tool -> tool.name().value())
-          .containsExactly("update_plan");
+      assertThat(shown.activeTurn().ambient()).hasSize(1);
+      assertThat(shown.tools()).extracting(ToolDescriptor::name).containsExactly("update_plan");
     }
   }
 }

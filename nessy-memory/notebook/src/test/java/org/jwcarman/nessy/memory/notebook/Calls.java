@@ -15,9 +15,8 @@
  */
 package org.jwcarman.nessy.memory.notebook;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.UUID;
 import javax.sql.DataSource;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.codec.CodecFactory;
@@ -25,43 +24,44 @@ import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.jwcarman.nessy.api.TurnId;
-import org.jwcarman.nessy.api.tool.CallId;
-import org.jwcarman.nessy.api.tool.IdempotencyKey;
-import org.jwcarman.nessy.api.tool.ToolCallRequest;
-import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.specular.TypeRef;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * What the engine hands a running tool, and somewhere to keep what the tool writes.
+ * Somewhere to keep what the tools write, and what a test of a store needs.
  *
- * <p>No mocking library, and none needed: a {@link ToolCallRequest} is six values and a database is
- * one builder call.
- *
- * <p><b>Real PostgreSQL, not H2.</b> These tables are read and written with ordinary SQL, and H2
- * ran it happily -- including a bare UUID bound to a TEXT column, which PostgreSQL refuses and
- * which the first application to open a notebook over a real database found for us. One database
- * for the JVM, copied by mimeo from a migrated template; agents are addressed by fresh random ids,
- * so tests do not have to clean up after each other.
+ * <p><b>Real PostgreSQL, not H2.</b> H2 binds a bare UUID to a TEXT column, which PostgreSQL
+ * refuses. One database for the JVM, copied by mimeo from a migrated template; agents are addressed
+ * by fresh random ids, so tests do not have to clean up after each other.
  */
 final class Calls {
 
   static final AgentType TYPE = new AgentType("chat");
 
+  private static final class Shared {
+    static final HikariDataSource DATA_SOURCE = connect();
+
+    private static HikariDataSource connect() {
+      var database = Mimeo.newDatabase();
+      var source = new HikariDataSource();
+      source.setJdbcUrl(database.url());
+      source.setUsername(database.username());
+      source.setPassword(database.password());
+      source.setMaximumPoolSize(10);
+      return source;
+    }
+  }
+
   private Calls() {}
 
   static AgentId agent() {
-    return new AgentId(UUID.randomUUID());
+    return AgentId.random();
   }
-
-  private static final Mimeo.Database DATABASE = Mimeo.newDatabase();
 
   /** The shared database, with every migration declared on the test class path run against it. */
   static DataSource database() {
-    return new DriverManagerDataSource(DATABASE.url(), DATABASE.username(), DATABASE.password());
+    return Shared.DATA_SOURCE;
   }
 
   /** The codec factory an application would hand the store: Jackson, nothing appended. */
@@ -107,50 +107,5 @@ final class Calls {
   static String raw(DataSource database, String sql, Object... params) {
     byte[] bytes = JdbcClient.create(database).sql(sql).params(params).query(byte[].class).single();
     return new String(bytes, StandardCharsets.UTF_8);
-  }
-
-  static <I> ToolCallRequest<I> by(AgentId agentId, I input) {
-    return new ToolCallRequest<>() {
-      @Override
-      public AgentType agentType() {
-        return TYPE;
-      }
-
-      @Override
-      public AgentId agentId() {
-        return agentId;
-      }
-
-      @Override
-      public TurnId turn() {
-        return new TurnId(1);
-      }
-
-      @Override
-      public CallId callId() {
-        return new CallId("c1");
-      }
-
-      @Override
-      public IdempotencyKey idempotencyKey() {
-
-        return IdempotencyKey.of(UUID.fromString("01999999-0000-7000-8000-000000000001"));
-      }
-
-      @Override
-      public ToolName toolName() {
-        return new ToolName("a_tool");
-      }
-
-      @Override
-      public I input() {
-        return input;
-      }
-
-      @Override
-      public Instant deadline() {
-        return Instant.now().plusSeconds(30);
-      }
-    };
   }
 }

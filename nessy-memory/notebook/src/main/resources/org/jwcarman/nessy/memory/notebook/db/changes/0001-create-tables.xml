@@ -23,21 +23,29 @@
   <!--
     What an agent has been told worth keeping.
 
-    Unlike a claim, this is USER DATA with no other copy: nothing rebuilds a note, so nothing here
-    may be treated as scratch or given a retention policy.
+    This is USER DATA with no other copy: nothing rebuilds a note, so nothing here may be treated as
+    scratch or given a retention policy.
 
     ANSI spellings only, and no reserved words as identifiers.
   -->
   <changeSet id="nessy-notebook-create-nessy_note" author="nessy">
     <createTable tableName="nessy_note">
-      <column name="agent_type" type="TEXT">
+      <!--
+        A UUID of version 7, made in Java before the row is written. Ids made later sort later, so it
+        is also the order the notes were written in, which the index the model reads depends on. A
+        note is revised in place, so a revision cannot reshuffle the list.
+      -->
+      <column name="id" type="UUID">
         <constraints primaryKey="true" primaryKeyName="pk_nessy_note" nullable="false"/>
+      </column>
+      <column name="agent_type" type="TEXT">
+        <constraints nullable="false"/>
       </column>
       <column name="agent_id" type="TEXT">
-        <constraints primaryKey="true" primaryKeyName="pk_nessy_note" nullable="false"/>
+        <constraints nullable="false"/>
       </column>
       <column name="note_id" type="TEXT">
-        <constraints primaryKey="true" primaryKeyName="pk_nessy_note" nullable="false"/>
+        <constraints nullable="false"/>
       </column>
       <column name="hook" type="BYTEA">
         <constraints nullable="false"/>
@@ -45,18 +53,13 @@
       <column name="body" type="BYTEA">
         <constraints nullable="false"/>
       </column>
-      <!--
-        Insertion order, which the index the model reads depends on. A note is written once and revised
-        in place, so its position never changes and a revision cannot reshuffle the list.
-      -->
-      <column name="ordinal" type="BIGINT">
-        <constraints nullable="false"/>
-      </column>
     </createTable>
-    <createIndex indexName="nessy_note_ordinal" tableName="nessy_note">
+    <addUniqueConstraint constraintName="uq_nessy_note" tableName="nessy_note"
+        columnNames="agent_type, agent_id, note_id"/>
+    <createIndex indexName="nessy_note_order" tableName="nessy_note">
       <column name="agent_type"/>
       <column name="agent_id"/>
-      <column name="ordinal"/>
+      <column name="id"/>
     </createIndex>
   </changeSet>
 

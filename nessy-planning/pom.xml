@@ -33,6 +33,11 @@
   <name>Nessy Planning</name>
   <description>The Planning pattern: a plan the model writes, holds across turns, and works through, carried in every context.</description>
 
+  <properties>
+    <!-- A tool method's parameter names are what the model fills in. -->
+    <maven.compiler.parameters>true</maven.compiler.parameters>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>org.springframework</groupId>
@@ -53,6 +58,22 @@
       <groupId>org.jwcarman.nessy</groupId>
       <artifactId>nessy-api</artifactId>
       <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.nessy</groupId>
+      <artifactId>nessy-harness</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-core</artifactId>
+      <version>${varve.version}</version>
+    </dependency>
+    <!-- The tools this module gives are methods. -->
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-tool-annotation</artifactId>
+      <version>${varve.version}</version>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
@@ -79,6 +100,16 @@
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.zaxxer</groupId>
+      <artifactId>HikariCP</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.awaitility</groupId>
+      <artifactId>awaitility</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>

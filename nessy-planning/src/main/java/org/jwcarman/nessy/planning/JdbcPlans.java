@@ -31,10 +31,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * A plan in a table of its own, one row per task.
  *
  * <p><b>Saving is still wholesale</b>, which is the property the design rests on: the tool sends
- * the entire list every time, so a durable re-drive that executes the same call twice stores the
- * identical plan. Here that means deleting this agent's rows and inserting the new list, in ONE
- * transaction — otherwise a crash between the two leaves an agent with no plan at all, which is a
- * worse answer than either the old plan or the new one.
+ * the entire list every time, so a call that is made twice stores the identical plan. Here that
+ * means deleting this agent's rows and inserting the new list, in ONE transaction — otherwise a
+ * crash between the two leaves an agent with no plan at all, which is a worse answer than either
+ * the old plan or the new one.
  *
  * <p><b>A task's title is encoded.</b> It goes through the application's codec, so a storage
  * transform (compression, encryption) covers it as it covers an agent's events. The status stays a
@@ -61,8 +61,8 @@ public final class JdbcPlans implements Plans {
   private final Codec<String> codec;
 
   /**
-   * @param codecs the application's factory, the one the backend is built from, so the storage
-   *     transform it carries applies to a task's title
+   * @param codecs the application's factory, so the storage transform it carries applies to a
+   *     task's title
    */
   public JdbcPlans(DataSource dataSource, AgentType agentType, CodecFactory codecs) {
     Objects.requireNonNull(dataSource, "dataSource must not be null");
@@ -73,8 +73,8 @@ public final class JdbcPlans implements Plans {
   }
 
   /**
-   * The id as the TEXT column holds it. A bare UUID is not a String to PostgreSQL -- {@code text =
-   * uuid} has no operator -- and H2, which coerces it, is exactly why this was not caught sooner.
+   * The id as the TEXT column holds it. A bare UUID is not a String to PostgreSQL: {@code text =
+   * uuid} has no operator.
    */
   private static String key(AgentId agentId) {
     return agentId.value().toString();

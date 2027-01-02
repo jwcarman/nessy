@@ -30,19 +30,17 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * A notebook in a table of its own.
  *
  * <p><b>The index costs no bodies.</b> {@link #headings(AgentId)} selects two columns, so a note's
- * body cannot reach the model through the index even by accident — the promise this design rests on
- * is enforced by the query rather than by remembering to project after loading. That is the whole
- * argument for a table shaped for its own reads: the old store returned whole entries and trimmed
- * them in Java, which worked exactly as long as nobody edited it carelessly.
+ * body cannot reach the model through the index even by accident: the promise this design rests on
+ * is enforced by the query rather than by remembering to project after loading.
  *
  * <p><b>What a note says is encoded.</b> The hook and the body go through the application's codec,
  * each in a column of its own, so a storage transform (compression, encryption) covers them exactly
  * as it covers an agent's events, and the index still reads the hook without touching a body. What
- * stays plain is what finds and orders a note: the agent type and id, the note's id, and its
- * position.
+ * stays plain is what finds and orders a note: the agent type and id, the note's id, and the row's
+ * id, a UUIDv7 made here, which orders the notes as they were written.
  *
  * <p><b>A note is user data.</b> Nothing rebuilds one, so nothing here expires, and a notebook is
- * not scratch space however much it looks like the claim store next door.
+ * not scratch space.
  */
 public final class JdbcNotebook implements Notebook {
 
@@ -56,20 +54,18 @@ public final class JdbcNotebook implements Notebook {
   private static final SecureRandom RANDOM = new SecureRandom();
 
   private static final String SELECT_HEADINGS =
-      "SELECT note_id, hook FROM nessy_note WHERE agent_type = ? AND agent_id = ? ORDER BY ordinal";
+      "SELECT note_id, hook FROM nessy_note WHERE agent_type = ? AND agent_id = ? ORDER BY id";
   private static final String SELECT_ONE =
       "SELECT note_id, hook, body FROM nessy_note "
           + "WHERE agent_type = ? AND agent_id = ? AND note_id = ?";
   private static final String INSERT =
-      "INSERT INTO nessy_note (agent_type, agent_id, note_id, hook, body, ordinal) "
+      "INSERT INTO nessy_note (id, agent_type, agent_id, note_id, hook, body) "
           + "VALUES (?, ?, ?, ?, ?, ?)";
   private static final String UPDATE =
       "UPDATE nessy_note SET hook = ?, body = ? "
           + "WHERE agent_type = ? AND agent_id = ? AND note_id = ?";
   private static final String DELETE =
       "DELETE FROM nessy_note WHERE agent_type = ? AND agent_id = ? AND note_id = ?";
-  private static final String NEXT_ORDINAL =
-      "SELECT coalesce(max(ordinal), 0) + 1 FROM nessy_note WHERE agent_type = ? AND agent_id = ?";
   private static final String EXISTS =
       "SELECT count(*) FROM nessy_note WHERE agent_type = ? AND agent_id = ? AND note_id = ?";
   private static final String AGENT_ID_NOT_NULL = "agentId must not be null";
@@ -80,8 +76,8 @@ public final class JdbcNotebook implements Notebook {
   private final Codec<String> codec;
 
   /**
-   * @param codecs the application's factory, the one the backend is built from, so the storage
-   *     transform it carries applies to a note's hook and body
+   * @param codecs the application's factory, so the storage transform it carries applies to a
+   *     note's hook and body
    */
   public JdbcNotebook(DataSource dataSource, AgentType agentType, CodecFactory codecs) {
     this.jdbc =
@@ -91,8 +87,8 @@ public final class JdbcNotebook implements Notebook {
   }
 
   /**
-   * The id as the TEXT column holds it. A bare UUID is not a String to PostgreSQL -- {@code text =
-   * uuid} has no operator -- and H2, which coerces it, is exactly why this was not caught sooner.
+   * The id as the TEXT column holds it. A bare UUID is not a String to PostgreSQL: {@code text =
+   * uuid} has no operator.
    */
   private static String key(AgentId agentId) {
     return agentId.value().toString();
@@ -129,12 +125,7 @@ public final class JdbcNotebook implements Notebook {
     Entry entry = new Entry(mintUnusedIn(agentId), hook, body);
     jdbc.sql(INSERT)
         .params(
-            agentType,
-            key(agentId),
-            entry.id(),
-            codec.encode(hook),
-            codec.encode(body),
-            nextOrdinal(agentId))
+            Ids.next(), agentType, key(agentId), entry.id(), codec.encode(hook), codec.encode(body))
         .update();
     return entry;
   }
@@ -144,7 +135,8 @@ public final class JdbcNotebook implements Notebook {
     Objects.requireNonNull(agentId, AGENT_ID_NOT_NULL);
     Objects.requireNonNull(id, ID_NOT_NULL);
     Entry revised = new Entry(id, hook, body);
-    // No ordinal touched: a revision replaces what a note says, never where it sits in the index.
+    // The row's id is left as it is: a revision replaces what a note says, never where it sits in
+    // the index.
     int changed =
         jdbc.sql(UPDATE)
             .params(codec.encode(hook), codec.encode(body), agentType, key(agentId), id)
@@ -157,10 +149,6 @@ public final class JdbcNotebook implements Notebook {
     Objects.requireNonNull(agentId, AGENT_ID_NOT_NULL);
     Objects.requireNonNull(id, ID_NOT_NULL);
     jdbc.sql(DELETE).params(agentType, key(agentId), id).update();
-  }
-
-  private long nextOrdinal(AgentId agentId) {
-    return jdbc.sql(NEXT_ORDINAL).params(agentType, key(agentId)).query(Long.class).single();
   }
 
   /**

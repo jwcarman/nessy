@@ -19,13 +19,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
+@Tag("container")
 @DisplayName("A notebook an agent keeps")
 class JdbcNotebookTest {
 
@@ -145,6 +150,41 @@ class JdbcNotebookTest {
 
     assertThat(notebook.headings(agentTwo)).isEmpty();
     assertThat(notebook.find(agentTwo, mine.id())).isEmpty();
+  }
+
+  @Nested
+  @DisplayName("the row a note is kept in")
+  class Rows {
+
+    private List<UUID> ids() {
+      return JdbcClient.create(Calls.database())
+          .sql("SELECT id FROM nessy_note WHERE agent_id = ? ORDER BY id")
+          .params(agentOne.value().toString())
+          .query(UUID.class)
+          .list();
+    }
+
+    @Test
+    void each_row_has_an_id_of_version_7_made_here() {
+      notebook.write(agentOne, "first", "a");
+      notebook.write(agentOne, "second", "b");
+
+      assertThat(ids()).hasSize(2).allMatch(id -> id.version() == 7);
+    }
+
+    @Test
+    void a_note_id_is_one_note_of_one_agent() {
+      Notebook.Entry written = notebook.write(agentOne, "hook", "body");
+      var copy =
+          JdbcClient.create(Calls.database())
+              .sql(
+                  "INSERT INTO nessy_note (id, agent_type, agent_id, note_id, hook, body)"
+                      + " SELECT ?, agent_type, agent_id, note_id, hook, body FROM nessy_note"
+                      + " WHERE agent_id = ? AND note_id = ?")
+              .params(UUID.randomUUID(), agentOne.value().toString(), written.id());
+
+      assertThatThrownBy(copy::update).isInstanceOf(DuplicateKeyException.class);
+    }
   }
 
   @Nested
