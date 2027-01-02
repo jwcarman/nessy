@@ -247,8 +247,8 @@ like one that can't be rendered. If its own `tell` is what would start its turn,
 saved. If it was waiting in the backlog, it stays at the front, those behind it wait, and the log says why by
 the kind of failure.
 
-**Where:** a new table, `nessy_fact`, one row for each fact: the agent, the JSON type name of its record, its
-JSON, the turn and call it came from, and the number of the event it was saved with. When a fact is refuted,
+**Where:** a new table, `nessy_fact`, one row for each fact: the agent, the bytes its codec wrote, with
+the record's name inside them, the turn and call it came from, and the number of the event it was saved with. When a fact is refuted,
 or the knowledge is cleared, the row stays and gets the number of the event that ended it, in `refuted_at` or
 in `cleared_at`. Clearing marks every row, the refuted ones too. A known fact that becomes the newest again
 gets a new row, and its old row gets `refuted_at`, though the model isn't told that it was refuted. So what

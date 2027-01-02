@@ -170,6 +170,8 @@ Whatever the application needs to finish the job: an address, a channel, the num
   `@JsonTypeName`. `deliver` refuses one that leaves a record without a name of its own, so the name of a
   class is never what is saved, and a class can be renamed or moved. A single record needs no name, since
   `deliver` says what it is.
+- The name is inside what the codec writes. No column repeats it, so the stored bytes are all there is, and
+  a codec that encrypts would hide it too.
 - Facts are saved the same way, and `facts(..)` has the same rule.
 - It belongs to one turn. The handler gets the recipient that came with that turn's input and no other.
 - It waits in the backlog beside its input, moves to the turn when the turn starts, and is deleted once
