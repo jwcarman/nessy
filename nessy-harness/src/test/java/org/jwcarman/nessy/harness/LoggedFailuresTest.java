@@ -146,6 +146,7 @@ class LoggedFailuresTest {
     assertThat(thrown).isNotNull();
     assertThat(thrown).hasStackTraceContaining("CallRecords");
     assertThat(thrown.toString()).doesNotContain("SECRET");
+    assertThat(thrown).hasNoCause();
   }
 
   /** The application's own key service, which is down when a waiting input is to be read. */

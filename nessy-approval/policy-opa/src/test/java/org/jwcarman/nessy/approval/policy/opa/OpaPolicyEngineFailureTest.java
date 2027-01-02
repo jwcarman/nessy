@@ -259,4 +259,11 @@ class OpaPolicyEngineFailureTest {
 
     assertThat(thrownBy(engine(), "{}")).doesNotContain("SECRET");
   }
+
+  @Test
+  void an_answer_that_is_not_json_is_not_quoted_in_what_is_thrown() {
+    body.set("SECRET");
+
+    assertThat(thrownBy(engine(), "{}")).contains("not JSON").doesNotContain("SECRET");
+  }
 }

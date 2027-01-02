@@ -187,8 +187,9 @@ public final class OpaPolicyEngine implements PolicyEngine {
             "[opa] {} warned: {}", decision, warning.path("message").asString(warning.toString()));
       }
       return parsed;
-    } catch (tools.jackson.core.JacksonException notJson) {
-      throw new IllegalStateException("OPA answered something that is not JSON", notJson);
+    } catch (tools.jackson.core.JacksonException _) {
+      // Without the cause, which quotes the answer.
+      throw new IllegalStateException("OPA answered something that is not JSON");
     }
   }
 
