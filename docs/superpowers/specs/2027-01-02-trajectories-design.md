@@ -1,6 +1,6 @@
 # Trajectories
 
-Status: proposed, 2027-01-02. Waiting for James.
+Status: approved by James, 2027-01-02, with the four decisions at the end as written.
 
 Main gives every turn a fingerprint of the path it took, and says when an agent type takes a path it never
 took before. The new harness works the path out, in `nessy-core`, and then throws it away. This brings the rest
@@ -163,7 +163,7 @@ main's names, `nessy.trajectory.*` and `nessy.turn.*`. They go on spans only, an
 - With encryption on, a row holds nothing of the input, the arguments, the results or the answer.
 - `TurnEnded` is written to JSON and read back whole, within a `SubagentEvent` too.
 
-## For James to decide
+## What James decided
 
 1. **The row is saved by a task and not by a listener.** See "One change from what we discussed".
 2. **New public names:** `Fingerprint`, and `Round`, `Call` and `CallOutcome` inside `Trajectory`.
