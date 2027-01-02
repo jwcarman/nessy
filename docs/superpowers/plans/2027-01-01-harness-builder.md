@@ -386,6 +386,8 @@ All forms of `tools(..)` go. `HarnessConfig` has `tool(Tool, Approver)`, `toolSo
 
 ### Task 8: The root codec, and what an application adds to it
 
+**Waits** for Codec 0.13.0 and the Pawl after 0.4.0 on Maven Central, and for the change the spec marks.
+
 Done after Task 5 and before Task 6.
 
 **Files:** create `Codecs.java` (package-private: the root and the transform of one agent type) and `StorageTransformTest.java`. Modify `StoredJson.java`, `HarnessFactory.java`, `Contents.java`, `Changes.java`, `Facts.java`, `Backlog.java`, `Owed.java`, `ApprovalTasks.java`, `CallRecords.java`, `CallRecipient.java`, `RecordFamily.java`, and `nessy-summaries` if it saves bytes.

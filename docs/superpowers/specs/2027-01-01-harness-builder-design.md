@@ -261,6 +261,10 @@ two uses never shared more than their set-up.
 
 ## How things are saved
 
+**Being changed:** `storageTransform(Codec<byte[]>)` below becomes a `BoundCodecFactory<.., byte[]>` of Codec
+0.13.0, as in Pawl's `encryption(..)`, so that bytes moved to another agent are refused. The type that says
+what a value belongs to is still to be agreed.
+
 Nessy makes the root codec. It knows how every one of its types is written, and names each with a fixed
 name, the agent's own state included, so none of its classes' names is ever saved. An application cannot
 replace it.
