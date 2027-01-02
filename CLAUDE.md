@@ -86,6 +86,19 @@ context-pipeline reform.)
 - Assert emptiness before any all/none-match-style assertion predicate on the
   same collection, so the predicate can't pass vacuously (S5841-family).
 
+## Data in logs, traces and metrics
+
+**Say what happened, never what was said.**
+
+- Never in any of the three: inputs, prompts, answers, tool arguments and results, facts, files.
+- Agent types, tool names, outcomes, error types, counts, times and usage: in all three.
+- Ids and trajectory fingerprints: in logs and traces, never on a metric. Labels: in traces only.
+- A metric's tags take only values from a small, fixed set. A name that a model made up is not one.
+- Whoever throws an exception owns its message. Nessy's own messages never hold the data: they say
+  the kind of failure and the id. What an application's code throws (a tool, an approver, a
+  listener, a renderer) is reported as it is, with its message and causes.
+- Add nothing to protect an application from what its own code logs or throws.
+
 ## Design of record
 
 `docs/superpowers/specs/2026-08-18-agent-as-scope-design.md`, its companion
