@@ -266,8 +266,9 @@ two uses never shared more than their set-up.
 Every row Nessy saves has a UUID that Nessy makes before it is written, of version 7, so ids made later sort
 later. No id ever comes from the database.
 
-- Inputs that wait are taken in the order of their ids. Ids made on one server are always in order. Two inputs
-  told to one agent on two servers at nearly the same moment are ordered by those servers' clocks.
+- Inputs that wait are taken in the order of their ids. Ids made on one server are in order as long as its clock
+  is not set back. Two inputs told to one agent on two servers at nearly the same moment are ordered by those
+  servers' clocks.
 - Facts are read in the order of the event each was established at, and then of their ids. No clock matters,
   because the facts of one event are saved together.
 
