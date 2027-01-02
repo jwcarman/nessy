@@ -293,6 +293,8 @@ gives a listener a thread of its own for each event, and then order is not kept.
 - A listener that throws is logged, and the others still hear. It fails no turn.
 - `.listener(..)` may be called more than once. Those of `HarnessConfig` hear every harness, and an agent's own
   are added to them.
+- A `SubagentEvent` goes only to the listeners of the parent's own builder, under the parent's id. Those of
+  `HarnessConfig` already hear the subagent itself, so each event reaches them once.
 - The model is always asked with its words streamed, whether anybody listens or not.
 - `TurnEnded` is a signal and not the `whenTurnEnds` callback, which goes.
 
