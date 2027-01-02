@@ -93,7 +93,12 @@ final class ActionLines {
       BiFunction<ToolDescriptor, JsonNode, String> description,
       ToolDescriptor descriptor,
       Block.ToolCall call) {
-    var said = description.apply(descriptor, StoredJson.MAPPER.readTree(call.arguments()));
+    var arguments = StoredJson.MAPPER.readTree(call.arguments());
+    // What nothing at all, or only space, reads as.
+    if (arguments.isMissingNode()) {
+      throw new IllegalArgumentException("the arguments are not JSON");
+    }
+    var said = description.apply(descriptor, arguments);
     var line = said == null ? "" : ONE_LINE.stringify(said);
     return line.isBlank() ? ONE_LINE.stringify(call.tool()) : line;
   }

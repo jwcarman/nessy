@@ -44,7 +44,7 @@ final class Backlog {
 
   private static final String IN_ORDER =
       """
-      SELECT id, input, arrived_at, recipient_kind, recipient FROM nessy_backlog
+      SELECT id, place, input, arrived_at, recipient_kind, recipient FROM nessy_backlog
       WHERE agent_type = ? AND agent_id = ? ORDER BY place, id\
       """;
 
@@ -52,7 +52,7 @@ final class Backlog {
   private static final String IN_FAILED_TRANSACTION = "25P02";
 
   /** An input that waits. */
-  record Waiting(UUID id, byte[] input, Instant arrivedAt, StoredRecipient recipient) {}
+  record Waiting(UUID id, long place, byte[] input, Instant arrivedAt, StoredRecipient recipient) {}
 
   private final JdbcOperations operations;
   private final JdbcClient jdbc;
@@ -161,7 +161,12 @@ final class Backlog {
         .single();
   }
 
-  private UUID insert(
+  /**
+   * Puts an input in a place, which the caller has worked out under the lock.
+   *
+   * @return the id the input was given
+   */
+  UUID insert(
       AgentId agentId, long place, byte[] input, Instant arrivedAt, StoredRecipient recipient) {
     var id = Ids.next();
     jdbc.sql(
@@ -202,6 +207,7 @@ final class Backlog {
     var named = row.getString("recipient_kind");
     return new Waiting(
         row.getObject("id", UUID.class),
+        row.getLong("place"),
         row.getBytes("input"),
         row.getObject("arrived_at", OffsetDateTime.class).toInstant(),
         named == null ? null : new StoredRecipient(named, row.getBytes("recipient")));
@@ -223,9 +229,10 @@ final class Backlog {
         .update();
   }
 
-  void clear(AgentId agentId) {
-    jdbc.sql("DELETE FROM nessy_backlog WHERE agent_type = ? AND agent_id = ?")
-        .params(type.value(), agentId.value())
+  /** Gives a row another place, and leaves the rest of it as it is. */
+  void move(Waiting waiting, long place) {
+    jdbc.sql("UPDATE nessy_backlog SET place = ? WHERE id = ?")
+        .params(place, waiting.id())
         .update();
   }
 

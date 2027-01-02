@@ -37,9 +37,9 @@ import org.springframework.dao.DataAccessResourceFailureException;
  * What waits for one agent, as its policy sees it when one input arrives. Used once, in the
  * transaction that holds the backlog's lock.
  *
- * <p>An input that the policy writes back as it was read keeps the bytes it was saved with. Any
- * other, such as a merged one, or one that the policy changed where it lay, is saved anew, and is
- * first read back and rendered.
+ * <p>An input that the policy writes back as it was read keeps the bytes it was saved with, and a
+ * rewrite leaves its row alone, but for its place. Any other, such as a merged one, or one that the
+ * policy changed where it lay, is saved anew, and is first read back and rendered.
  */
 final class WaitingInputs<I> implements Coalescing<I> {
 
@@ -48,7 +48,8 @@ final class WaitingInputs<I> implements Coalescing<I> {
    *
    * @param read as it reads back from {@code saved}, written again, which tells whether the policy
    *     has changed it since
-   * @param arriving whether it is the one that arrived
+   * @param arriving whether it is the one that arrived, or was read from a row that holds what this
+   *     arrival wrote
    */
   private record Given<I>(BacklogItem<I> item, byte[] saved, byte[] read, boolean arriving) {}
 
@@ -132,8 +133,10 @@ final class WaitingInputs<I> implements Coalescing<I> {
       Given<I> one;
       try {
         var item = new BacklogItem<>(codec.decode(waiting.input()), waiting.arrivedAt());
-        one = new Given<>(item, waiting.input(), codec.encode(item.input()), false);
-      } catch (RuntimeException e) {
+        one =
+            new Given<>(
+                item, waiting.input(), codec.encode(item.input()), written.contains(waiting.id()));
+      } catch (RuntimeException | Error e) {
         throw unreadable(e);
       }
       give(one);
@@ -146,9 +149,37 @@ final class WaitingInputs<I> implements Coalescing<I> {
   public void rewrite(List<BacklogItem<I>> items) {
     // All of them first, so that one that cannot be saved leaves what waits as it was.
     var savings = items.stream().map(this::saving).toList();
-    backlog.clear(agentId);
-    savings.forEach(
-        saving -> note(backlog.add(agentId, saving.input(), saving.arrivedAt(), null), saving));
+    var left = new ArrayList<>(backlog.waiting(agentId));
+    long place = 0;
+    for (Saving saving : savings) {
+      place++;
+      note(put(saving, place, left), saving);
+    }
+    left.forEach(backlog::remove);
+  }
+
+  /**
+   * Puts an input in its place, in the row that holds it already if one of those left does.
+   *
+   * @param left the rows that no input has yet been put in
+   * @return the row
+   */
+  private UUID put(Saving saving, long place, List<Backlog.Waiting> left) {
+    var held =
+        left.stream()
+            .filter(row ->
+                row.arrivedAt().equals(saving.arrivedAt())
+                    && Arrays.equals(row.input(), saving.input()))
+            .findFirst();
+    if (held.isEmpty()) {
+      return backlog.insert(agentId, place, saving.input(), saving.arrivedAt(), null);
+    }
+    var row = held.get();
+    left.remove(row);
+    if (row.place() != place) {
+      backlog.move(row, place);
+    }
+    return row.id();
   }
 
   private void give(Given<I> one) {
@@ -182,7 +213,7 @@ final class WaitingInputs<I> implements Coalescing<I> {
   }
 
   /** Nothing of the failure but its class, as what it says may quote the input. */
-  private RuntimeException unreadable(RuntimeException e) {
+  private RuntimeException unreadable(Throwable e) {
     var message =
         "an input that waits cannot be read as "
             + inputType.getSimpleName()

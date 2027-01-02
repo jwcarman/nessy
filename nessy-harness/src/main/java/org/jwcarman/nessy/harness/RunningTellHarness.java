@@ -292,8 +292,14 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     if (backlogPolicy == null) {
       return Set.of(backlog.add(agentId, written, arrivedAt, recipient));
     }
-    return new WaitingInputs<>(backlog, agentId, inputType, codec, this::content)
-        .arrive(backlogPolicy, written, arrivedAt);
+    var ours =
+        new WaitingInputs<>(backlog, agentId, inputType, codec, this::content)
+            .arrive(backlogPolicy, written, arrivedAt);
+    // The policy may have caught a failed statement, and nothing could then be saved.
+    if (backlog.isAborted()) {
+      throw new UnexpectedRollbackException("the transaction can no longer commit");
+    }
+    return ours;
   }
 
   /**

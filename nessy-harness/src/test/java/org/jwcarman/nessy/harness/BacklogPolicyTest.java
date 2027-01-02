@@ -34,12 +34,15 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -179,6 +182,12 @@ class BacklogPolicyTest {
         .update();
   }
 
+  private static String everyMessageOf(Throwable thrown) {
+    return Stream.iterate(thrown, cause -> cause != null, Throwable::getCause)
+        .map(String::valueOf)
+        .reduce("", String::concat);
+  }
+
   private static String everythingIn(ILoggingEvent event) {
     var causes =
         Stream.iterate(event.getThrowableProxy(), cause -> cause != null, IThrowableProxy::getCause)
@@ -266,6 +275,113 @@ class BacklogPolicyTest {
           .containsExactly("ann: start", "boss: 4", "boss: 2", "ann: 1", "bob: 3", "ann: 5");
     }
 
+    /** What an application writes to order by importance: keep the input, then sort what waits. */
+    @Test
+    void that_reads_back_the_input_it_kept_still_has_tell_refuse_one_that_cannot_be_started_on() {
+      BacklogPolicy<Note> sorting =
+          (backlog, incoming) -> {
+            backlog.append(incoming);
+            backlog.rewrite(
+                backlog.all().stream()
+                    .sorted(Comparator.comparing(item -> item.input().author()))
+                    .toList());
+          };
+      var harness =
+          building(RENDERER)
+              .facts(
+                  Noted.class,
+                  facts ->
+                      facts.fromInput((input, context) -> {
+                        throw new IllegalStateException("too loud");
+                      }))
+              .instructions("You take notes.")
+              .inference(model, OPTIONS)
+              .backlogPolicy(sorting)
+              .build();
+      var one = ann("1");
+
+      assertThatThrownBy(() -> harness.tell(agent, one)).hasMessage("too loud");
+
+      assertThat(rowsWaiting(agent)).isZero();
+    }
+
+    @Test
+    void leaves_the_row_of_an_input_that_it_does_not_change() {
+      var harness = busy(BacklogPolicy.replaceBy(Note::author));
+      harness.tell(agent, ann("1"));
+      harness.tell(agent, bob("2"));
+      harness.tell(agent, note("cat", "3"));
+      var before = rows();
+
+      harness.tell(agent, bob("4"));
+
+      var after = rows();
+      assertThat(after).hasSize(3);
+      assertThat(after.getFirst()).isEqualTo(before.getFirst());
+      assertThat(after.getLast()).isEqualTo(before.getLast());
+    }
+
+    private List<UUID> rows() {
+      return JdbcClient.create(Harnesses.dataSource())
+          .sql("SELECT id FROM nessy_backlog WHERE agent_id = ? ORDER BY place, id")
+          .param(agent.value())
+          .query(UUID.class)
+          .list();
+    }
+
+    @Test
+    void does_not_take_the_recipient_from_an_input_it_leaves_unchanged() {
+      var harness = busy(BacklogPolicy.replaceBy(Note::author));
+      harness.tell(agent, ann("1"));
+      harness.tell(agent, bob("2"));
+      // As an asked server of a rolling deploy leaves it.
+      var jdbc = JdbcClient.create(Harnesses.dataSource());
+      jdbc.sql(
+              "UPDATE nessy_backlog SET recipient_kind = 'application', recipient = ?"
+                  + " WHERE id = ?")
+          .params("{}".getBytes(StandardCharsets.UTF_8), rows().getFirst())
+          .update();
+
+      harness.tell(agent, bob("3"));
+
+      assertThat(
+              jdbc.sql(
+                      "SELECT count(*) FROM nessy_backlog"
+                          + " WHERE agent_id = ? AND recipient_kind IS NOT NULL")
+                  .param(agent.value())
+                  .query(Integer.class)
+                  .single())
+          .isEqualTo(1);
+    }
+
+    @Test
+    void loses_and_doubles_nothing_while_turns_come_and_go() throws Exception {
+      go.countDown();
+      var harness = harness(mergingByAuthor(" "));
+      var told = IntStream.range(0, 300).mapToObj(Integer::toString).toList();
+
+      // Not closed, which would wait for a tell that never returns.
+      var threads = Executors.newFixedThreadPool(12);
+      try {
+        var tells = new ArrayList<Future<TellOutcome>>();
+        for (String one : told) {
+          tells.add(threads.submit(() -> harness.tell(agent, ann(one))));
+        }
+        for (Future<TellOutcome> tell : tells) {
+          assertThat(tell).succeedsWithin(LIMIT);
+        }
+      } finally {
+        threads.shutdownNow();
+      }
+
+      await().atMost(LIMIT).untilAsserted(() -> assertThat(rowsWaiting(agent)).isZero());
+      var heard =
+          shown().stream()
+              .flatMap(text -> Arrays.stream(text.substring("ann: ".length()).split(" ")))
+              .toList();
+      assertThat(heard).containsExactlyInAnyOrderElementsOf(told);
+    }
+
     @Test
     void sees_each_change_it_has_made() {
       var sizes = new CopyOnWriteArrayList<Integer>();
@@ -344,6 +460,80 @@ class BacklogPolicyTest {
 
   @Nested
   class Under_a_policy {
+
+    /** An input whose kind can turn against it after it was saved, as a new version may. */
+    record Strict(String word) {
+      static final AtomicBoolean BROKEN = new AtomicBoolean();
+
+      Strict {
+        if (BROKEN.get() && word.startsWith("SECRET")) {
+          throw new AssertionError("never " + word);
+        }
+      }
+    }
+
+    @Test
+    void a_waiting_input_that_meets_an_error_when_read_is_not_quoted_to_another_sender() {
+      var harness =
+          factory
+              .harness(type.value())
+              .input(Strict.class, InputRenderer.text(Strict::word))
+              .instructions("You take words.")
+              .inference(model, OPTIONS)
+              .backlogPolicy(BacklogPolicy.dropRepeats(Strict::word))
+              .build();
+      harness.tell(agent, new Strict("start"));
+      await().atMost(LIMIT).until(() -> model.shown.size() == 1);
+      harness.tell(agent, new Strict("SECRET-1"));
+      var second = new Strict("2");
+
+      Strict.BROKEN.set(true);
+      try {
+        assertThatThrownBy(() -> harness.tell(agent, second))
+            .satisfies(thrown -> assertThat(everyMessageOf(thrown)).doesNotContain("SECRET"));
+      } finally {
+        Strict.BROKEN.set(false);
+      }
+    }
+
+    @Test
+    void a_failed_statement_that_a_policy_hides_is_not_logged_and_saves_nothing() {
+      var jdbc = JdbcClient.create(Harnesses.dataSource());
+      var harness =
+          busy((backlog, incoming) -> {
+            backlog.append(incoming);
+            if (!incoming.input().body().equals("start")) {
+              try {
+                jdbc.sql("SELECT CAST(? AS INTEGER)")
+                    .param("SECRET-" + incoming.input().body())
+                    .query(Integer.class)
+                    .single();
+              } catch (RuntimeException _) {
+                // Hidden.
+              }
+            }
+          });
+      var word = ann("word");
+      var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+      var tx = (Logger) LoggerFactory.getLogger("org.springframework");
+      var before = tx.getLevel();
+      var heard = new ListAppender<ILoggingEvent>();
+      heard.start();
+      root.addAppender(heard);
+      tx.setLevel(Level.DEBUG);
+      try {
+        assertThatThrownBy(() -> harness.tell(agent, word)).isInstanceOf(RuntimeException.class);
+      } finally {
+        tx.setLevel(before);
+        root.detachAppender(heard);
+      }
+
+      assertThat(rowsWaiting(agent)).isZero();
+      assertThat(List.copyOf(heard.list))
+          .isNotEmpty()
+          .extracting(BacklogPolicyTest::everythingIn)
+          .noneMatch(line -> line.contains("SECRET"));
+    }
 
     @Test
     void an_agent_that_is_idle_starts_on_what_it_is_told() {

@@ -406,4 +406,9 @@ class DescribedActionTest {
 
     assertThat(theRequest().action()).isEqualTo("pay({ \"to\": \"sam\" })");
   }
+
+  @Test
+  void no_arguments_at_all_are_not_json_and_refuse_a_call_that_has_one() {
+    refusedWhenDescribedBy(pay(""), (_, _) -> "Send money");
+  }
 }
