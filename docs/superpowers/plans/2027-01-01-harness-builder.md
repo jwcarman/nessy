@@ -388,16 +388,18 @@ All forms of `tools(..)` go. `HarnessConfig` has `tool(Tool, Approver)`, `toolSo
 
 Done after Task 5 and before Task 6.
 
-**Files:** create `Codecs.java` (package-private: the root and the transform of one factory) and `StorageTransformTest.java`. Modify `StoredJson.java`, `HarnessFactory.java`, `Contents.java`, `Changes.java`, `Facts.java`, `Backlog.java`, `Owed.java`, `ApprovalTasks.java`, `CallRecords.java`, `CallRecipient.java`, `RecordFamily.java`, and `nessy-summaries` if it saves bytes.
+**Files:** create `Codecs.java` (package-private: the root and the transform of one agent type) and `StorageTransformTest.java`. Modify `StoredJson.java`, `HarnessFactory.java`, `Contents.java`, `Changes.java`, `Facts.java`, `Backlog.java`, `Owed.java`, `ApprovalTasks.java`, `CallRecords.java`, `CallRecipient.java`, `RecordFamily.java`, and `nessy-summaries` if it saves bytes.
 
 **Interfaces:**
 
 ```java
-public static HarnessFactory of(
-    DataSource dataSource, PlatformTransactionManager transactions, Codec<byte[]> transform);
+// HarnessBuilder.Settings and HarnessConfig. Given twice on one agent, it is refused, as history is.
+Settings<I, F> storageTransform(Codec<byte[]> transform);
+HarnessConfig storageTransform(Codec<byte[]> transform);
 ```
 
-- Codecs are no longer static fields. Each factory has its own, made of the root and the transform. Pawl's codecs are composed the same way.
+- Codecs are no longer static fields. Each agent type has its own, made of the root and its transform. Pawl takes its codecs when it is made and not for each state machine, so an agent type with a transform needs a `Pawl` of its own on the same backend, or whatever else gives its machines their codecs. Say in the report what that costs in threads and queries.
+- What a parent saves in its subagent's rows, the input and the call to answer, is written with the subagent's.
 - `Contents` hashes the root's bytes and stores the transformed ones, as `main`'s `JdbcDirectBackend` and `StorageCodecs` do. Whatever compares facts by their bytes compares the root's.
 - A `TransientCodecException` is never "unusable" or "unreadable": the work is tried again, as for a database that is down.
 - The `SIMPLE_NAME` mixin for `AgentState` in `StoredJson` is replaced by a fixed name for each state, lower case with hyphens, given there. `nessy-core` does not change.
@@ -407,6 +409,7 @@ public static HarnessFactory of(
 ```java
 @Test void everything_an_agent_does_works_with_a_transform()                 // told, asked, subagent, approval with evidence, facts, backlog, restart
 @Test void no_saved_bytes_can_be_read_without_it()                            // every BYTEA column of every nessy_ and pawl_ table: a marker word used in each place is found nowhere
+@Test void a_parent_and_its_subagent_can_have_different_ones()
 @Test void the_same_content_is_saved_once()
 @Test void the_same_fact_is_established_once()
 @Test void a_transform_that_is_down_for_a_while_loses_no_work()

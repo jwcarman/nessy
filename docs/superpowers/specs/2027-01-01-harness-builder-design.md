@@ -108,7 +108,7 @@ rule out did not compile.
 | `facts(type, ...)` | Opens `fromInput` and `shownAs`, which do what `factsFromInput` and `knowledgeRenderer` do today. Offered only between the input and the instructions, since the settings after it are typed to the facts. |
 | `instructions(text)` | Needed, and not blank. |
 | `tool`, `toolSource`, `toolMethods` | What the agent can use. See Tools. |
-| other settings | `inference`, `enricher`, `history`, `turnPolicy` and `listener`, as they are today. |
+| other settings | `inference`, `enricher`, `history`, `turnPolicy` and `listener`, as they are today. `storageTransform` is new: see How things are saved. |
 | `build()` | Makes and registers the harness. Nothing exists before it. Calling it twice fails, since the name is then taken. |
 
 What the compiler cannot know is still checked by `build()`: a model is set here or for every harness, the
@@ -268,9 +268,14 @@ replace it.
 An application adds to it what should happen to the bytes afterwards, such as encryption or compression:
 
 ```java
-HarnessFactory.of(dataSource, transactions, envelope)   // a Codec<byte[]>
+factory.harness("claims")
+    ...
+    .storageTransform(envelope)   // a Codec<byte[]>
 ```
 
+- It is a setting like the others, so it can be given to one agent or, with the settings for every harness, to
+  all of them. An agent's own replaces that one.
+- A subagent has its own. What its parent asks it is saved with the subagent's, and not with the parent's.
 - It is applied with `Codec.andThen` to everything saved as bytes: inputs, recipients, facts, content,
   evidence, summaries, and the state and tasks Pawl keeps.
 - Whatever compares or hashes saved bytes does so before it is applied, since encrypting one thing twice
@@ -331,7 +336,7 @@ James has said yes to all of these.
 6. `FactsConfig<I, F>`, which has `fromInput` and `shownAs`.
 7. `HarnessConfig` loses its type parameters. It keeps only what suits every agent, and is what the
    settings for every harness are given.
-8. `HarnessFactory.of(DataSource, PlatformTransactionManager, Codec<byte[]>)`.
+8. `storageTransform(Codec<byte[]>)`, on the builder and on `HarnessConfig`.
 9. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
 
