@@ -460,7 +460,7 @@ any other:
   `substrate-crypto`, and not by this setting.
 - Ids, agent types, tool and call ids and counts stay readable columns.
 - A value it cannot read for the moment, as when a key service is down, is tried again and is not taken for
-  one that can never be read.
+  one that can never be read. An input whose turn begins while the key service is down ends its turn as failed.
 - Changing it makes what was saved before unreadable, unless it can read both.
 
 ## Backlog policies

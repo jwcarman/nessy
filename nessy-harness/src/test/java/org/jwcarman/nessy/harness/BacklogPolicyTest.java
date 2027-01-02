@@ -696,6 +696,25 @@ class BacklogPolicyTest {
     }
 
     @Test
+    void a_merged_input_that_cannot_be_rendered_is_accepted_and_is_out_of_the_way_of_the_next() {
+      InputRenderer<Note> renderer =
+          input -> {
+            if (input.body().contains("+")) {
+              throw new IllegalStateException("cannot show a sum");
+            }
+            return RENDERER.render(input);
+          };
+      var harness = busy(harness(mergingByAuthor("+"), renderer));
+      harness.tell(agent, ann("1"));
+
+      assertThat(harness.tell(agent, ann("2"))).isEqualTo(new TellOutcome.Accepted());
+      harness.tell(agent, bob("3"));
+
+      assertThat(shown()).containsExactly("ann: start", "bob: 3");
+      assertThat(rowsWaiting(agent)).isZero();
+    }
+
+    @Test
     void a_waiting_input_that_can_no_longer_be_read_stops_the_policy_without_being_quoted() {
       var harness = busy(BacklogPolicy.replaceBy(Note::author));
       harness.tell(agent, ann("1"));

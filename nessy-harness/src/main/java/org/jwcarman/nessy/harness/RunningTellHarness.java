@@ -515,8 +515,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   }
 
   /**
-   * Starts on the input at the front, if the agent is idle. One that cannot be read, rendered,
-   * labeled or made into facts has its turn ended as failed. Needs the lock.
+   * Starts on the input at the front, if the agent is idle. One that cannot be read, rendered or
+   * made into facts has its turn ended as failed. Needs the lock.
    */
   private void feed(AgentId agentId) {
     // A busy agent is left alone, and the input is rendered when its turn can begin.

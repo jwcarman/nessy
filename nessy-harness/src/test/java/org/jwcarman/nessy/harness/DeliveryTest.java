@@ -1451,6 +1451,34 @@ class DeliveryTest {
   }
 
   @Test
+  void one_asked_in_the_callers_transaction_that_cannot_be_used_leaves_that_transaction_sound() {
+    var looks = new AtomicInteger();
+    var harness =
+        rendering(
+            started(),
+            input -> {
+              if (input.equals("one") && looks.incrementAndGet() > 1) {
+                throw new IllegalStateException("cannot");
+              }
+              return List.of(new Block.Text(input));
+            });
+    var first = Ref.fresh();
+    var second = Ref.fresh();
+
+    Harnesses.transactions()
+        .executeWithoutResult(status -> {
+          harness.ask(agent, "one", first);
+          harness.ask(agent, "two", second);
+        });
+
+    assertThat(reasonOf(outcomes.of(first)))
+        .isEqualTo(UNUSABLE + IllegalStateException.class.getName());
+    assertThat(outcomes.of(second)).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(modelWasAsked()).containsExactly("two");
+  }
+
+  @Test
   void listeners_hear_that_one_began_and_ended_with_no_model_called() {
     var recipients = waiting(agent, "one", "two");
     var heard = new CopyOnWriteArrayList<TurnEvent>();

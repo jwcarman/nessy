@@ -444,7 +444,8 @@ public final class HarnessConfig {
    * is made again by the policy of its task, so retries and the caching of keys belong in your key
    * provider. Changing the encryption makes what was saved before unreadable, unless it can read
    * both. It is used while an agent is locked, so a key service that is asked every time slows
-   * everything down.
+   * everything down. An input whose turn begins while the key service is down ends its turn as
+   * failed.
    *
    * @param encryption gives what to encrypt with for one thing that is saved. It must be safe to
    *     share between threads, and the messages of its exceptions may be logged, so should hold no

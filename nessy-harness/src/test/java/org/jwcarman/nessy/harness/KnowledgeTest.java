@@ -1303,6 +1303,19 @@ class KnowledgeTest {
     }
 
     @Test
+    void end_the_turn_as_failed_when_what_is_known_cannot_be_read() {
+      storeOneThatCannotBeRead();
+      var harness = harness((input, context) -> context.establish(VERIFIED));
+
+      harness.tell(agent, "one");
+
+      assertThat(events(harness, AgentEvent.TurnStarted.class)).hasSize(1);
+      assertThat(events(harness, AgentEvent.InferenceFailed.class)).hasSize(1);
+      assertThat(Harnesses.rowsWaiting(agent)).isZero();
+      assertThat(rows()).isEqualTo(1);
+    }
+
+    @Test
     void are_neither_read_nor_saved_without_a_way_to_make_them() {
       storeOneThatCannotBeRead();
       var harness =
