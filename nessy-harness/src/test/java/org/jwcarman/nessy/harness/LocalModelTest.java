@@ -120,7 +120,7 @@ class LocalModelTest {
               .inference(recorded, InferenceOptions.of(model).withMaxOutputTokens(4000))
               .tool(read, Approver.allow())
               .tool(pay, askingAPerson)
-              .whenTurnEnds(turns)
+              .listener(turns.of(factory, type))
               .build();
 
       clerk.tell(agent, "Please pay invoice INV-4471.");

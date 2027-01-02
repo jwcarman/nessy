@@ -112,7 +112,7 @@ class PlanToolsTest {
       assertThat(plans.find(thisAgent)).isEmpty();
     }
 
-    /** A re-drive executes the same call again; the plan must not double or drift. */
+    /** A call that is attempted again runs the same write; the plan must not double or drift. */
     @Test
     void running_the_same_call_twice_leaves_the_same_plan() {
       String call = sending(task("Read", Plan.Status.DONE), task("Write", Plan.Status.PENDING));
@@ -123,7 +123,9 @@ class PlanToolsTest {
       assertThat(plans.find(thisAgent).orElseThrow().tasks()).hasSize(2);
     }
 
-    /** The model can read this and send a better list; a thrown exception would end the turn. */
+    /**
+     * The model can read this and send a better list, which a thrown exception would not tell it.
+     */
     @Test
     @DisplayName("a blank title is a failed call, not a failed turn")
     void a_blank_title_comes_back_as_an_error() {

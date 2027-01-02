@@ -118,7 +118,7 @@ class LongConversationTest {
             .input(String.class)
             .instructions("You take notes.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns);
+            .listener(turns.of(factory, type));
     more.customize(settings);
     return running(settings.build());
   }
@@ -801,8 +801,22 @@ class LongConversationTest {
           .param("hashes", older)
           .update();
 
-      var turn = say(harness, "turn 51");
+      harness.tell(agent, "turn 51");
+      await()
+          .atMost(LIMIT)
+          .until(() -> {
+            var turns = TurnEvents.split(harness.events(agent));
+            return turns.size() == 51 && turns.getLast().over();
+          });
 
+      // Only this turn is read, as what the others said is gone.
+      var contents =
+          new Contents(
+              new JdbcTemplate(Harnesses.dataSource()),
+              Codecs.plain(type),
+              Harnesses.transactions());
+      var last = TurnEvents.split(harness.events(agent)).subList(50, 51);
+      var turn = new Transcript(contents).read(agent, last).values().iterator().next();
       assertThat(turn.result()).get().isInstanceOf(Turn.Result.Answered.class);
       assertThat(inputs(model.shown.getLast())).containsExactly("turn 50");
     }
@@ -874,8 +888,9 @@ class LongConversationTest {
 
     private TellHarness<String> returning(
         Customizer<HarnessBuilder.Settings<String, ReturnFact>> history) {
+      var factory = start();
       var settings =
-          start()
+          factory
               .harness(type.value())
               .input(String.class)
               .facts(
@@ -892,7 +907,7 @@ class LongConversationTest {
                           }))
               .instructions("You take returns.")
               .inference(model, OPTIONS)
-              .whenTurnEnds(turns);
+              .listener(turns.of(factory, type));
       history.customize(settings);
       return settings.build();
     }
@@ -980,9 +995,10 @@ class LongConversationTest {
             }
             return shown;
           };
+      var factory = start();
       var harness =
           running(
-              start()
+              factory
                   .harness(type.value())
                   .input(String.class)
                   .facts(
@@ -990,7 +1006,7 @@ class LongConversationTest {
                       facts -> facts.shownAs(KnowledgeRenderer.eachFact(Object::toString)))
                   .instructions("You take returns.")
                   .inference(model, OPTIONS)
-                  .whenTurnEnds(turns)
+                  .listener(turns.of(factory, type))
                   .history(shortening)
                   .toolMethods(new Noting(), Approver.allow())
                   .tool(Harnesses.echo("look"), Approver.allow())

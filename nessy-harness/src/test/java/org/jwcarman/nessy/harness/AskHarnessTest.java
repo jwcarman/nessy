@@ -233,22 +233,6 @@ class AskHarnessTest {
     }
 
     @Test
-    void a_callback_that_keeps_failing_does_not_hold_up_the_answer() {
-      var harness =
-          asked(
-              server(),
-              new ScriptedModel(saying("fine")),
-              settings ->
-                  settings.whenTurnEnds((_, _) -> {
-                    throw new IllegalStateException("the callback is broken");
-                  }));
-
-      var asked = ask(harness, agent, "well?");
-
-      assertThat(value(outcomes.of(asked))).isEqualTo("fine");
-    }
-
-    @Test
     void the_outcome_is_delivered_by_the_next_run_of_the_application() {
       var first = Harnesses.unstartedServer();
       servers.add(first);
@@ -316,7 +300,7 @@ class AskHarnessTest {
                 .input(String.class)
                 .instructions("You listen.")
                 .inference(new ScriptedModel(saying("ok")), OPTIONS)
-                .whenTurnEnds(turns)
+                .listener(turns.of(server.factory, type))
                 .build();
 
         told.tell(agent, "hello");
@@ -324,7 +308,7 @@ class AskHarnessTest {
         await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
 
         assertThat(outcomesOwed()).isZero();
-        assertThat(tasksSeen("report-turn")).isEqualTo(1);
+        assertThat(tasksSeen("take-next")).isEqualTo(1);
       } finally {
         database.sql("DROP TRIGGER test_record_task ON pawl_task").update();
       }

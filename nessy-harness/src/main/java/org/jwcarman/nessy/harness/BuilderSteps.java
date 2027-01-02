@@ -62,7 +62,6 @@ final class BuilderSteps {
     /** What decides which inputs wait, or null if every one is kept in order. */
     BacklogPolicy<I> backlogPolicy;
 
-    BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
     final List<Bindings.Offer<F>> tools = new ArrayList<>();
     final List<ToolMethods> methods = new ArrayList<>();
     final List<Subagent> subagents = new ArrayList<>();
@@ -122,7 +121,6 @@ final class BuilderSteps {
       instructions = chosen.instructions;
       renderer = chosen.renderer;
       backlogPolicy = chosen.backlogPolicy;
-      whenTurnEnds = chosen.whenTurnEnds;
       tools.addAll(chosen.tools);
       methods.addAll(chosen.methods);
       subagents.addAll(chosen.subagents);
@@ -278,11 +276,6 @@ final class BuilderSteps {
 
     Chosen<I, F> feature(Customizer<HarnessConfig> feature) {
       features.add(Objects.requireNonNull(feature, "feature"));
-      return this;
-    }
-
-    Chosen<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
-      this.whenTurnEnds = Objects.requireNonNull(callback, "callback");
       return this;
     }
 
@@ -463,12 +456,6 @@ final class BuilderSteps {
     @Override
     public HarnessBuilder.Settings<I, F> feature(Customizer<HarnessConfig> feature) {
       chosen.feature(feature);
-      return this;
-    }
-
-    @Override
-    public HarnessBuilder.Settings<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
-      chosen.whenTurnEnds(callback);
       return this;
     }
 

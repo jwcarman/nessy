@@ -72,7 +72,7 @@ class JdbcPlansTest {
   }
 
   /**
-   * A durable re-drive can execute the same tool call twice. Wholesale replacement makes that a
+   * A call that is attempted again writes the same list twice. Wholesale replacement makes that a
    * non-event: the second write stores the identical list.
    */
   @Test

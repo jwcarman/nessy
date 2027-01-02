@@ -127,7 +127,7 @@ class StrataPrefixTest {
                   inbox.add(request);
                   return Awaited.deferred();
                 })
-            .whenTurnEnds(turns);
+            .listener(turns.of(factory, type));
     more.customize(settings);
     return settings.build();
   }

@@ -183,7 +183,7 @@ class KnowledgeExampleTest {
                             .latest(OrderConfirmed.class)
                             .ifPresent(fact ->
                                 request.evidence("order.confirmed", fact.order().toString()))))
-        .whenTurnEnds(turns)
+        .listener(turns.of(harnesses, type))
         .build();
   }
 

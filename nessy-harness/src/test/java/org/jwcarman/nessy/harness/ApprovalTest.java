@@ -118,7 +118,7 @@ class ApprovalTest {
         .inference(model, OPTIONS)
         .tool(pay, approver)
         .enricher(enricher)
-        .whenTurnEnds(turns)
+        .listener(turns.of(factory, type))
         .build();
   }
 
@@ -236,7 +236,7 @@ class ApprovalTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .build();
 
     harness.tell(agent, "pay it");
@@ -413,7 +413,7 @@ class ApprovalTest {
             .inference(both, OPTIONS)
             .tool(Harnesses.echo("pay"), askingAPerson())
             .tool(slow, Approver.allow())
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .build();
 
     harness.tell(agent, "pay it");
@@ -451,7 +451,7 @@ class ApprovalTest {
               .instructions("You pay bills.")
               .inference(model, OPTIONS)
               .tool(Harnesses.echo("pay"), askingAPerson())
-              .whenTurnEnds(turns)
+              .listener(turns.of(factory, type))
               .build();
 
       harness.tell(agent, "pay it");
@@ -515,7 +515,7 @@ class ApprovalTest {
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
             .tool(Harnesses.echo("pay"), askingAPerson())
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .enricher(request -> ran.add("first plain"))
             .enricher((request, context) -> {
               ran.add("first typed");
@@ -565,7 +565,7 @@ class ApprovalTest {
                                     + context.knowledge().has(CustomerVerified.class)))
                         .enricher(request -> ran.add(request.toolName() + " second of pay")))
             .tool(Harnesses.echo("read"), Approver.allow())
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .enricher((request, context) -> ran.add(request.toolName() + " typed"))
             .enricher(request -> ran.add(request.toolName() + " plain"))
             .build();
@@ -615,7 +615,7 @@ class ApprovalTest {
                 limit,
                 tools ->
                     tools.enricher(request -> request.evidence("risk", "high")).enricher(limit))
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .build();
 
     harness.tell(agent, "pay it");
@@ -640,7 +640,7 @@ class ApprovalTest {
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
             .tool(Harnesses.echo("pay"), askingAPerson())
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .enricher(request -> {
               tried.incrementAndGet();
               throw new IllegalStateException("the risk service is down");
@@ -671,7 +671,7 @@ class ApprovalTest {
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
             .tool(Harnesses.echo("pay"), askingAPerson())
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .enricher((request, context) -> enriched.incrementAndGet())
             .build();
     JdbcClient.create(Harnesses.dataSource())
@@ -745,7 +745,7 @@ class ApprovalTest {
                     }))
             .instructions("You take returns.")
             .inference(returns, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .tool(Harnesses.echo("create_return"), confirmedOnly)
             .toolMethods(new Orders(), Approver.allow())
             .enricher((request, context) -> {
@@ -803,7 +803,7 @@ class ApprovalTest {
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
             .tool(Harnesses.echo("pay"), answersItself)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .enricher(request -> request.evidence("risk", "high"))
             .build();
 

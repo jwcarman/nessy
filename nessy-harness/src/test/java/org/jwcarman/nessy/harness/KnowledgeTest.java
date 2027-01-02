@@ -260,7 +260,7 @@ class KnowledgeTest {
         .facts(facts, Customizer.withDefaults())
         .instructions("You take returns.")
         .inference(model, OPTIONS)
-        .whenTurnEnds(turns)
+        .listener(turns.of(factory, type))
         .toolMethods(tools, Approver.allow())
         .build();
   }
@@ -276,7 +276,7 @@ class KnowledgeTest {
         .facts(ReturnFact.class, Customizer.withDefaults())
         .instructions("You take returns.")
         .inference(model, OPTIONS)
-        .whenTurnEnds(turns)
+        .listener(turns.of(factory, type))
         .toolSource(source, Approver.allow())
         .build();
   }
@@ -288,7 +288,7 @@ class KnowledgeTest {
         .facts(ReturnFact.class, Customizer.withDefaults())
         .instructions("You take returns.")
         .inference(model, OPTIONS)
-        .whenTurnEnds(turns)
+        .listener(turns.of(factory, type))
         .toolMethods(tools, Approver.allow(), settings -> settings.taskPolicy(policy))
         .build();
   }
@@ -460,7 +460,7 @@ class KnowledgeTest {
             .facts(ReturnFact.class, Customizer.withDefaults())
             .instructions("You take returns.")
             .inference(both, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .toolMethods(new Two(), Approver.allow())
             .build();
 
@@ -723,7 +723,7 @@ class KnowledgeTest {
             .input(String.class)
             .instructions("You take returns.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .toolMethods(tool, Approver.allow())
             .build();
 
@@ -815,7 +815,7 @@ class KnowledgeTest {
         .facts(PartsFact.class, facts -> facts.fromInput(fromInput))
         .instructions("You take returns.")
         .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
-        .whenTurnEnds(turns)
+        .listener(turns.of(factory, type))
         .build();
   }
 
@@ -939,7 +939,7 @@ class KnowledgeTest {
               .facts(ReturnFact.class, knowledge)
               .instructions("You take returns.")
               .inference(scripted, OPTIONS)
-              .whenTurnEnds(turns);
+              .listener(turns.of(on, type));
       for (Object tool : tools) {
         settings.toolMethods(tool, Approver.allow(), offering);
       }
@@ -1182,7 +1182,7 @@ class KnowledgeTest {
           .facts(ReturnFact.class, facts -> facts.fromInput(fromInput))
           .instructions("You take returns.")
           .inference(scripted, OPTIONS)
-          .whenTurnEnds(turns)
+          .listener(turns.of(factory, type))
           .build();
     }
 
@@ -1325,7 +1325,7 @@ class KnowledgeTest {
               .facts(ReturnFact.class, Customizer.withDefaults())
               .instructions("You take returns.")
               .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
-              .whenTurnEnds(turns)
+              .listener(turns.of(factory, type))
               .build();
 
       say(harness, "one");

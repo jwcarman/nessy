@@ -21,7 +21,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.function.Function;
 import org.jwcarman.codec.BoundCodecFactory;
@@ -59,14 +58,6 @@ final class Transcript {
     SequencedMap<TurnId, Turn> read = new LinkedHashMap<>();
     turns.forEach(turn -> read.put(turn.id(), replayed(turn, content)));
     return read;
-  }
-
-  /** One turn that is over, out of everything that has happened to its agent. */
-  Turn turn(AgentId agentId, TurnId turn, List<AgentEvent> events) {
-    var its = TurnEvents.split(events).stream().filter(each -> each.id().equals(turn)).toList();
-    return Optional.ofNullable(read(agentId, its).get(turn))
-        .filter(read -> read.result().isPresent())
-        .orElseThrow(() -> new IllegalStateException("turn " + turn + " is not over"));
   }
 
   private static Turn replayed(TurnEvents turn, Map<PayloadRef, List<Block>> content) {

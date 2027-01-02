@@ -203,7 +203,6 @@ class StoredJsonTest {
   private static List<AgentTask> tasks() {
     List<AgentTask> tasks = new ArrayList<>();
     EFFECTS.forEach(effect -> tasks.add(new AgentTask.Perform(effect)));
-    tasks.add(new AgentTask.ReportTurn(TURN));
     tasks.add(new AgentTask.TakeNext());
     tasks.add(new AgentTask.DeliverOutcome(TURN));
     tasks.add(new AgentTask.AfterTurn());

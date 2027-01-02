@@ -137,13 +137,14 @@ class LoggingTest {
           }
           return Samples.answer("SECRET-answer");
         });
+    var listened = Harnesses.freshType();
     var harness =
         factory
-            .harness(Harnesses.freshType().value())
+            .harness(listened.value())
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, listened))
             .tool(
                 tool("pay", it -> ToolResult.of(it, "SECRET-result")),
                 request -> Awaited.ready(ApprovalResult.denied("SECRET-reason")))
@@ -200,13 +201,14 @@ class LoggingTest {
             context.activeTurn().exchanges().isEmpty()
                 ? Samples.calls(call("a", "look"), call("b", "pay"))
                 : Samples.answer("done"));
+    var listened = Harnesses.freshType();
     var harness =
         factory
-            .harness(Harnesses.freshType().value())
+            .harness(listened.value())
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, listened))
             .tool(
                 tool(
                     "look",
@@ -241,13 +243,14 @@ class LoggingTest {
               context.activeTurn().exchanges().isEmpty()
                   ? Samples.calls(call("a", "look"), call("b", "pay"))
                   : Samples.answer("done"));
+      var listened = Harnesses.freshType();
       var harness =
           factory
-              .harness(Harnesses.freshType().value())
+              .harness(listened.value())
               .input(String.class)
               .instructions("You pay bills.")
               .inference(model, OPTIONS)
-              .whenTurnEnds(turns)
+              .listener(turns.of(factory, listened))
               .tool(
                   tool(
                       "look",
@@ -289,9 +292,10 @@ class LoggingTest {
           return Samples.answer("done");
         });
     var refused = new AtomicInteger();
+    var listened = Harnesses.freshType();
     var harness =
         factory
-            .harness(Harnesses.freshType().value())
+            .harness(listened.value())
             .input(
                 String.class,
                 input -> {
@@ -303,7 +307,7 @@ class LoggingTest {
                 })
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, listened))
             .build();
     var agent = AgentId.random();
 
@@ -324,14 +328,15 @@ class LoggingTest {
   void does_not_quote_a_fact() {
     var tool = new Keeping();
     var model = new ScriptedModel(Harnesses.callingThenAnswering(call("a", "act")));
+    var listened = Harnesses.freshType();
     var harness =
         factory
-            .harness(Harnesses.freshType().value())
+            .harness(listened.value())
             .input(String.class)
             .facts(HeldFact.class, Customizer.withDefaults())
             .instructions("You keep things.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, listened))
             .toolMethods(tool, Approver.allow())
             .build();
     var agent = AgentId.random();
@@ -388,7 +393,7 @@ class LoggingTest {
                 facts -> facts.shownAs(KnowledgeRenderer.eachFact(Object::toString)))
             .instructions("You keep things.")
             .inference(new ScriptedModel(context -> Samples.answer("done")), OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .build();
     storeOneThatCannotBeRead(type, agent);
 
@@ -416,7 +421,7 @@ class LoggingTest {
             .facts(HeldFact.class, Customizer.withDefaults())
             .instructions("You pay bills.")
             .inference(new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))), OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .enricher((request, context) -> {})
             .tool(tool("pay", it -> ToolResult.of(it, "paid")), Approver.allow())
             .build();
@@ -437,13 +442,14 @@ class LoggingTest {
 
   @Test
   void names_only_the_kind_of_failure_when_it_gives_up_on_an_approval_for_another_cause() {
+    var listened = Harnesses.freshType();
     var harness =
         factory
-            .harness(Harnesses.freshType().value())
+            .harness(listened.value())
             .input(String.class)
             .instructions("You pay bills.")
             .inference(new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))), OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, listened))
             .tool(
                 tool("pay", it -> ToolResult.of(it, "paid")),
                 request -> {

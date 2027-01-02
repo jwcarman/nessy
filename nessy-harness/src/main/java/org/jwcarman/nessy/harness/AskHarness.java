@@ -19,7 +19,8 @@ import org.jwcarman.nessy.api.AgentId;
 
 /**
  * Agents that are asked. Each ask gets a turn of its own, in the order asked, and names who hears
- * how it turned out. That is told to the {@link OutcomeHandler} the harness was built with.
+ * how it turned out. That is told to the {@link OutcomeHandler} the harness was built with, which
+ * may be called more than once for one outcome, and out of order.
  *
  * <p>An answer is checked for its shape only, not for whether it is true. A model may answer
  * without using a tool it was given, so an application that depends on one checks {@code
@@ -53,7 +54,9 @@ public interface AskHarness<I, O, R> {
    * ({@link FactsConfig#fromInput}) are made when its turn starts. If the agent is idle with
    * nothing waiting, that is now too: if they cannot be made, this throws that exception and
    * nothing is saved. Otherwise the question is accepted, and if it cannot be rendered or made into
-   * facts when its turn comes, it stays at the front and those behind it wait.
+   * facts when its turn comes, that turn ends as failed, which is delivered, and the agent goes on.
+   * A failure that may not happen next time, such as the database's, leaves it at the front to be
+   * tried again.
    *
    * @throws IllegalArgumentException if the renderer makes nothing of the input, or the recipient
    *     does not read back equal to what is written

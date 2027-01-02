@@ -322,7 +322,7 @@ To use this branch, build it with Java 25 (`./mvnw install -DskipTests`), then d
 | `nessy-prompt`, `nessy-prompt-spring`, `nessy-prompt-mustache` | prompts as templates |
 | `nessy-embedding-spi`, `-openai`, `-gemini`, `-bedrock`, `-voyage` | text into vectors |
 | `nessy-inference-spi`, `nessy-tool-mcp` | the released engine's model and MCP tool types; `nessy-harness` does not take them |
-| `nessy-bom` | versions; it does not yet list `nessy-harness` or `nessy-summaries` |
+| `nessy-bom` | versions |
 
 For the tools of an MCP server, use Varve's `varve-tool-mcp` with
 `.toolSource(McpToolSource.of(client), approver)`.

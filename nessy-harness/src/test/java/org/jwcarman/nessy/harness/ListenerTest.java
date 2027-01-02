@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -155,7 +156,7 @@ class ListenerTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns);
+            .listener(turns.of(factory, type));
     more.customize(settings);
     return settings.build();
   }
@@ -807,13 +808,20 @@ class ListenerTest {
     void that_is_slow_does_not_hold_up_the_agent() {
       var held = new CountDownLatch(1);
       var harness = told(answering(), withPay(stuck(held)));
+      var agents = Stream.generate(AgentId::random).limit(20).toList();
 
-      for (int i = 0; i < 20; i++) {
-        harness.tell(AgentId.random(), "pay it");
-      }
+      agents.forEach(each -> harness.tell(each, "pay it"));
 
-      assertThat(turns.atLeast(20)).hasSize(20);
-      assertThat(held.getCount()).isZero();
+      // No listener hears of a turn's end while one is stuck, so what is saved says it.
+      await()
+          .atMost(LIMIT)
+          .until(() ->
+              agents.stream()
+                  .allMatch(each ->
+                      factory.turns(type, each).values().stream()
+                          .anyMatch(turn -> turn.result().isPresent())));
+      // The stuck one is told on another thread, so it may not have been reached yet.
+      await().atMost(LIMIT).until(() -> held.getCount() == 0);
       assertThat(gate.getCount()).isOne();
     }
 
@@ -891,13 +899,14 @@ class ListenerTest {
     void adding_a_narrator_does_not_change_what_the_provider_is_given() {
       var model = answering();
       var silent = told(model, withPay());
+      var narratedType = Harnesses.freshType();
       var narratedSettings =
           factory
-              .harness(Harnesses.freshType().value())
+              .harness(narratedType.value())
               .input(String.class)
               .instructions("You pay bills.")
               .inference(model, OPTIONS)
-              .whenTurnEnds(turns)
+              .listener(turns.of(factory, narratedType))
               .tool(Harnesses.echo("pay"), Approver.allow());
       narratedSettings.listener(hearing(heard));
       var narrated = narratedSettings.build();

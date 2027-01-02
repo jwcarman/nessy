@@ -40,6 +40,7 @@ import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.PastTurn;
 import org.jwcarman.nessy.harness.Saved;
 import org.jwcarman.nessy.harness.TellHarness;
+import org.jwcarman.nessy.harness.TurnListener;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.Section;
@@ -105,7 +106,7 @@ class SummarizedHistoryFeatureTest {
               .input(String.class)
               .instructions("You take notes.")
               .inference(model, InferenceOptions.of("script"))
-              .whenTurnEnds((_, _) -> heard.add(heard.size()));
+              .listener(TurnListener.of(l -> l.onTurnEnded((_, _) -> heard.add(heard.size()))));
       if (encryption != null) {
         settings.encryption(encryption);
       }

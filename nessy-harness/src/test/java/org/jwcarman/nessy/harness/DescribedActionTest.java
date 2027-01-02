@@ -137,7 +137,7 @@ class DescribedActionTest {
         .inference(model, OPTIONS)
         .tool(pay, approver, settings::customize)
         .listener((_, event) -> events.add(event))
-        .whenTurnEnds(turns)
+        .listener(turns.of(server.factory, type))
         .build();
   }
 

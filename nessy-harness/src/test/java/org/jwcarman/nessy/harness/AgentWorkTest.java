@@ -137,7 +137,7 @@ class AgentWorkTest {
         .inference(model, OPTIONS)
         .tool(echo("pay"), approver)
         .enricher(request -> request.evidence("payee", "the water company"))
-        .whenTurnEnds(turns)
+        .listener(turns.of(server.factory, type))
         .build();
   }
 
@@ -174,7 +174,7 @@ class AgentWorkTest {
         .inference(new ScriptedModel(callingThenAnswering(PAY, ask("b", "get_quote"))), OPTIONS)
         .tool(echo("pay"), person)
         .tool(quoter, Approver.allow())
-        .whenTurnEnds(turns)
+        .listener(turns.of(server.factory, type))
         .build();
   }
 
@@ -234,7 +234,7 @@ class AgentWorkTest {
             .inference(model, OPTIONS)
             .tool(echo("pay"), Approver.allow())
             .turnPolicy(TurnPolicy.calls(2, 3))
-            .whenTurnEnds(turns)
+            .listener(turns.of(server.factory, type))
             .listener((_, event) -> {
               if (event instanceof TurnEvent.TurnStarted) {
                 started.add(event.turnId());

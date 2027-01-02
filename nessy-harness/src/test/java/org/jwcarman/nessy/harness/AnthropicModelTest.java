@@ -346,7 +346,7 @@ class AnthropicModelTest {
                     .withProperty(AnthropicProperties.EFFORT, AnthropicEffort.HIGH))
             .toolMethods(office, Approver.allow())
             .toolMethods(new Bank(office), ofPayments, ofBank)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .enricher((request, context) ->
                 context.knowledge().all(InvoiceRead.class).stream()
                     .filter(read -> request.arguments().contains(read.number()))

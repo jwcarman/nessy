@@ -72,8 +72,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
- * calls, reports turns, delivers outcomes and tells the listeners. Nothing it logs at INFO or above
- * holds arguments, content, results or a vendor's words.
+ * calls, delivers outcomes and tells the listeners. Nothing it logs at INFO or above holds
+ * arguments, content, results or a vendor's words.
  */
 final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
@@ -162,10 +162,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   public TaskPolicy policyFor(AgentTask task) {
     return switch (task) {
       case AgentTask.Perform(var effect) -> policyFor(effect);
-      case AgentTask.ReportTurn _,
-          AgentTask.TakeNext _,
-          AgentTask.DeliverOutcome _,
-          AgentTask.AfterTurn _ ->
+      case AgentTask.TakeNext _, AgentTask.DeliverOutcome _, AgentTask.AfterTurn _ ->
           untilDone(timing);
     };
   }
@@ -241,10 +238,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             case AgentEffect.Approve approve -> approve(agentId, approve, context);
             case AgentEffect.CallTool call -> call(agentId, call, context);
           };
-      case AgentTask.ReportTurn(var turn) -> {
-        config.whenTurnEnds.accept(agentId, transcript.turn(agentId, turn, events(agentId)));
-        yield TaskOutcome.done();
-      }
       case AgentTask.TakeNext() -> {
         takeNext.accept(agentId);
         yield TaskOutcome.done();
@@ -318,14 +311,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       case AbandonedTask.Known<AgentTask> known ->
           switch (known.task()) {
             case AgentTask.Perform(var effect) -> givenUp(agentId, effect, abandoned);
-            case AgentTask.ReportTurn _ -> {
-              LOG.error(
-                  "{}/{}: gave up telling the callback that a turn is over: {}",
-                  type.value(),
-                  agentId.value(),
-                  why(abandoned));
-              yield Optional.empty();
-            }
             case AgentTask.TakeNext() -> {
               LOG.error(
                   "{}/{}: gave up starting the next input; the next one told will try again: {}",

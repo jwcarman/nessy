@@ -216,7 +216,7 @@ class AgentTasksTest {
     assertThat(approve.attemptTimeout()).isEqualTo(timing.attempt());
     assertThat(approve.totalTimeout()).isEqualTo(timing.approvalPatience());
 
-    for (var work : List.of(new AgentTask.ReportTurn(Stories.TURN), new AgentTask.TakeNext())) {
+    for (var work : List.of(new AgentTask.DeliverOutcome(Stories.TURN), new AgentTask.TakeNext())) {
       assertThat(tasks.policyFor(work).totalTimeout()).isEqualTo(Duration.ofDays(365));
       assertThat(tasks.policyFor(work).maxAttempts()).isGreaterThan(10_000);
     }

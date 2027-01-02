@@ -52,6 +52,7 @@ import org.jwcarman.nessy.harness.HarnessBuilder;
 import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.PastTurn;
 import org.jwcarman.nessy.harness.TellHarness;
+import org.jwcarman.nessy.harness.TurnListener;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.Section;
@@ -224,9 +225,15 @@ class SummarizedHistoryTest {
             .input(String.class)
             .instructions("You take notes.")
             .inference(model, OPTIONS)
-            .whenTurnEnds((id, turn) -> heard.add(turn));
+            .listener(heardAtItsEnd(factory));
     more.customize(settings);
     return settings.build();
+  }
+
+  /** Keeps each turn whose end is heard, read from what is saved. */
+  private TurnListener heardAtItsEnd(HarnessFactory factory) {
+    return TurnListener.of(
+        l -> l.onTurnEnded((id, event) -> heard.add(factory.turns(type, id).get(event.turnId()))));
   }
 
   /** Tells the agent the next turn, about 100 tokens of it, and waits until it is over. */

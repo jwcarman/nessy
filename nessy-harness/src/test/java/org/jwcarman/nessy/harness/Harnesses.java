@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BiConsumer;
 import java.util.function.Function;
 import javax.sql.DataSource;
 import org.jwcarman.mimeo.Mimeo;
@@ -269,15 +268,22 @@ final class Harnesses {
         context.activeTurn().exchanges().isEmpty() ? Samples.calls(calls) : Samples.answer("done");
   }
 
-  /** The turns that are over, as they are heard. */
-  static final class Turns implements BiConsumer<AgentId, Turn> {
+  /**
+   * The turns that are over, as listeners hear of them. Each is read from what is saved, which
+   * holds it by the time its end is heard.
+   */
+  static final class Turns {
     final List<Turn> heard = new CopyOnWriteArrayList<>();
     final List<AgentId> agents = new CopyOnWriteArrayList<>();
 
-    @Override
-    public void accept(AgentId agentId, Turn turn) {
-      agents.add(agentId);
-      heard.add(turn);
+    /** A listener for the agents of this type, which this factory has a harness for. */
+    TurnListener of(HarnessFactory factory, AgentType type) {
+      return TurnListener.of(listener ->
+          listener.onTurnEnded((agentId, event) -> {
+            var turn = factory.turns(type, agentId).get(event.turnId());
+            agents.add(agentId);
+            heard.add(turn);
+          }));
     }
 
     List<Turn> atLeast(int count) {

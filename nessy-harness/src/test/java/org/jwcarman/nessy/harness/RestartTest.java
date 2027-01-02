@@ -193,7 +193,7 @@ class RestartTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns);
+            .listener(turns.of(factory, type));
     more.customize(settings);
     return settings.build();
   }

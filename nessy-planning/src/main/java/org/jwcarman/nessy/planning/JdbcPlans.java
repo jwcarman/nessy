@@ -36,10 +36,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * crash between the two leaves an agent with no plan at all, which is a worse answer than either
  * the old plan or the new one.
  *
- * <p><b>A task's title is encoded.</b> It goes through the application's codec, so a storage
- * transform (compression, encryption) covers it as it covers an agent's events. The status stays a
- * plain column: it is one of three fixed words, and carries no content. So do the agent type and id
- * and the task's position, which is what finds and orders the rows.
+ * <p><b>A task's title is encoded.</b> It goes through the {@code CodecFactory} given to this
+ * store. That factory is what encrypts it: {@code HarnessConfig.encryption(..)} does not reach this
+ * store. The status stays a plain column: it is one of three fixed words, and carries no content.
+ * So do the agent type and id and the task's position, which is what finds and orders the rows.
  *
  * <p>Rows rather than a blob so the order the model sent is a column rather than a list's
  * incidental order, and so a plan can be read in a database without a running JVM.
@@ -61,8 +61,8 @@ public final class JdbcPlans implements Plans {
   private final Codec<String> codec;
 
   /**
-   * @param codecs the application's factory, so the storage transform it carries applies to a
-   *     task's title
+   * @param codecs what encodes a task's title, and encrypts it if it encrypts; the harness's own
+   *     encryption does not reach it
    */
   public JdbcPlans(DataSource dataSource, AgentType agentType, CodecFactory codecs) {
     Objects.requireNonNull(dataSource, "dataSource must not be null");

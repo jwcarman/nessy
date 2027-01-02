@@ -141,7 +141,7 @@ class SubagentDeliveryTest {
         .input(Check.class)
         .instructions("You check for fraud.")
         .inference(model, OPTIONS)
-        .whenTurnEnds(childTurns)
+        .listener(childTurns.of(server.factory, type))
         .answer(String.class)
         .subagent("check_fraud", "Checks an order for fraud.")
         .build();
@@ -171,7 +171,7 @@ class SubagentDeliveryTest {
               inbox.add(request);
               return Awaited.deferred();
             })
-        .whenTurnEnds(childTurns)
+        .listener(childTurns.of(server.factory, childType))
         .answer(String.class)
         .subagent("check_fraud", "Checks an order for fraud.")
         .build();
@@ -185,7 +185,7 @@ class SubagentDeliveryTest {
         .instructions("You handle returns.")
         .inference(model, OPTIONS)
         .tool(child, YES)
-        .whenTurnEnds(turns)
+        .listener(turns.of(server.factory, parentType))
         .build();
   }
 
@@ -487,7 +487,7 @@ class SubagentDeliveryTest {
                         .shownAs(KnowledgeRenderer.eachFact(Object::toString)))
             .instructions("You check for fraud.")
             .inference(childModel, OPTIONS)
-            .whenTurnEnds(childTurns)
+            .listener(childTurns.of(server.factory, childType))
             .answer(String.class)
             .subagent("check_fraud", "Checks an order for fraud.")
             .build();
@@ -534,7 +534,7 @@ class SubagentDeliveryTest {
                   seen.add(request);
                   return Awaited.ready(ApprovalResult.deniedBy("not this one", "rules"));
                 })
-            .whenTurnEnds(turns)
+            .listener(turns.of(server.factory, parentType))
             .build();
 
     harness.tell(agent, "one");

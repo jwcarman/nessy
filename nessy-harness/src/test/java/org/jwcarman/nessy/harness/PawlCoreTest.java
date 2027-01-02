@@ -68,7 +68,6 @@ class PawlCoreTest {
   private static final List<Duration> PAUSES = List.of(SOON, LATER);
 
   private static final AgentTask INFER = new AgentTask.Perform(new AgentEffect.Infer(TURN));
-  private static final AgentTask REPORT = new AgentTask.ReportTurn(TURN);
   private static final AgentTask NEXT = new AgentTask.TakeNext();
   private static final AgentTask DELIVER = new AgentTask.DeliverOutcome(TURN);
 
@@ -225,7 +224,7 @@ class PawlCoreTest {
           .expectEvents(
               new AgentEvent.InferenceAnswered(
                   Seq.of(6), TURN, ANSWER, false, USAGE, Optional.empty()))
-          .expectTasks(DELIVER, REPORT, NEXT);
+          .expectTasks(DELIVER, NEXT);
     }
 
     @Test
@@ -315,12 +314,12 @@ class PawlCoreTest {
           .command(command)
           .then()
           .expectEvents(ending)
-          .expectTasks(INFER, DELIVER, REPORT, NEXT)
+          .expectTasks(INFER, DELIVER, NEXT)
           .expectState(after(inferring(), ending));
     }
 
     @Test
-    void answered_is_reported_and_the_next_input_taken() {
+    void answered_delivers_its_outcome_and_takes_the_next_input() {
       ends(
           Stories.answering(),
           new AgentEvent.InferenceAnswered(
@@ -328,7 +327,7 @@ class PawlCoreTest {
     }
 
     @Test
-    void cut_off_is_reported_and_the_next_input_taken() {
+    void cut_off_delivers_its_outcome_and_takes_the_next_input() {
       ends(
           Stories.heard(
               new AgentCommand.InferenceOutcome.Answered(ANSWER, true, USAGE, Optional.empty())),
@@ -336,7 +335,7 @@ class PawlCoreTest {
     }
 
     @Test
-    void refused_is_reported_and_the_next_input_taken() {
+    void refused_delivers_its_outcome_and_takes_the_next_input() {
       ends(
           Stories.heard(
               new AgentCommand.InferenceOutcome.Refused("unsafe", USAGE, Optional.empty())),
@@ -344,7 +343,7 @@ class PawlCoreTest {
     }
 
     @Test
-    void failed_is_reported_and_the_next_input_taken() {
+    void failed_delivers_its_outcome_and_takes_the_next_input() {
       var failure = new Failure.Permanent("no such model");
 
       ends(
@@ -353,7 +352,7 @@ class PawlCoreTest {
     }
 
     @Test
-    void by_its_policy_is_reported_and_the_next_input_taken() {
+    void stopped_by_its_policy_delivers_its_outcome_and_takes_the_next_input() {
       var deniedRead =
           new AgentEvent.ToolDenied(
               Seq.of(4), TURN, READ, "too much", Optional.of("dana"), Stories.evidence(), READ_KEY);
@@ -373,7 +372,7 @@ class PawlCoreTest {
           .reply(Stories.deny(READ))
           .then()
           .expectEvents(deniedRead, stopped)
-          .expectTasks(DELIVER, REPORT, NEXT)
+          .expectTasks(DELIVER, NEXT)
           .expectState(after(inferring(), Stories.requested(), denied(3), deniedRead, stopped));
     }
   }
@@ -388,7 +387,7 @@ class PawlCoreTest {
 
       assertThat(decision.tasks())
           .extracting(Decision.Planned::task)
-          .containsExactly(DELIVER, REPORT, NEXT);
+          .containsExactly(DELIVER, NEXT);
     }
 
     private void delivers(AgentCommand ending) {
@@ -396,19 +395,19 @@ class PawlCoreTest {
     }
 
     @Test
-    void that_is_answered_delivers_its_outcome_before_it_is_reported() {
+    void that_is_answered_delivers_its_outcome_before_the_next_input_is_taken() {
       delivers(Stories.answering());
     }
 
     @Test
-    void that_is_refused_delivers_its_outcome_before_it_is_reported() {
+    void that_is_refused_delivers_its_outcome_before_the_next_input_is_taken() {
       delivers(
           Stories.heard(
               new AgentCommand.InferenceOutcome.Refused("unsafe", USAGE, Optional.empty())));
     }
 
     @Test
-    void that_fails_delivers_its_outcome_before_it_is_reported() {
+    void that_fails_delivers_its_outcome_before_the_next_input_is_taken() {
       delivers(
           Stories.heard(
               new AgentCommand.InferenceOutcome.Failed(
@@ -416,7 +415,7 @@ class PawlCoreTest {
     }
 
     @Test
-    void that_its_policy_stops_delivers_its_outcome_before_it_is_reported() {
+    void that_its_policy_stops_delivers_its_outcome_before_the_next_input_is_taken() {
       TurnPolicy stopping = (stats, now) -> new TurnDecision.FailTurn("enough");
       var core = new PawlCore(stopping, PAUSES, Reports.NONE);
       var state =
@@ -440,10 +439,8 @@ class PawlCoreTest {
     }
 
     private static void works(TurnPolicy policy, AgentState state, AgentCommand ending) {
-      assertThat(planned(policy, SUMMARIZED, state, ending))
-          .containsExactly(DELIVER, REPORT, NEXT, AFTER);
-      assertThat(planned(policy, Reports.NONE, state, ending))
-          .containsExactly(DELIVER, REPORT, NEXT);
+      assertThat(planned(policy, SUMMARIZED, state, ending)).containsExactly(DELIVER, NEXT, AFTER);
+      assertThat(planned(policy, Reports.NONE, state, ending)).containsExactly(DELIVER, NEXT);
     }
 
     private static void works(AgentCommand ending) {

@@ -263,7 +263,7 @@ class CrashTest {
         .instructions("You pay bills.")
         .inference(model, OPTIONS)
         .toolMethods(payments, Approver.allow())
-        .whenTurnEnds(turns)
+        .listener(turns.of(factory, type))
         .build();
   }
 

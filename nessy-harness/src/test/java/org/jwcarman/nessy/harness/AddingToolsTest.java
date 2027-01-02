@@ -150,7 +150,7 @@ class AddingToolsTest {
         .input(String.class)
         .instructions("You sell things.")
         .inference(model, OPTIONS)
-        .whenTurnEnds(turns);
+        .listener(turns.of(factory, type));
   }
 
   private static ScriptedModel answering() {
@@ -237,14 +237,15 @@ class AddingToolsTest {
   void the_tools_of_every_agent_reach_the_model_too() {
     var model = new ScriptedModel(callingThenAnswering(call("a", "one"), call("b", "lookUp")));
     var config = new BuilderSteps.Chosen<String, Void>().instructions("Hi.");
-    config.inference(model, OPTIONS).whenTurnEnds(turns);
+    var type = Harnesses.freshType();
+    config.inference(model, OPTIONS).listener(turns.of(factory, type));
     config.shared.tool(echo("one"), Approver.allow(), TaskPolicy.retrying(2));
     config.shared.toolSource(() -> List.of(echo("two")), Approver.allow());
     config.shared.toolMethods(new Lookups(), Approver.allow());
     config.shared.tool(echo("three"), Approver.allow());
     config.shared.toolSource(() -> List.of(echo("four")), Approver.allow(), TaskPolicy.retrying(2));
     config.shared.toolMethods(new AsksPricing(), Approver.allow(), TaskPolicy.retrying(2));
-    var harness = factory.tellHarness(Harnesses.freshType(), String.class, null, config);
+    var harness = factory.tellHarness(type, String.class, null, config);
 
     harness.tell(AgentId.random(), "sell");
     var turn = turns.atLeast(1).getFirst();
@@ -353,13 +354,14 @@ class AddingToolsTest {
               .answer(String.class)
               .subagent("get_price", "Works out a price")
               .build();
+      var waiting = Harnesses.freshType();
       var harness =
           hurried
-              .harness(Harnesses.freshType().value())
+              .harness(waiting.value())
               .input(String.class)
               .instructions("You sell things.")
               .inference(new ScriptedModel(callingThenAnswering(asking("a", "get_price"))), OPTIONS)
-              .whenTurnEnds(turns)
+              .listener(turns.of(hurried, waiting))
               .tool(
                   silent,
                   Approver.allow(),
@@ -415,14 +417,15 @@ class AddingToolsTest {
         agent(Harnesses.freshType(), new ScriptedModel(callingThenAnswering(calls)))
             .toolMethods(without, Approver.allow(), retried)
             .build();
+    var knowingType = Harnesses.freshType();
     var knowing =
         factory
-            .harness(Harnesses.freshType().value())
+            .harness(knowingType.value())
             .input(String.class)
             .facts(Seen.class, Customizer.withDefaults())
             .instructions("You watch.")
             .inference(new ScriptedModel(callingThenAnswering(calls)), OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, knowingType))
             .toolMethods(with, Approver.allow(), tools -> tools.taskPolicy(TaskPolicy.retrying(2)))
             .build();
 
@@ -563,16 +566,17 @@ class AddingToolsTest {
     var methods = new AnyContext();
     var sourced = failingOnce("two");
     var config = new BuilderSteps.Chosen<String, Void>().instructions("Hi.");
+    var type = Harnesses.freshType();
     config
         .inference(
             new ScriptedModel(
                 callingThenAnswering(call("a", "one"), call("b", "two"), call("c", "act"))),
             OPTIONS)
-        .whenTurnEnds(turns);
+        .listener(turns.of(factory, type));
     config.shared.tool(failingOnce("one"), Approver.allow(), TaskPolicy.retrying(2));
     config.shared.toolSource(() -> List.of(sourced), Approver.allow(), TaskPolicy.retrying(2));
     config.shared.toolMethods(methods, Approver.allow(), TaskPolicy.retrying(2));
-    var harness = factory.tellHarness(Harnesses.freshType(), String.class, null, config);
+    var harness = factory.tellHarness(type, String.class, null, config);
 
     harness.tell(AgentId.random(), "sell");
     var turn = turns.atLeast(1).getFirst();

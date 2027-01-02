@@ -29,6 +29,7 @@ import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.harness.HarnessConfig;
 import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.TellHarness;
+import org.jwcarman.nessy.harness.TurnListener;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceNarrator;
@@ -103,7 +104,7 @@ final class Chat implements AutoCloseable {
             .input(String.class)
             .instructions("You help.")
             .inference(model, InferenceOptions.of("script"))
-            .whenTurnEnds((agentId, _) -> ended.add(agentId))
+            .listener(TurnListener.of(l -> l.onTurnEnded((agentId, _) -> ended.add(agentId))))
             .feature(feature)
             .build();
   }

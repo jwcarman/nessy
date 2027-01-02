@@ -38,6 +38,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.TellHarness;
+import org.jwcarman.nessy.harness.TurnListener;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceNarrator;
@@ -136,8 +137,14 @@ class AnthropicSummariesTest {
             .inference(
                 printing("agent", provider), InferenceOptions.of(MODEL).withMaxOutputTokens(4000))
             .history(summaries.history(), summaries.summaries())
-            .whenTurnEnds((id, turn) -> heard.add(turn))
+            .listener(heardAtItsEnd())
             .build();
+  }
+
+  /** Keeps each turn whose end is heard, read from what is saved. */
+  private TurnListener heardAtItsEnd() {
+    return TurnListener.of(
+        l -> l.onTurnEnded((id, event) -> heard.add(factory.turns(type, id).get(event.turnId()))));
   }
 
   @AfterEach

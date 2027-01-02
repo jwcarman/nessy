@@ -44,6 +44,7 @@ import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.PastTurn;
 import org.jwcarman.nessy.harness.Saved;
 import org.jwcarman.nessy.harness.TellHarness;
+import org.jwcarman.nessy.harness.TurnListener;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.Section;
 import org.jwcarman.varve.Turn;
@@ -114,11 +115,17 @@ class SummaryEncryptionTest {
             .instructions("You take notes.")
             .inference(model, InferenceOptions.of("script"))
             .history(history.history(), history.summaries())
-            .whenTurnEnds((id, turn) -> heard.add(turn));
+            .listener(heardAtItsEnd(factory));
     if (encryption != null) {
       settings.encryption(encryption);
     }
     return settings.build();
+  }
+
+  /** Keeps each turn whose end is heard, read from what is saved. */
+  private TurnListener heardAtItsEnd(HarnessFactory factory) {
+    return TurnListener.of(
+        l -> l.onTurnEnded((id, event) -> heard.add(factory.turns(type, id).get(event.turnId()))));
   }
 
   /** Tells the agent a turn of about 100 tokens, and waits until nothing is left to do for it. */

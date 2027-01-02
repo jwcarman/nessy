@@ -781,7 +781,6 @@ class EncryptionTest {
             "Inferring",
             "AwaitingActions",
             "Perform",
-            "ReportTurn",
             "TakeNext",
             "DeliverOutcome",
             "AfterTurn",

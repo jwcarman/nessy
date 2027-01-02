@@ -158,7 +158,6 @@ class TranscriptTest {
       var stopped = Turn.of("one").with(exchange).ended(new Turn.Result.Failed());
       assertThat(read)
           .containsExactly(entry(TurnId.of(1), stopped), entry(TurnId.of(7), Turn.of("two")));
-      assertThat(transcript.turn(agent, TurnId.of(1), events)).isEqualTo(read.get(TurnId.of(1)));
     }
 
     @Test

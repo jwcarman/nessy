@@ -93,7 +93,7 @@ class StartingTest {
         .input(String.class)
         .instructions("You answer.")
         .inference(model, OPTIONS)
-        .whenTurnEnds(turns)
+        .listener(turns.of(factory, of))
         .build();
   }
 
@@ -115,7 +115,7 @@ class StartingTest {
             .instructions("You answer.")
             .inference(model, OPTIONS)
             .listener((agentId, event) -> heard.add(event))
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, type))
             .build();
 
     harness.tell(agent, "one");
@@ -188,7 +188,7 @@ class StartingTest {
         .instructions("You pay bills.")
         .inference(payer, OPTIONS)
         .tool(pay, askingAPerson())
-        .whenTurnEnds(turns)
+        .listener(turns.of(second, type))
         .build();
 
     assertThat(
@@ -256,7 +256,7 @@ class StartingTest {
             new ScriptedModel(Harnesses.callingThenAnswering(Harnesses.call("l", "look_up"))),
             OPTIONS)
         .tool(Harnesses.echo("look_up"), askingAPerson())
-        .whenTurnEnds(childTurns)
+        .listener(childTurns.of(server.factory, childType))
         .answer(String.class)
         .subagent("check", "Checks an order.")
         .build();
@@ -274,7 +274,7 @@ class StartingTest {
                     new Block.ToolCall("f", "check", "{\"order\":\"A1\"}"))),
             OPTIONS)
         .tool(child, Approver.allow())
-        .whenTurnEnds(turns)
+        .listener(turns.of(server.factory, type))
         .build();
   }
 

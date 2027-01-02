@@ -168,9 +168,12 @@ public interface HarnessBuilder {
      * working for and changes what is known. {@code build()} refuses a method that takes a {@code
      * ToolContext} of other facts than the agent has.
      *
+     * <p>Each parameter that the model fills in needs a {@code @Schema(description = ..)}, or the
+     * method is refused. Compile with {@code -parameters}, so that the model is told the names of
+     * the parameters.
+     *
      * <p>For a tool you wrote as a {@link Tool} use {@link #tool(Tool, Approver)}, and for tools
-     * that something else hands you use {@link #toolSource}. Compile with {@code -parameters}, so
-     * that the model is told the names of the parameters.
+     * that something else hands you use {@link #toolSource}.
      *
      * @throws IllegalArgumentException if the object has no such method, or one cannot be a tool
      */
@@ -216,7 +219,8 @@ public interface HarnessBuilder {
 
     /**
      * Encrypts everything saved about these agents, as {@link HarnessConfig#encryption} says. A
-     * subagent has its own: what its parent asks it is saved with the subagent's.
+     * subagent has its own, since what its parent asks it is saved with the subagent's, so it is
+     * set on the subagent too, or by {@link HarnessFactory#feature}.
      *
      * @throws IllegalArgumentException if it is set already
      */
@@ -230,12 +234,6 @@ public interface HarnessBuilder {
      */
     Settings<I, F> feature(Customizer<HarnessConfig> feature);
 
-    /**
-     * Called when a turn is over. It may be called twice for one turn, and is called again if it
-     * throws.
-     */
-    Settings<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback);
-
     /** Something that hears what these agents do, as {@link HarnessConfig#listener} explains. */
     Settings<I, F> listener(TurnListener listener);
 
@@ -243,7 +241,8 @@ public interface HarnessBuilder {
      * Agents that are asked, and answer in plain text. Each ask names who hears how it turned out,
      * and the handler is given that and the outcome.
      *
-     * @param recipientType what an ask names: a record, or a sealed interface of records
+     * @param recipientType what an ask names: a record, or a sealed interface of records, which
+     *     holds no password or token
      * @param handler hears each outcome, as {@link OutcomeHandler} describes
      * @throws IllegalArgumentException if the type is neither, or is a sealed interface without
      *     {@code @JsonTypeInfo(use = Id.NAME)} or with records that have no name of their own, as
@@ -294,7 +293,8 @@ public interface HarnessBuilder {
      * Agents that are asked. Each ask names who hears how it turned out, and the handler is given
      * that and the outcome.
      *
-     * @param recipientType what an ask names: a record, or a sealed interface of records
+     * @param recipientType what an ask names: a record, or a sealed interface of records, which
+     *     holds no password or token
      * @param handler hears each outcome, as {@link OutcomeHandler} describes
      * @throws IllegalArgumentException if the type is neither, or is a sealed interface without
      *     {@code @JsonTypeInfo(use = Id.NAME)} or with records that have no name of their own, as

@@ -81,7 +81,7 @@ class FeaturesTest {
         .harness(agentType.value())
         .input(String.class)
         .instructions("You help.")
-        .whenTurnEnds(turns);
+        .listener(turns.of(factory, agentType));
   }
 
   private void takeATurn(TellHarness<String> harness, String input) {

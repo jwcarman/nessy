@@ -103,13 +103,14 @@ class TellHarnessTest {
       ScriptedModel model,
       InputRenderer<Note> renderer,
       Customizer<HarnessBuilder.Settings<Note, Void>> more) {
+    var type = Harnesses.freshType();
     var settings =
         factory
-            .harness(Harnesses.freshType().value())
+            .harness(type.value())
             .input(Note.class, renderer)
             .instructions("You take notes.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns);
+            .listener(turns.of(factory, type));
     more.customize(settings);
     return settings.build();
   }
@@ -215,7 +216,7 @@ class TellHarnessTest {
     }
 
     @Test
-    void is_heard_by_the_callback_with_its_agent_and_its_answer() {
+    void is_heard_by_a_listener_with_its_agent_and_its_answer() {
       var harness = harness(answering());
 
       harness.tell(agent, note("one"));
@@ -778,12 +779,13 @@ class TellHarnessTest {
         try (var its =
             HarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
           its.start();
+          var type = Harnesses.freshType();
           var harness =
-              its.harness(Harnesses.freshType().value())
+              its.harness(type.value())
                   .input(Note.class)
                   .instructions("You take notes.")
                   .inference(answering(), OPTIONS)
-                  .whenTurnEnds(turns)
+                  .listener(turns.of(its, type))
                   .build();
 
           harness.tell(agent, note("one"));
@@ -806,12 +808,13 @@ class TellHarnessTest {
         try (var its =
             HarnessFactory.of(pool, new DataSourceTransactionManager(pool), Harnesses.QUICK)) {
           its.start();
+          var type = Harnesses.freshType();
           var harness =
-              its.harness(Harnesses.freshType().value())
+              its.harness(type.value())
                   .input(Note.class)
                   .instructions("You take notes.")
                   .inference(answering(), OPTIONS)
-                  .whenTurnEnds(turns)
+                  .listener(turns.of(its, type))
                   .build();
 
           harness.tell(agent, note("one"));
@@ -819,39 +822,6 @@ class TellHarnessTest {
           assertThat(resultOf(turns.atLeast(1).getFirst())).isEqualTo(answered());
         }
       }
-    }
-  }
-
-  @Nested
-  class The_callback {
-
-    @Test
-    void that_fails_is_called_again_and_does_not_hold_up_the_agent() {
-      var go = new CountDownLatch(1);
-      var attempts = new AtomicInteger();
-      var harness =
-          harness(
-              answering(),
-              config ->
-                  config.whenTurnEnds((id, turn) -> {
-                    if (turn.input().equals(rendered("one"))) {
-                      attempts.incrementAndGet();
-                      if (go.getCount() > 0) {
-                        throw new IllegalStateException("nobody listening");
-                      }
-                    }
-                    turns.accept(id, turn);
-                  }));
-
-      harness.tell(agent, note("one"));
-      harness.tell(agent, note("two"));
-      assertThat(turns.atLeast(1)).extracting(Turn::input).containsExactly(rendered("two"));
-      await().atMost(LIMIT).until(() -> attempts.get() >= 2);
-      go.countDown();
-
-      assertThat(turns.atLeast(2))
-          .extracting(Turn::input)
-          .containsExactly(rendered("two"), rendered("one"));
     }
   }
 
@@ -964,7 +934,7 @@ class TellHarnessTest {
               .input(Note.class, RENDERER)
               .instructions("You take notes.")
               .inference(model, OPTIONS)
-              .whenTurnEnds(turns)
+              .listener(turns.of(factory, type))
               .tool(tool("pay", it -> new ToolResult(it.id(), content, true)), Approver.allow())
               .build();
 

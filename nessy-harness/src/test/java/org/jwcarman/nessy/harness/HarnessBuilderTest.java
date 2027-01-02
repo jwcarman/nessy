@@ -86,7 +86,7 @@ class HarnessBuilderTest {
             .input(Note.class, InputRenderer.text(Note::body))
             .instructions("You take notes.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, new AgentType(name)))
             .build();
 
     harness.tell(agent, new Note("buy milk"));
@@ -105,7 +105,7 @@ class HarnessBuilderTest {
             .input(Note.class, note -> List.of(new Block.Text(note.body()), picture))
             .instructions("You look.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, new AgentType(name)))
             .build();
 
     harness.tell(agent, new Note("what is this?"));
@@ -138,7 +138,7 @@ class HarnessBuilderTest {
                     .knowledge()
                     .latest(ClaimFact.ReasonGiven.class)
                     .ifPresent(fact -> evidence.add(fact.reason())))
-            .whenTurnEnds(turns)
+            .listener(turns.of(factory, new AgentType(name)))
             .build();
 
     harness.tell(agent, new Claim("a broken cup", "it was dropped"));
@@ -217,7 +217,7 @@ class HarnessBuilderTest {
             .input(String.class)
             .instructions("You answer.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns);
+            .listener(turns.of(factory, new AgentType(name)));
     var harness = path.build();
     var later = new ScriptedModel(context -> Samples.answer("done"));
     path.inference(later, OPTIONS);

@@ -164,7 +164,7 @@ class CrowdTest {
         .input(String.class)
         .instructions("You take notes.")
         .inference(model, OPTIONS)
-        .whenTurnEnds(turns)
+        .listener(turns.of(factory, type))
         // Every turn, so that the last call says the order of them all.
         .history(PastTurns::turns)
         .build();

@@ -33,11 +33,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * body cannot reach the model through the index even by accident: the promise this design rests on
  * is enforced by the query rather than by remembering to project after loading.
  *
- * <p><b>What a note says is encoded.</b> The hook and the body go through the application's codec,
- * each in a column of its own, so a storage transform (compression, encryption) covers them exactly
- * as it covers an agent's events, and the index still reads the hook without touching a body. What
- * stays plain is what finds and orders a note: the agent type and id, the note's id, and the row's
- * id, a UUIDv7 made here, which orders the notes as they were written.
+ * <p><b>What a note says is encoded.</b> The hook and the body go through the {@code CodecFactory}
+ * given to this store, each in a column of its own, so the index reads the hook without touching a
+ * body. That factory is what encrypts them: {@code HarnessConfig.encryption(..)} does not reach
+ * this store. What stays plain is what finds and orders a note: the agent type and id, the note's
+ * id, and the row's id, a UUIDv7 made here, which orders the notes as they were written.
  *
  * <p><b>A note is user data.</b> Nothing rebuilds one, so nothing here expires, and a notebook is
  * not scratch space.
@@ -76,8 +76,8 @@ public final class JdbcNotebook implements Notebook {
   private final Codec<String> codec;
 
   /**
-   * @param codecs the application's factory, so the storage transform it carries applies to a
-   *     note's hook and body
+   * @param codecs what encodes a note's hook and body, and encrypts them if it encrypts; the
+   *     harness's own encryption does not reach them
    */
   public JdbcNotebook(DataSource dataSource, AgentType agentType, CodecFactory codecs) {
     this.jdbc =

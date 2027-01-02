@@ -114,7 +114,7 @@ class AfterTurnTest {
             .input(String.class)
             .instructions("You take notes.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns);
+            .listener(turns.of(factory, type));
     more.customize(settings);
     return settings.build();
   }

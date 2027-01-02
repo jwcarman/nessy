@@ -39,6 +39,9 @@ import org.slf4j.LoggerFactory;
  * again: a replayed wholesale write stores the identical list, with no task ids to keep straight
  * and no merge to get wrong. An empty list clears the plan.
  *
+ * <p>A plan cleared in a turn leaves what the turn was shown before. The tool's result is what says
+ * that the plan is cleared.
+ *
  * <p>The notebook mints ids, and a plan does not. A plan is small enough to resend whole, so
  * replacement is atomic and safe to repeat; a notebook is not, so it needs addressable notes.
  */

@@ -171,7 +171,7 @@ class SubagentTest {
             }),
             OPTIONS)
         .tool(lookUp, person)
-        .whenTurnEnds(childTurns)
+        .listener(childTurns.of(server.factory, childType))
         .answer(Verdict.class)
         .subagent("check_fraud", "Checks an order for fraud.")
         .build();
@@ -272,7 +272,7 @@ class SubagentTest {
             .instructions("You handle returns.")
             .inference(model, OPTIONS)
             .tool(child, YES)
-            .whenTurnEnds(turns)
+            .listener(turns.of(server.factory, parentType))
             .build();
 
     harness.tell(agent, "A1");

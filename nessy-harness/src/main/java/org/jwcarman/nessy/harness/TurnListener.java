@@ -23,6 +23,9 @@ import org.jwcarman.nessy.api.Customizer;
  * Something that hears what an agent does as it happens. Listeners watch, and nothing depends on
  * them: an event may be lost, or told twice. The reply goes to the recipient.
  *
+ * <p>A listener is how an application hears that a turn has ended. {@link TurnEvent.TurnEnded} is
+ * told once the turn is saved, and {@link HarnessFactory#turns} reads it.
+ *
  * <p>Give one to an agent with {@code listener(..)} on its builder, or to every agent with {@link
  * HarnessConfig#listener}.
  */

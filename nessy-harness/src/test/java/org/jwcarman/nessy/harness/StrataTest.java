@@ -90,7 +90,7 @@ class StrataTest {
         .input(String.class)
         .instructions("You help.")
         .inference(model, OPTIONS)
-        .whenTurnEnds(turns);
+        .listener(turns.of(factory, type));
   }
 
   private void takeATurn(TellHarness<String> harness, String input) {
@@ -199,7 +199,7 @@ class StrataTest {
                           .shownAs(KnowledgeRenderer.eachFact(Object::toString)))
               .instructions("You help.")
               .inference(model, OPTIONS)
-              .whenTurnEnds(turns)
+              .listener(turns.of(factory, type))
               .toolMethods(new Confirming(), Approver.allow())
               .state("account", saying("open"))
               .ambient("clock", saying("noon"))
