@@ -25,6 +25,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -60,7 +61,9 @@ import org.jwcarman.pawl.TaskHandler;
 import org.jwcarman.pawl.TaskOutcome;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.Block;
+import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceNarrator;
+import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.ToolChoice;
 import org.jwcarman.varve.ToolResult;
@@ -232,12 +235,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   private TaskOutcome<AgentCommand> attempt(AgentId agentId, AgentTask task, TaskContext context) {
     return switch (task) {
-      case AgentTask.Perform(var effect) ->
-          switch (effect) {
-            case AgentEffect.Infer infer -> infer(agentId, infer, context);
-            case AgentEffect.Approve approve -> approve(agentId, approve, context);
-            case AgentEffect.CallTool call -> call(agentId, call, context);
-          };
+      case AgentTask.Perform(var effect) -> {
+        var patience = patience(effect, context);
+        yield switch (effect) {
+          case AgentEffect.Infer infer -> infer(agentId, infer, context, patience);
+          case AgentEffect.Approve approve -> approve(agentId, approve, context, patience);
+          case AgentEffect.CallTool call -> call(agentId, call, context, patience);
+        };
+      }
       case AgentTask.ReportTurn(var turn) -> {
         config.whenTurnEnds.accept(agentId, transcript.turn(agentId, turn, events(agentId)));
         yield TaskOutcome.done();
@@ -260,6 +265,13 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         yield TaskOutcome.done();
       }
     };
+  }
+
+  /** For as long as this attempt has, which its policy and the task's deadline say. */
+  private Patience patience(AgentEffect effect, TaskContext context) {
+    var ends = Instant.now().plus(policyFor(effect).attemptTimeout());
+    return new Patience(
+        timing.retryPauses(), ends.isBefore(context.deadline()) ? ends : context.deadline());
   }
 
   private List<AgentEvent> events(AgentId agentId) {
@@ -511,14 +523,33 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                 NO_SUBAGENT_ANSWER));
   }
 
+  /**
+   * The evidence that was saved for a call, empty if none was or if it can never be read: the call
+   * is to end either way.
+   */
+  private ObjectNode evidenceOf(AgentId agentId, IdempotencyKey key) {
+    try {
+      return approvals
+          .find(agentId, key)
+          .map(ApprovalTasks.Asking::evidence)
+          .orElseGet(JsonNodeFactory.instance::objectNode);
+    } catch (RuntimeException e) {
+      if (Failures.mayPass(e)) {
+        throw e;
+      }
+      LOG.error(
+          "{}/{}: the evidence of a call cannot be read, so it ends without it ({})",
+          type.value(),
+          agentId.value(),
+          e.getClass().getName());
+      return JsonNodeFactory.instance.objectNode();
+    }
+  }
+
   /** The approver could not be asked, nobody answered it, or there was nothing to ask it. */
   private AgentCommand notApproved(
       AgentId agentId, TurnId turn, Seq requestSeq, CallId callId, IdempotencyKey key) {
-    var evidence =
-        approvals
-            .find(agentId, key)
-            .map(ApprovalTasks.Asking::evidence)
-            .orElseGet(JsonNodeFactory.instance::objectNode);
+    var evidence = evidenceOf(agentId, key);
     approvals.remove(agentId, key);
     return new AgentCommand.CompleteToolCall(
         turn,
@@ -527,30 +558,30 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         new AgentCommand.ToolOutcome.Failed(CallFailure.NOT_AUTHORISED, UNAPPROVED, evidence));
   }
 
+  /** What a model call needs, all read and recorded before the model is asked. */
+  private record Shown(
+      InferenceContext shown,
+      InferenceOptions options,
+      Optional<InferenceRequestManifest> record) {}
+
   private TaskOutcome<AgentCommand> infer(
-      AgentId agentId, AgentEffect.Infer effect, TaskContext context) {
-    if (!(states.apply(agentId) instanceof AgentState.Inferring inferring)
+      AgentId agentId, AgentEffect.Infer effect, TaskContext context, Patience patience) {
+    if (!(patience.get(() -> states.apply(agentId)) instanceof AgentState.Inferring inferring)
         || !inferring.turn().equals(effect.turn())) {
       return TaskOutcome.done();
     }
     var turn = effect.turn();
-    var events = events(agentId);
+    var events = patience.get(() -> events(agentId));
     var turns = TurnEvents.split(events);
     var voice = audience.voice(agentId);
     // Before anything that can fail, so that a turn that is given up on has told its start.
     if (context.attempt() == 1 && isBeforeItsFirstModelCall(turn, turns)) {
       voice.tell(new TurnEvent.TurnStarted(turn));
     }
-    var shownPast = past.of(agentId, turn, turns);
-    var underWay = turns.stream().filter(each -> each.id().equals(turn)).toList();
-    var active = transcript.read(agentId, underWay).get(turn);
-    var shown = shownContext.of(agentId, turn, events, shownPast, active);
-    var options =
-        effect.answerOnly()
-            ? config.shared.options.withToolChoice(ToolChoice.ANSWER)
-            : config.shared.options;
-    // Before the model is asked, so that nothing is spent on a call that cannot be recorded.
-    var record = Optional.of(records.write(agentId, shown, options, shownPast, turns));
+    var asking = patience.get(() -> shownFor(agentId, effect, events, turns));
+    var shown = asking.shown();
+    var options = asking.options();
+    var record = asking.record();
     voice.tell(new TurnEvent.ModelCalled(turn));
     // Always with a narrator, so that whether anybody listens never changes how the model is asked.
     var result = config.shared.provider.infer(shown, options, narratorFor(voice, turn));
@@ -558,10 +589,13 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return TaskOutcome.tell(
         switch (result) {
           case InferenceResult.Answer answer ->
-              completed(turn, answered(agentId, answer.content(), false, spent, record));
+              completed(
+                  turn,
+                  patience.get(() -> answered(agentId, answer.content(), false, spent, record)));
           case InferenceResult.Truncated cut -> {
             LOG.warn("{}/{}: The answer was cut off.", type.value(), agentId.value());
-            yield completed(turn, answered(agentId, cut.content(), true, spent, record));
+            yield completed(
+                turn, patience.get(() -> answered(agentId, cut.content(), true, spent, record)));
           }
           case InferenceResult.Refusal refusal -> {
             LOG.warn("{}/{}: The model refused.", type.value(), agentId.value());
@@ -594,9 +628,26 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                     voice.tell(
                         new TurnEvent.ToolCallRequested(
                             turn, CallId.of(call.id()), ToolName.of(call.tool()))));
-            yield completed(turn, requested(agentId, wanted, spent, record));
+            var request = patience.get(() -> contents.put(agentId, wanted.content()));
+            yield completed(turn, requested(agentId, wanted, request, spent, record));
           }
         });
+  }
+
+  private Shown shownFor(
+      AgentId agentId, AgentEffect.Infer effect, List<AgentEvent> events, List<TurnEvents> turns) {
+    var turn = effect.turn();
+    var shownPast = past.of(agentId, turn, turns);
+    var underWay = turns.stream().filter(each -> each.id().equals(turn)).toList();
+    var active = transcript.read(agentId, underWay).get(turn);
+    var shown = shownContext.of(agentId, turn, events, shownPast, active);
+    var options =
+        effect.answerOnly()
+            ? config.shared.options.withToolChoice(ToolChoice.ANSWER)
+            : config.shared.options;
+    // Before the model is asked, so that nothing is spent on a call that cannot be recorded.
+    return new Shown(
+        shown, options, Optional.of(records.write(agentId, shown, options, shownPast, turns)));
   }
 
   private static InferenceNarrator narratorFor(Audience.Voice voice, TurnId turn) {
@@ -626,6 +677,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private AgentCommand.InferenceOutcome requested(
       AgentId agentId,
       InferenceResult.ToolCalls wanted,
+      PayloadRef request,
       Usage spent,
       Optional<InferenceRequestManifest> record) {
     var lines = actionLines.of(agentId, wanted.calls());
@@ -641,8 +693,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                       IdempotencyKey.of(UUID.randomUUID()));
             })
             .toList();
-    return new AgentCommand.InferenceOutcome.RequestedActions(
-        contents.put(agentId, wanted.content()), actions, spent, record);
+    return new AgentCommand.InferenceOutcome.RequestedActions(request, actions, spent, record);
   }
 
   /** A failed call is made again, unless it never could succeed or has been tried enough. */
@@ -667,14 +718,18 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   }
 
   private TaskOutcome<AgentCommand> approve(
-      AgentId agentId, AgentEffect.Approve effect, TaskContext context) {
+      AgentId agentId, AgentEffect.Approve effect, TaskContext context, Patience patience) {
     var key = effect.idempotencyKey();
-    if (!isDue(
-        agentId,
-        effect.turn(),
-        effect.requestSeq(),
-        effect.callId(),
-        OutstandingAction.Phase.AWAITING_APPROVAL)) {
+    BooleanSupplier due =
+        () ->
+            patience.get(() ->
+                isDue(
+                    agentId,
+                    effect.turn(),
+                    effect.requestSeq(),
+                    effect.callId(),
+                    OutstandingAction.Phase.AWAITING_APPROVAL));
+    if (!due.getAsBoolean()) {
       return TaskOutcome.done();
     }
     var binding = bindings.find(effect.toolName().value());
@@ -691,12 +746,13 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       tellCompleted(agentId, effect.turn(), effect.callId(), effect.toolName(), true);
       return TaskOutcome.tell(missing);
     }
-    var asked = find(agentId, effect.requestSeq(), effect.callId());
+    var asked = patience.get(() -> find(agentId, effect.requestSeq(), effect.callId()));
     if (asked.action().equals(ActionLines.UNSAID)) {
       // Nobody is asked: there is nothing to consent to, and a yes would run a call unseen.
       tellCompleted(agentId, effect.turn(), effect.callId(), effect.toolName(), true);
       return TaskOutcome.tell(
-          notApproved(agentId, effect.turn(), effect.requestSeq(), effect.callId(), key));
+          patience.get(() ->
+              notApproved(agentId, effect.turn(), effect.requestSeq(), effect.callId(), key)));
     }
     Function<ObjectNode, ApprovalRequest> requestWith =
         evidence ->
@@ -714,21 +770,17 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                 evidence);
     // A person may still answer an earlier attempt, so every attempt asks with the same evidence.
     var gathered =
-        approvals
-            .find(agentId, key)
-            .map(ApprovalTasks.Asking::evidence)
-            .orElseGet(
-                () -> knowledge.gather(requestWith.apply(JsonNodeFactory.instance.objectNode())));
+        patience.get(() ->
+            approvals
+                .find(agentId, key)
+                .map(ApprovalTasks.Asking::evidence)
+                .orElseGet(() ->
+                    knowledge.gather(requestWith.apply(JsonNodeFactory.instance.objectNode()))));
     // Before the approver is asked, because the answer may come before it returns.
-    var evidence = approvals.save(agentId, key, context.taskId(), gathered);
+    var evidence = patience.get(() -> approvals.save(agentId, key, context.taskId(), gathered));
     // An answer to an earlier attempt may have come while this one was gathering evidence. Looked
     // for once the row is there, so that an answer which comes after this finds and removes it.
-    if (!isDue(
-        agentId,
-        effect.turn(),
-        effect.requestSeq(),
-        effect.callId(),
-        OutstandingAction.Phase.AWAITING_APPROVAL)) {
+    if (!due.getAsBoolean()) {
       approvals.remove(agentId, key);
       return TaskOutcome.done();
     }
@@ -763,25 +815,29 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   }
 
   private TaskOutcome<AgentCommand> call(
-      AgentId agentId, AgentEffect.CallTool effect, TaskContext context) {
-    if (!isDue(
-        agentId,
-        effect.turn(),
-        effect.requestSeq(),
-        effect.callId(),
-        OutstandingAction.Phase.RUNNING)) {
+      AgentId agentId, AgentEffect.CallTool effect, TaskContext context, Patience patience) {
+    if (!patience.get(
+        () ->
+            isDue(
+                agentId,
+                effect.turn(),
+                effect.requestSeq(),
+                effect.callId(),
+                OutstandingAction.Phase.RUNNING))) {
       return TaskOutcome.done();
     }
-    var call = find(agentId, effect.requestSeq(), effect.callId()).call();
+    var call = patience.get(() -> find(agentId, effect.requestSeq(), effect.callId()).call());
     var subagent = subagents.find(effect.toolName().value());
     if (subagent.isPresent()) {
-      return ask(agentId, effect, context, subagent.get(), call);
+      return ask(agentId, effect, context, patience, subagent.get(), call);
     }
     ToolRun<?> run;
     try {
-      run = knowledge.forTool(agentId, effect.turn(), call, effect.idempotencyKey());
+      run =
+          patience.get(
+              () -> knowledge.forTool(agentId, effect.turn(), call, effect.idempotencyKey()));
     } catch (RecordFamily.UnreadableRecord e) {
-      return notRun(agentId, effect, context, e.getMessage());
+      return notRun(agentId, effect, context, patience, e.getMessage());
     }
     ToolResult result;
     try {
@@ -795,6 +851,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           agentId,
           effect,
           context,
+          patience,
           "it asks for facts of "
               + run.askedFor().orElseThrow()
               + ", which this agent does not have");
@@ -808,9 +865,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       Optional<PayloadRef> whole =
           result.content().isEmpty()
               ? Optional.empty()
-              : Optional.of(contents.put(agentId, result.content()));
+              : Optional.of(patience.get(() -> contents.put(agentId, result.content())));
       return save(
           agentId,
+          patience,
           new AgentCommand.CompleteToolCall(
               effect.turn(),
               effect.requestSeq(),
@@ -820,10 +878,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           _ -> {},
           effect.toolName());
     }
-    var outcome =
-        new AgentCommand.ToolOutcome.Succeeded(contents.put(agentId, result.content()), line(text));
+    var filed = patience.get(() -> contents.put(agentId, result.content()));
+    var outcome = new AgentCommand.ToolOutcome.Succeeded(filed, line(text));
     return save(
         agentId,
+        patience,
         new AgentCommand.CompleteToolCall(
             effect.turn(), effect.requestSeq(), effect.callId(), outcome),
         run::saveAt,
@@ -838,6 +897,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       AgentId agentId,
       AgentEffect.CallTool effect,
       TaskContext context,
+      Patience patience,
       RunningSubagentHarness<?, ?> subagent,
       Block.ToolCall call) {
     BiConsumer<AgentId, StoredRecipient> question;
@@ -848,6 +908,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           Truncator.dropMiddle().truncate(BAD_ARGUMENTS + e.getMessage(), ToolConfig.LINE_CAP);
       return save(
           agentId,
+          patience,
           failedCall(
               effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, message),
           _ -> {},
@@ -855,8 +916,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     }
     var key = effect.idempotencyKey().value();
     var recipient = new CallRecipient(type.value(), key).stored();
-    subagents.begin(
-        agentId, effect, context.taskId(), () -> question.accept(new AgentId(key), recipient));
+    // The question and the row are saved together or not at all, so both can be tried again.
+    patience.run(() ->
+        subagents.begin(
+            agentId, effect, context.taskId(), () -> question.accept(new AgentId(key), recipient)));
     // If the answer is here already, Pawl has dropped the task and this.
     return TaskOutcome.tellAndAwaitReply(
         new AgentCommand.DeferToolCall(
@@ -870,7 +933,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
    * later one ran the tool.
    */
   private TaskOutcome<AgentCommand> notRun(
-      AgentId agentId, AgentEffect.CallTool effect, TaskContext context, String cause) {
+      AgentId agentId,
+      AgentEffect.CallTool effect,
+      TaskContext context,
+      Patience patience,
+      String cause) {
     LOG.error(
         "{}/{}: {} was not run: {}",
         type.value(),
@@ -880,6 +947,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     var said = context.attempt() > 1 ? UNKNOWN : NOT_RUN;
     return save(
         agentId,
+        patience,
         failedCall(effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, said),
         _ -> {},
         effect.toolName());
@@ -891,11 +959,16 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
    */
   private TaskOutcome<AgentCommand> save(
       AgentId agentId,
+      Patience patience,
       AgentCommand.CompleteToolCall command,
       Consumer<Seq> ifRecorded,
       ToolName toolName) {
     var recorded = new AtomicBoolean();
-    completion.complete(agentId, command, ifRecorded.andThen(_ -> recorded.set(true)));
+    patience.run(() -> {
+      // What an earlier try noted was rolled back with it.
+      recorded.set(false);
+      completion.complete(agentId, command, ifRecorded.andThen(_ -> recorded.set(true)));
+    });
     if (recorded.get()) {
       tellCompleted(
           agentId,

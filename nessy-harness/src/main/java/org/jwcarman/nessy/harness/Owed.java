@@ -15,6 +15,8 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
 import org.jwcarman.nessy.api.AgentId;
@@ -40,18 +42,52 @@ final class Owed {
    * Notes that this turn owes its outcome. In the transaction that starts the turn.
    *
    * @param input the id of the input the recipient came with
-   * @param recipient with its bytes as the backlog saved them, which stay as they are
+   * @param recipient with its bytes as the backlog saved them. They are saved anew with the turn
+   *     inside them, so that they are no use for another one. If they can never be read they are
+   *     moved as they are, and the outcome then stays owed.
+   * @throws RuntimeException if they cannot be read or saved for the moment
    */
   void add(AgentId agentId, TurnId turn, UUID input, StoredRecipient recipient) {
+    var saved = new Saved.Recipient(type.value(), agentId.value(), input);
+    var body = ofTurn(saved, turn, recipient.body());
     jdbc.sql(
             """
             INSERT INTO nessy_owed
               (agent_type, agent_id, turn, input_id, recipient_kind, recipient)
             VALUES (?, ?, ?, ?, ?, ?)
             """)
-        .params(
-            type.value(), agentId.value(), turn.value(), input, recipient.kind(), recipient.body())
+        .params(type.value(), agentId.value(), turn.value(), input, recipient.kind(), body)
         .update();
+  }
+
+  /** The turn and then what was written down, encrypted as one. */
+  private byte[] ofTurn(Saved saved, TurnId turn, byte[] sealed) {
+    byte[] written;
+    try {
+      written = codecs.open(saved, sealed);
+    } catch (RuntimeException e) {
+      if (Failures.mayPass(e)) {
+        throw e;
+      }
+      return sealed;
+    }
+    return codecs.seal(
+        saved,
+        ByteBuffer.allocate(Long.BYTES + written.length)
+            .putLong(turn.value())
+            .put(written)
+            .array());
+  }
+
+  /**
+   * @throws IllegalStateException if what is saved for this turn was saved for another
+   */
+  private static byte[] writtenFor(TurnId turn, byte[] opened) {
+    var buffer = ByteBuffer.wrap(opened);
+    if (opened.length < Long.BYTES || buffer.getLong() != turn.value()) {
+      throw new IllegalStateException("the recipient was not saved for this turn");
+    }
+    return Arrays.copyOfRange(opened, Long.BYTES, opened.length);
   }
 
   /** Who is owed the outcome of this turn, with its bytes as they were written down. */
@@ -65,10 +101,12 @@ final class Owed {
         .query((row, n) ->
             new StoredRecipient(
                 row.getString("recipient_kind"),
-                codecs.open(
-                    new Saved.Recipient(
-                        type.value(), agentId.value(), row.getObject("input_id", UUID.class)),
-                    row.getBytes("recipient"))))
+                writtenFor(
+                    turn,
+                    codecs.open(
+                        new Saved.Recipient(
+                            type.value(), agentId.value(), row.getObject("input_id", UUID.class)),
+                        row.getBytes("recipient")))))
         .optional();
   }
 

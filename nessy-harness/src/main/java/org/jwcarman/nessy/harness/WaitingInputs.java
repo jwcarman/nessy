@@ -18,6 +18,7 @@ package org.jwcarman.nessy.harness;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -74,6 +75,9 @@ final class WaitingInputs<I> implements Coalescing<I> {
   private final Map<I, List<Given<I>>> given = new IdentityHashMap<>();
 
   private final Set<UUID> written = new HashSet<>();
+
+  /** What was written down in each row, so that no row is decrypted twice. */
+  private final Map<UUID, byte[]> opened = new HashMap<>();
 
   /**
    * @param usable throws if an input cannot be rendered
@@ -140,10 +144,9 @@ final class WaitingInputs<I> implements Coalescing<I> {
     for (Backlog.Waiting waiting : backlog.waiting(agentId)) {
       Given<I> one;
       try {
-        var item = new BacklogItem<>(codec.decode(waiting.input()), waiting.arrivedAt());
-        one =
-            new Given<>(
-                item, waiting.input(), codec.encode(item.input()), written.contains(waiting.id()));
+        var input = opened(waiting);
+        var item = new BacklogItem<>(codec.decode(input), waiting.arrivedAt());
+        one = new Given<>(item, input, codec.encode(item.input()), written.contains(waiting.id()));
       } catch (RuntimeException | Error e) {
         throw unreadable(e);
       }
@@ -185,7 +188,7 @@ final class WaitingInputs<I> implements Coalescing<I> {
    */
   private byte[] written(Backlog.Waiting row) {
     try {
-      return row.input();
+      return opened(row);
     } catch (RuntimeException e) {
       if (Failures.mayPass(e)) {
         throw unreadable(e);
@@ -218,11 +221,16 @@ final class WaitingInputs<I> implements Coalescing<I> {
     return row.id();
   }
 
+  private byte[] opened(Backlog.Waiting row) {
+    return opened.computeIfAbsent(row.id(), _ -> row.input());
+  }
+
   private void give(Given<I> one) {
     given.computeIfAbsent(one.item().input(), _ -> new ArrayList<>()).add(one);
   }
 
   private void note(UUID row, Saving saving) {
+    opened.put(row, saving.input());
     if (saving.ours()) {
       written.add(row);
     }

@@ -258,9 +258,11 @@ public final class HarnessConfig {
    * config.encryption(EnvelopeCodec.builder(keys).buildBoundFactory(Saved::toBytes))
    * }</pre>
    *
-   * <p>Ids, agent types, tool and call ids and counts stay readable, and so does a hash of each
-   * piece of content, which can confirm a guess of it. A {@link SummariesContributor} saves what it
-   * saves itself, and this does not reach it.
+   * <p>Ids, agent types, tool and call ids and counts stay readable. So does a hash of the plain
+   * content of each piece of content, which encryption does not hide: whoever guesses the content
+   * can see that the guess is right. A {@link SummariesContributor} saves what it saves itself, and
+   * this does not reach it. Nor is what a listener passes on covered, such as what it puts on a
+   * stream.
    *
    * <p>A value that cannot be read for the moment, as when a key service is down, is tried again.
    * Changing the encryption makes what was saved before unreadable, unless it can read both. It is

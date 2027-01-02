@@ -417,8 +417,13 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     if (AgentTasks.isDue(
         state, open.turn(), open.requestSeq(), open.callId(), OutstandingAction.Phase.RUNNING)) {
       // Read while the call is still outstanding.
-      var toolName =
-          ((AgentState.AwaitingActions) state).outstanding().get(open.callId()).toolName();
+      var call = ((AgentState.AwaitingActions) state).outstanding().get(open.callId());
+      // The agent's own state says which call has this key. A row that was changed says otherwise,
+      // and the answer is not for the call it names.
+      if (!call.idempotencyKey().equals(key)) {
+        throw new OutcomeDelivery.NotTaken();
+      }
+      var toolName = call.toolName();
       var command =
           new AgentCommand.CompleteToolCall(
               open.turn(),
