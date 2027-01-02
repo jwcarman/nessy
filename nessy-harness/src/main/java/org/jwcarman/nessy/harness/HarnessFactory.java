@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +73,8 @@ public final class HarnessFactory implements AutoCloseable {
   private final AgentWork work = new StoredAgentWork(harnesses);
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transactions;
-  private final Pawl pawl;
+  private Pawl pawl;
+  private ObservationRegistry observations = ObservationRegistry.NOOP;
   private final Timing timing;
   private final List<Customizer<HarnessConfig>> features = new ArrayList<>();
   private boolean begun;
@@ -155,6 +157,27 @@ public final class HarnessFactory implements AutoCloseable {
       throw new IllegalStateException("a feature is given before the first harness(..)");
     }
     features.add(feature);
+    return this;
+  }
+
+  /**
+   * Where to report what Pawl does for the agents, their commands and tasks, and every call of a
+   * tool, for metrics and traces. Nowhere, unless told otherwise.
+   *
+   * <p>Model calls are not among them: give the registry to the Varve provider you build too, with
+   * {@code config.observations(registry)}.
+   *
+   * @return this factory
+   * @throws IllegalStateException if {@link #harness} has been called, so that no agent goes
+   *     unreported by accident
+   */
+  public synchronized HarnessFactory observations(ObservationRegistry registry) {
+    Objects.requireNonNull(registry, "registry");
+    if (begun) {
+      throw new IllegalStateException("observations(..) is set before the first harness(..)");
+    }
+    observations = registry;
+    pawl = pawl.observations(registry);
     return this;
   }
 
@@ -372,7 +395,7 @@ public final class HarnessFactory implements AutoCloseable {
       BuilderSteps.Chosen<I, F> config,
       Kind kind,
       Function<Function<OutcomeDelivery.Destination, OutcomeDelivery>, OutcomeDelivery> outcomes) {
-    var bindings = bindings(type, config.offers());
+    var bindings = bindings(type, config.offers()).observedBy(observations);
     var codecs = new Codecs(type, config.shared.encryption);
     var owed = new Owed(jdbc, codecs);
     requireNothingStranded(type, kind, owed);

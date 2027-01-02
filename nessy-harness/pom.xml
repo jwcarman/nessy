@@ -138,6 +138,12 @@
       <groupId>org.jwcarman.migratory</groupId>
       <artifactId>migratory-spring-boot-starter</artifactId>
     </dependency>
+    <!-- What the application's ObservationRegistry is, which is handed to Pawl and to Varve's
+         tools. -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-observation</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>

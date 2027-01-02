@@ -19,13 +19,14 @@ a new conversation.
 
 **Uploads are media blocks.** The body of `POST /api/agents/{id}/messages` is
 `{"text": "...", "attachments": [{"name": "...", "mediaType": "image/png", "data": "<base64>"}]}`;
-`attachments` may be left out. Each attachment becomes a `Block.Media` after the
-text, so that a model that can read an image or a PDF is given it. A blank or
-missing `name` means the file has none. An attachment `Block.Media` refuses (a
-bad media type, bad base64, a name over 200 characters) is a `400` with
-`{"error": "..."}`, and nothing is queued. A message still needs text. A
-transcript line shows a file as `[image/png "pixel.png"]`, or `[image/png]` when
-it has no name.
+`attachments` may be left out. Each attachment becomes a `Block.Media` after
+the text, so that a model that can read an image or a PDF is given it. A file
+that the model's vendor does not take is replaced with a note, and the model is
+told that it could not be given the file. A blank or missing `name` means the
+file has none. An attachment `Block.Media` refuses (a bad media type, bad
+base64, a name over 200 characters) is a `400` with `{"error": "..."}`, and
+nothing is queued. A message still needs text. A transcript line shows a file
+as `[image/png "pixel.png"]`, or `[image/png]` when it has no name.
 
 **The tools are annotated methods.** `ChatTools` has `days_until`, which runs at
 once, and `send_email`, which a person approves. `toolMethods` gives each to the

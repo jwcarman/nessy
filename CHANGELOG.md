@@ -43,7 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `plan`) are gone. The model is shown the index of its notes as state, read when a turn starts.
 - **Nothing saved by the released version is read.** The harness keeps its agents in new tables, and
   the notebook's table changes. Start with a new database.
-- **No metrics and no traces yet.** `nessy-harness` records neither.
+- **Metrics and traces come from Pawl and Varve.** `HarnessFactory.observations(registry)` reports
+  the agents' commands and tasks and every tool call, and a Varve provider given the same registry
+  reports the model calls. Nessy adds no metrics or span tags of its own.
 - **`Trajectory` is the path a turn took**, not its hash: the rounds of tool calls, each call's tool
   and outcome, how the turn ended, and the `Fingerprint`. The version and the hash that `Trajectory`
   held are `Fingerprint`, and they are worked out as before.

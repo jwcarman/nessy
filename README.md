@@ -210,6 +210,21 @@ return streams.resume(type, agentId, lastEventId);
 
 `streams` is `new AgentStreams(odyssey, ttl)`.
 
+## Metrics and traces
+
+Give your Micrometer `ObservationRegistry` to the factory, which hands it to Pawl and to the tools,
+and to the provider that calls the model:
+
+```java
+HarnessFactory factory = HarnessFactory.of(dataSource, transactions).observations(registry);
+InferenceProvider model =
+    AnthropicProvider.of(config -> config.fromEnv().observations(registry));
+```
+
+The factory's goes before the first `harness(..)`. Nothing is reported without a registry. The names
+are in [Varve's guide](https://jwcarman.org/varve/guides/observability/) and
+[Pawl's guide](https://jwcarman.org/pawl/guides/observability/).
+
 ## What each turn did
 
 Every turn leaves a row in `nessy_agent_turn` with the path it took: the tools it called, round by

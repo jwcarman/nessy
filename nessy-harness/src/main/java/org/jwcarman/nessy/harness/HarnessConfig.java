@@ -434,10 +434,10 @@ public final class HarnessConfig {
    * }</pre>
    *
    * <p>Ids, agent types, tool names, call ids, the labels of inputs, counts and times stay
-   * readable: the two tables of the paths that turns took, {@code nessy_agent_turn} and {@code
-   * nessy_known_trajectory}, are never encrypted. So does a hash of the plain content of each piece
-   * of content, which encryption does not hide: whoever guesses the content can see that the guess
-   * is right. Nor is what a listener passes on covered, such as what it puts on a stream, or a
+   * readable. So does a hash of the plain content of each piece of content, which encryption does
+   * not hide: whoever guesses the content can see that the guess is right. The two tables of the
+   * paths that turns took, {@code nessy_agent_turn} and {@code nessy_known_trajectory}, are never
+   * encrypted. Nor is what a listener passes on covered, such as what it puts on a stream, or a
    * store that the application builds itself, such as a notebook.
    *
    * <p>A key service that is down fails an attempt as a database that is down does, and the attempt

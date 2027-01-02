@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -61,6 +62,11 @@ final class Bindings<F> {
       byName.put(toolbox.descriptors().get(i).name(), bindings.get(i));
     }
     return new Bindings<>(toolbox, byName);
+  }
+
+  /** The same tools, with every call of one reported to the registry. */
+  Bindings<F> observedBy(ObservationRegistry observations) {
+    return new Bindings<>(toolbox.withObservations(observations), byName);
   }
 
   List<ToolDescriptor> descriptors() {
