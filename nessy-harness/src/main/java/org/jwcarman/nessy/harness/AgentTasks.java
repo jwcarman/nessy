@@ -86,7 +86,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private static final String NO_ANSWER = "The model gave no answer.";
   private static final String UNREADABLE = "A task could not be read.";
   private static final String UNAPPROVED = "Nobody approved it.";
-  private static final String UNKNOWN =
+  static final String UNKNOWN =
       "Nobody knows whether this was done. It may have been. Check before trying it again.";
   private static final String NO_MESSAGE = "The tool failed and gave no message.";
   static final String NO_SUBAGENT_ANSWER = "The other agent gave no answer in time.";

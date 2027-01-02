@@ -96,7 +96,7 @@ final class RefusedTurns {
           }
         }
         case AgentEvent.ToolSucceeded e -> cameOut(calls, asked.get(e.callId()), "succeeded");
-        case AgentEvent.ToolFailed e -> cameOut(calls, asked.get(e.callId()), "failed");
+        case AgentEvent.ToolFailed e -> cameOut(calls, asked.get(e.callId()), failure(e));
         case AgentEvent.ToolDenied e -> cameOut(calls, asked.get(e.callId()), "denied");
         case AgentEvent.TurnStarted _,
             AgentEvent.InferenceAnswered _,
@@ -111,6 +111,16 @@ final class RefusedTurns {
       }
     }
     return calls;
+  }
+
+  /**
+   * A call that may have been made is not said to have failed, or the model might make it again.
+   */
+  private static String failure(AgentEvent.ToolFailed failed) {
+    return switch (failed.message()) {
+      case AgentTasks.UNKNOWN, AgentTasks.NO_SUBAGENT_ANSWER -> "nobody knows whether it was done";
+      default -> "failed";
+    };
   }
 
   private static void cameOut(List<Called> calls, Integer at, String outcome) {

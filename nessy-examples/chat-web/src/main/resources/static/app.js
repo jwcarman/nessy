@@ -1416,8 +1416,10 @@ function restoreDraft() {
 function giveBack(id, text) {
   const ahead = (typed) => (typed ? text + "\n\n" + typed : text);
   if (id === agentId) {
+    // While an older message is recalled, what was typed is kept with the recall.
+    const typed = recall ? recall.draft : textInput.value;
     recall = null;
-    textInput.value = ahead(textInput.value);
+    textInput.value = ahead(typed);
     fitBox();
     saveDraft();
     return;

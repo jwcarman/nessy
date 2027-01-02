@@ -203,6 +203,25 @@ class RefusedToolsTest {
     }
 
     @Test
+    void that_may_have_been_done_is_not_said_to_have_failed() {
+      var harness =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You help.")
+              .inference(model, OPTIONS)
+              .listener(turns.of(factory, type))
+              .tool(Harnesses.tool("send_email", _ -> null), Approver.allow())
+              .build();
+
+      takeATurn(harness, turn("refuse", "send_email"));
+      takeATurn(harness, "answer next");
+
+      assertThat(last().state())
+          .containsExactly(told("- send_email: nobody knows whether it was done"));
+    }
+
+    @Test
     void comes_after_what_is_known_and_before_what_the_application_says() {
       var harness =
           factory
