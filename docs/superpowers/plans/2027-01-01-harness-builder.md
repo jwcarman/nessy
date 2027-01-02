@@ -453,29 +453,32 @@ Done right after Task 3 and before Task 7. No number ever comes from the databas
 
 ---
 
-### Task 10: Words are always streamed, and a narrator hears them
+### Task 10: A turn can be listened to
 
-The first commit only has the words always streamed. The rest, done before Task 4:
+The first commit only has the words always streamed. The rest, done after Task 4:
 
-**Files:** modify `HarnessBuilder.java`, `BuilderSteps.java`, `HarnessConfig.java`, `HarnessFactory.java`, `AgentTasks.java`, `AgentTask.java`, `PawlCore.java`, `RunningTellHarness.java`. Delete `Audience.java`, `AgentTask.Narrate`, and in `nessy-api` and `nessy-core` what only the events used: `Narration`, `Narrated`, `NarrationListener`, `NarrationListenerConfig`, `Narrator`, `AgentNarrator`, `StoryEvents`, and what reads them.
+**Files:** create `TurnEvent.java`, `TurnListener.java`, `TurnListenerConfig.java` in `nessy-harness`. Modify `HarnessBuilder.java`, `BuilderSteps.java`, `HarnessConfig.java`, `HarnessFactory.java`, `AgentTasks.java`, `AgentTask.java`, `PawlCore.java`, `RunningTellHarness.java`, `SubagentCalls.java`, `Audience.java`. In `nessy-narration-odyssey`, `OdysseyNarrator` becomes `OdysseyTurnListener(AgentStreams, AgentType)`. Delete, where nothing else uses them: `Narration`, `Narrated`, `NarrationListener`, `NarrationListenerConfig`, `Narrator`, `AgentNarrator`, `StoryEvents`.
 
-- As in the spec's section Streaming.
-- `nessy-narration-odyssey` is rewritten and stays: `OdysseyNarrator(AgentStreams streams, AgentType type) implements Function<AgentId, InferenceNarrator>`. `AgentStreams` keeps `subscribe` and `resume`; what the stream carries is package-private, and so is `stream(..)`. Its tests of a page that comes back stay, with the three events.
+- As in the spec's section Listening to a turn.
+- An event's name in the stream is a fixed lower-case hyphenated name, and never the name of a class.
 
 - [ ] **Step 1: Write the failing tests:**
 
 ```java
-@Test void an_agents_narrator_hears_its_words_in_order()
-@Test void each_model_call_gets_a_new_narrator_one_made_again_included()
-@Test void an_agent_without_one_is_asked_in_the_same_way()
-@Test void a_narrator_that_throws_does_not_fail_the_turn()                 // from the function, and from text(..); logged once for each call
-@Test void a_slow_narrator_slows_no_other_agent()
-@Test void a_turn_no_longer_saves_a_task_for_narration()
-@Test void a_page_that_comes_back_hears_the_words_it_missed()                 // nessy-narration-odyssey
-@Test void a_page_hears_started_when_a_call_is_made_again()                   // nessy-narration-odyssey
+@Test void a_listener_hears_a_turn_with_a_tool_call_in_order()
+@Test void a_call_made_again_is_a_new_model_called()
+@Test void a_call_that_waits_for_a_person_is_approval_requested()
+@Test void a_denied_call_and_a_failed_one_are_completed()
+@Test void a_subagents_events_reach_the_parents_listener_within_the_call()     // and two levels deep
+@Test void every_ending_is_told()                                             // answered, refused, failed, stopped
+@Test void a_listener_that_throws_fails_no_turn_and_the_others_hear()
+@Test void an_event_of_something_saved_is_told_after_it_is_saved()
+@Test void listeners_of_every_harness_and_of_this_one_both_hear()
+@Test void a_listener_with_a_thread_of_its_own_holds_nobody_up()
+@Test void a_page_that_comes_back_hears_what_it_missed()                       // nessy-narration-odyssey
 ```
 
-- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat!: a narrator hears an agent's words, and the events are gone`
+- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat!: a turn can be listened to`
 
 ---
 

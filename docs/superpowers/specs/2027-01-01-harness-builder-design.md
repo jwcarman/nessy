@@ -108,7 +108,7 @@ rule out did not compile.
 | `facts(type, ...)` | Opens `fromInput` and `shownAs`, which do what `factsFromInput` and `knowledgeRenderer` do today. Offered only between the input and the instructions, since the settings after it are typed to the facts. |
 | `instructions(text)` | Needed, and not blank. |
 | `tool`, `toolSource`, `toolMethods` | What the agent can use. See Tools. |
-| other settings | `inference`, `enricher`, `history` and `turnPolicy`, as they are today. `narrator` takes the place of `listener`: see Streaming. `encryption` is new: see How things are saved. |
+| other settings | `inference`, `enricher`, `history` and `turnPolicy`, as they are today. `listener` takes a `TurnListener`: see Listening to a turn. `encryption` is new: see How things are saved. |
 | `build()` | Makes and registers the harness. Nothing exists before it. Calling it twice fails, since the name is then taken. |
 
 What the compiler cannot know is still checked by `build()`: a model is set here or for every harness, the
@@ -259,43 +259,54 @@ call, and the parent's turn goes on. What the parent's model reads does not chan
 An asked harness can no longer be a subagent. Each kind does one job, and since every call is a new agent, the
 two uses never shared more than their set-up.
 
-## Streaming
+## Listening to a turn
 
-An agent's words can be heard as the model writes them, on agents that are asked and agents that are told:
-
-```java
-factory.harness("chat")
-    ...
-    .narrator(agentId -> new PageNarrator(streams, agentId))
-```
-
-- It is a function from an agent's id to Varve's own `InferenceNarrator`, which hears text, and thinking where
-  the vendor sends it. Nessy has no narrator type of its own, and no events.
-- It is asked for a new one at each model call, one made again after a failure included. So a new narrator means
-  a new draft.
-- Without one, words go nowhere. The model is always asked in the same way, with its words streamed.
-- It is called on the thread of the model call. What it throws is logged and does not reach the model call. A
-  slow one slows its own agent and no other.
-- It is for showing and not for keeping: the recipient gets the answer. Nothing decides by it that a turn is
-  over.
-- It is a setting like the others. An agent's own replaces that of the settings for every harness.
-
-To reach a browser, which may be connected to another server and may come back after a break, there is the
-module `nessy-narration-odyssey`:
+What an agent does can be watched as it happens, on agents that are asked and agents that are told:
 
 ```java
-    .narrator(new OdysseyNarrator(streams, CHAT))     // a Function<AgentId, InferenceNarrator>
-
-streams.resume(CHAT, agentId, lastEventId)            // in the page's endpoint, a SseEmitter
+.listener(TurnListener.of(l -> l
+    .onTextDelta((agentId, event) -> page(agentId).append(event.text()))
+    .onToolCallRequested((agentId, event) -> page(agentId).working(event.call()))
+    .onTurnEnded((agentId, event) -> page(agentId).done())))
 ```
 
-Each agent has its own stream, `nessy/<type>/<id>`. It carries three events: `started` at each new narrator,
-so that the page clears its draft, and `text` and `thinking`, each `{"text": ".."}`. They are kept as long as
-the stream's time to live says, so a page can take up where it left off. Publishing an event never holds up or
-fails the model call more than a narrator may.
+`TurnListener` has one method, `void on(AgentId agentId, TurnEvent event)`. `TurnListener.of(..)` makes one of
+handlers for the events it names. Several handlers for one event run in the order they were added. `async()`
+gives a listener a thread of its own for each event, and then order is not kept.
 
-A chat is an agent that is asked: the narrator shows the words, and the recipient says which page is told the
-outcome.
+`TurnEvent` is a sealed interface of nine records:
+
+| | |
+|---|---|
+| `TurnStarted` | a turn began |
+| `ModelCalled` | a model call began, one made again included: a new draft |
+| `TextDelta(text)`, `ThinkingDelta(text)` | words as they come; thinking only where the vendor sends it |
+| `ToolCallRequested(call)` | the model asked for a tool |
+| `ApprovalRequested(call)` | the call waits for somebody to decide |
+| `ToolCallCompleted(call, result)` | its result, a failure or a denial |
+| `SubagentEvent(call, event)` | an event of the subagent that the call went to, however deep |
+| `TurnEnded` | the turn is over, and how: answered, refused, failed or stopped |
+
+- **Listeners watch, and nothing depends on them.** An event may be lost, or told twice. The reply goes to the
+  recipient, which is guaranteed, and asking for an approval is the approver's work.
+- An event of something saved is told after it is saved.
+- A listener that throws is logged, and the others still hear. It fails no turn.
+- `.listener(..)` may be called more than once. Those of `HarnessConfig` hear every harness, and an agent's own
+  are added to them.
+- The model is always asked with its words streamed, whether anybody listens or not.
+- `TurnEnded` is a signal and not the `whenTurnEnds` callback, which goes.
+
+To reach a browser, which may be connected to another server and may come back after a break, the module
+`nessy-narration-odyssey` has a listener that puts each event on the agent's own Odyssey stream:
+
+```java
+.listener(new OdysseyTurnListener(streams, CHAT))
+
+streams.resume(CHAT, agentId, lastEventId)     // in the page's endpoint, a SseEmitter
+```
+
+A chat is then an agent that is asked, with this listener. Its page shows the events as a draft, and its
+recipient is told the outcome, which takes the draft's place.
 
 ## How things are saved
 
@@ -379,7 +390,7 @@ is today. So is changing between asked and subagent.
 | `keepAnswersFor` | nothing expires |
 | `HarnessFactory.of(.., MailboxFactory)` | no mailboxes |
 | `nessy-harness`'s use of Substrate | none is left. The Odyssey module still uses it. |
-| `listener`, `Narration`, `Narrated`, `NarrationListener` and the rest of them | `narrator` |
+| `Narration`, `Narrated`, `NarrationListener` and the rest of them | `TurnEvent` and `TurnListener` |
 | `whenTurnEnds` | see below |
 
 **`whenTurnEnds` goes, and nothing replaces it.** It is an older, weaker form of this: one callback, no
@@ -405,8 +416,8 @@ James has said yes to all of these.
    settings for every harness are given.
 8. `encryption(BoundCodecFactory<? super Saved, byte[]>)`, on the builder and on `HarnessConfig`, and the
    sealed interface `Saved` with its records.
-9. `narrator(Function<AgentId, InferenceNarrator>)`, on the builder and on `HarnessConfig`, in place of
-   `listener`.
+9. `TurnListener`, `TurnListenerConfig` and the nine records of `TurnEvent`. `listener(TurnListener)`, on the
+   builder and on `HarnessConfig`.
 10. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
 
