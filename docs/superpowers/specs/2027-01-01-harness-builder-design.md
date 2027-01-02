@@ -608,6 +608,8 @@ Against real Postgres with a scripted model, as the harness's tests are.
 - Several recipients for one ask, each with its own delivery.
 - The ready-made policy approver of the released version.
 - A test that changes the model partway through a history.
+- Metrics and traces of turns, model calls and tool calls, as the released version has, after the starter and
+  before this replaces it. They also show how often a step fails and is made again, such as for want of a key.
 
 ## Left to the builder
 
