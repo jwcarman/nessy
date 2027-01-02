@@ -186,7 +186,8 @@ hashes the accumulator into a `Trajectory`: the path and its fingerprint.
 It does that in the task that saves the row, and again for `TurnEnded` when
 somebody listens.
 
-Nothing is stored for the accumulator between events. Replaying a turn's
+The accumulator is part of the agent's state, which is saved after each
+step. The state can always be rebuilt from the events: replaying a turn's
 events through the fold gives the same trajectory, and that includes a
 replay after a crash.
 

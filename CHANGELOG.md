@@ -48,8 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and outcome, how the turn ended, and the `Fingerprint`. The version and the hash that `Trajectory`
   held are `Fingerprint`, and they are worked out as before.
 - **`AgentTurn`, `AgentTurns`, `DirectBackend` and `QueuedBackend` are gone** from
-  `nessy-backend-spi`, and `TurnRecorder` from `nessy-core`. Nessy's API does not read turn rows
-  back: query the tables.
+  `nessy-backend-spi`. Nessy's API does not read turn rows back: query the tables.
 - **`OutputReader.json` takes `org.jwcarman.specular.TypeRef`**, which is where Codec 0.13.0 has it.
 - **An approval request's facts are now its evidence.** `ApprovalRequest.facts()` and `fact(...)` are
   `evidence()` and `evidence(...)`, and `StoryContent.approvalFacts` is `approvalEvidence`. The same
