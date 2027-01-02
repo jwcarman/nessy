@@ -24,11 +24,18 @@ import org.jwcarman.nessy.api.tool.Approver;
  * expression and never holds a half-built object.
  *
  * <pre>{@code
- * Approver gate = PolicyApprover.of(policy -> policy
+ * PolicyApprover gate = PolicyApprover.of(policy -> policy
  *     .engine(opa)
  *     .delegate("humans", desk)
  *     .delegate("security-review", judge));
+ *
+ * harness.tool(payments, gate, tools -> tools.enricher(gate));
  * }</pre>
+ *
+ * <p>Both lines are needed: as an enricher the gate asks the engine, and as an approver it carries
+ * out the verdict. A delegate that works out its own evidence, such as a risk approver, is given as
+ * an enricher too. A delegate cannot be another policy that decides for itself, as one policy
+ * decides a call.
  *
  * <p><b>{@link #delegate} is the allowlist, and adding to it is the privileged act.</b> Every name
  * a policy may use has to be put here by the application, in code, at startup. That is deliberate:
@@ -49,12 +56,4 @@ public interface PolicyApproverConfig {
    *     replace a strict reviewer with a lenient one and leave no trace
    */
   PolicyApproverConfig delegate(String name, Approver approver);
-
-  /**
-   * How deep a chain of delegations may go. Defaults to {@link PolicyApprover#DEFAULT_MAX_DEPTH}.
-   *
-   * <p>A delegate may itself be a policy approver, so A can delegate to B and B back to A. Nothing
-   * in the vocabulary forbids it, so something has to count.
-   */
-  PolicyApproverConfig maxDepth(int maxDepth);
 }

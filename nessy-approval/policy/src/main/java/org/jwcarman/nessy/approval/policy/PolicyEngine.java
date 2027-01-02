@@ -18,7 +18,8 @@ package org.jwcarman.nessy.approval.policy;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 
 /**
- * Something that decides, right now, what should happen to a call.
+ * Something that decides, right now, what should happen to a call. A {@link PolicyApprover} asks it
+ * while the call's evidence is gathered, as an enricher, and carries the answer out as an approver.
  *
  * <p><b>A policy decides now; an approver may take three days.</b> That sentence is the whole
  * reason this interface exists separately from {@code Approver}. Deciding is synchronous and cheap
@@ -30,8 +31,8 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
  * requires a network. "Externalized" is a deployment choice.
  *
  * <p><b>Failure is not permission.</b> An implementation that cannot reach its engine should say so
- * by throwing; {@link PolicyApprover} turns that into a denial and logs it as a broken gate rather
- * than a decision.
+ * by throwing. What it throws comes out of {@link PolicyApprover#enrich}, so a harness asks again,
+ * three times in all, and then does not approve the call.
  */
 @FunctionalInterface
 public interface PolicyEngine {

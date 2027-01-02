@@ -17,19 +17,24 @@ package org.jwcarman.nessy.approval.risk;
 
 import java.util.Objects;
 import org.jwcarman.nessy.api.Awaited;
-import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 
 /**
  * Gating a call on how risky it is.
  *
  * <pre>{@code
- * binding.approver(
+ * var risk =
  *     Risk.assessing(RiskAssessor.always(RiskAssessment.of(Likelihood.HIGH, Impact.HIGH)))
  *         .approvingBelow(RiskLevel.MODERATE)
  *         .denyingAtOrAbove(RiskLevel.VERY_HIGH)
- *         .otherwiseAsking(desk));
+ *         .otherwiseAsking(desk);
+ *
+ * harness.tool(payments, risk, tools -> tools.enricher(risk));
  * }</pre>
+ *
+ * <p>Both lines are needed. The risk is assessed by the enricher, whose level is saved with the
+ * decision, and the approver acts on it. A {@link RiskApprover} that finds no level denies the
+ * call.
  *
  * <p>Three bands: below the approving threshold answers yes on the spot, at or above the denying
  * threshold answers no and names the severity, and everything between goes to the approver you
@@ -43,7 +48,8 @@ import org.jwcarman.nessy.api.tool.Approver;
  *
  * <p><b>The assessment is recorded on the request.</b> Whoever is asked can read it under {@link
  * #EVIDENCE} and show a person WHY they are being asked, which is the difference between a prompt
- * and an interruption.
+ * and an interruption. The next approver is given the request as it is, so one that needs evidence
+ * of its own, such as a policy, is given as an enricher too.
  */
 public final class Risk {
 
@@ -89,26 +95,11 @@ public final class Risk {
     /**
      * The approver that answers everything in between — normally a desk that defers to a person.
      *
-     * @return an ordinary {@link Approver}, so this composes wherever one is accepted
+     * @return an {@link Approver} that is also an {@code ApprovalEnricher}, to be given as both
      */
-    public Approver otherwiseAsking(Approver next) {
+    public RiskApprover otherwiseAsking(Approver next) {
       Objects.requireNonNull(next, "next must not be null");
-      return request -> {
-        RiskAssessment assessment = assessor.assess(request);
-        // Recorded before anyone is asked, so whoever answers can say why they were asked.
-        request.evidence(Risk.EVIDENCE, assessment.risk().name());
-        RiskLevel level = assessment.risk();
-        if (level.compareTo(approveBelow) < 0) {
-          return Awaited.ready(ApprovalResult.approved());
-        }
-        if (level.compareTo(denyAtOrAbove) >= 0) {
-          return Awaited.ready(
-              ApprovalResult.denied(
-                  "risk assessed %s, at or above the %s this tool refuses"
-                      .formatted(level, denyAtOrAbove)));
-        }
-        return next.approve(request);
-      };
+      return new RiskApprover(assessor, approveBelow, denyAtOrAbove, next);
     }
   }
 }

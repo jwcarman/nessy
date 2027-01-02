@@ -16,10 +16,17 @@ var opa = OpaPolicyEngine.of(policy -> policy
     .url("http://localhost:8181")
     .decisionPath("nessy/tools/decision"));
 
-Approver gate = PolicyApprover.of(config -> config
+PolicyApprover gate = PolicyApprover.of(config -> config
     .engine(opa)
     .delegate("humans", desk));
+
+harness.tool(payments, gate, tools -> tools.enricher(gate));
 ```
+
+The last line gives the gate twice, and it has to be both. As an enricher of the
+tool it asks the engine and adds the verdict to the call's evidence, which the
+harness saves. As the tool's approver it reads that verdict and carries it out.
+An approver that finds no verdict denies the call.
 
 `desk` is your own `Approver`, the one that parks a call for a person.
 
@@ -85,9 +92,10 @@ standard shape and for AuthZEN's.
 
 ## A broken control is not permission
 
-An engine that's down, slow, or misconfigured **denies**, and logs an `error`
-rather than a plain denial. The distinction is what you need at 3am: `error`
-means the gate is broken; a denial alone means the gate worked.
+An engine that's down, slow, or misconfigured **throws**, so the request is tried
+three times and then the call is not approved, and the log names the failure.
+That is what you need at 3am: a failed request means the gate is broken; a
+denial means the gate worked.
 
 ## AuthZEN
 

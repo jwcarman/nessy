@@ -63,9 +63,9 @@ import tools.jackson.databind.node.ObjectNode;
  * decision.
  *
  * <p><b>Not answering is signalled by throwing.</b> A verdict returned from here means the policy
- * decided something; an exception means it did not. {@code PolicyApprover} turns the second into a
- * denial and an error in the log, which is the distinction that matters when somebody asks at 3am
- * whether the gate is working or just saying no.
+ * decided something; an exception means it did not. {@code PolicyApprover} lets the second out of
+ * its enricher, so the call is asked about again and then not approved, and a gate that is broken
+ * does not look like one that is just saying no.
  */
 public final class OpaPolicyEngine implements PolicyEngine {
 

@@ -152,8 +152,8 @@ dies between saving the turn's row and reporting it leaves that one turn unrepor
 | Metric | Unit | What it is | Tags |
 |---|---|---|---|
 | `gen_ai.invoke_agent.duration` | seconds | how long a turn took | `gen_ai.operation.name`, `gen_ai.agent.name`, `error.type` |
-| `gen_ai.invoke_agent.inference_calls` | `{inference_call}` | the model calls of a turn, a call that was tried again counted each time | `gen_ai.operation.name`, `gen_ai.agent.name` |
-| `gen_ai.invoke_agent.tool_calls` | `{tool_call}` | the tool calls of a turn, failed and denied ones too | `gen_ai.operation.name`, `gen_ai.agent.name` |
+| `gen_ai.invoke_agent.inference_calls` | none | the model calls of a turn, a call that was tried again counted each time | `gen_ai.operation.name`, `gen_ai.agent.name` |
+| `gen_ai.invoke_agent.tool_calls` | none | the tool calls of a turn, failed and denied ones too | `gen_ai.operation.name`, `gen_ai.agent.name` |
 | `nessy.approval` | seconds | how long a person was waited for, once for each approval that was put off | `gen_ai.agent.name`, `gen_ai.tool.name`, `nessy.approval.answer` |
 
 `gen_ai.operation.name` is `invoke_agent` and `gen_ai.agent.name` is the agent type.

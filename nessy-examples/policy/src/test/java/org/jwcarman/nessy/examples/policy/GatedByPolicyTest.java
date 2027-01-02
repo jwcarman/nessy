@@ -79,7 +79,7 @@ class GatedByPolicyTest {
 
   private final List<Duration> terms = new ArrayList<>();
 
-  private Approver gate() {
+  private PolicyApprover gate() {
     var opa =
         OpaPolicyEngine.of(policy ->
             policy
@@ -119,9 +119,16 @@ class GatedByPolicyTest {
     return ((Awaited.Ready<ApprovalResult>) answer).value();
   }
 
+  /** Asks the gate as a harness does: as the call's enricher, and then as its approver. */
+  private Awaited<ApprovalResult> decide(ApprovalRequest request) {
+    var gate = gate();
+    gate.enrich(request);
+    return gate.approve(request);
+  }
+
   @Test
   void a_read_only_call_runs_without_troubling_anybody() {
-    assertThat(gate().approve(asking("watchman", "disk_usage", "staging-1")))
+    assertThat(decide(asking("watchman", "disk_usage", "staging-1")))
         .isEqualTo(Awaited.ready(ApprovalResult.approved()));
     assertThat(desk).as("nobody should have been asked").isEmpty();
   }
@@ -129,7 +136,7 @@ class GatedByPolicyTest {
   @Test
   @DisplayName("a call the policy refuses costs nobody's attention")
   void an_unpermitted_call_is_denied_by_the_policy_alone() {
-    var answer = gate().approve(asking("chat", "prune_images", "staging-1"));
+    var answer = decide(asking("chat", "prune_images", "staging-1"));
 
     assertThat(resultOf(answer)).isEqualTo(ApprovalResult.denied("no rule allowed this"));
     assertThat(desk).isEmpty();
@@ -138,7 +145,7 @@ class GatedByPolicyTest {
   @Test
   @DisplayName("a production call parks for a person, for the three days the policy asked for")
   void a_production_call_reaches_the_desk() {
-    var answer = gate().approve(asking("watchman", "prune_images", "prod-eu-1"));
+    var answer = decide(asking("watchman", "prune_images", "prod-eu-1"));
 
     assertThat(answer).isEqualTo(Awaited.deferred());
     assertThat(terms)

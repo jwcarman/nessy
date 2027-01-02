@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.examples.policy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -96,7 +97,7 @@ class RulesInJavaTest {
   private final List<ApprovalRequest> desk = new CopyOnWriteArrayList<>();
   private final List<Duration> terms = new CopyOnWriteArrayList<>();
 
-  private Approver gate() {
+  private PolicyApprover gate() {
     Approver humans =
         request -> {
           desk.add(request);
@@ -125,16 +126,23 @@ class RulesInJavaTest {
         NOW.plusSeconds(3600));
   }
 
+  /** Asks the gate as a harness does: as the call's enricher, and then as its approver. */
+  private Awaited<ApprovalResult> decide(ApprovalRequest request) {
+    var gate = gate();
+    gate.enrich(request);
+    return gate.approve(request);
+  }
+
   @Test
   void a_read_only_call_runs() {
-    assertThat(gate().approve(asking("watchman", "disk_usage", "staging-1")))
+    assertThat(decide(asking("watchman", "disk_usage", "staging-1")))
         .isEqualTo(Awaited.ready(ApprovalResult.approved()));
     assertThat(desk).isEmpty();
   }
 
   @Test
   void an_unpermitted_call_is_denied_without_troubling_anybody() {
-    var answer = gate().approve(asking("chat", "prune_images", "staging-1"));
+    var answer = decide(asking("chat", "prune_images", "staging-1"));
 
     assertThat(((Awaited.Ready<ApprovalResult>) answer).value())
         .isEqualTo(ApprovalResult.denied("no rule allowed this"));
@@ -144,7 +152,7 @@ class RulesInJavaTest {
   @Test
   @DisplayName("production still routes to a person, for the term the rules named")
   void a_production_call_still_delegates() {
-    var answer = gate().approve(asking("watchman", "prune_images", "prod-eu-1"));
+    var answer = decide(asking("watchman", "prune_images", "prod-eu-1"));
 
     assertThat(answer).isEqualTo(Awaited.deferred());
     assertThat(terms)
@@ -156,16 +164,16 @@ class RulesInJavaTest {
 
   @Test
   @DisplayName("a rule that throws is a broken gate, not an open one")
-  void a_policy_that_blows_up_still_denies() {
+  void a_policy_that_blows_up_allows_nothing() {
     PolicyEngine broken =
         request -> {
           throw new IllegalStateException("somebody dereferenced a null");
         };
     var gate = PolicyApprover.of(config -> config.engine(broken));
+    var request = asking("watchman", "disk_usage", "staging-1");
 
-    var answer = gate.approve(asking("watchman", "disk_usage", "staging-1"));
-
-    assertThat(((Awaited.Ready<ApprovalResult>) answer).value())
+    assertThatThrownBy(() -> gate.enrich(request)).isInstanceOf(IllegalStateException.class);
+    assertThat(((Awaited.Ready<ApprovalResult>) gate.approve(request)).value())
         .isInstanceOf(ApprovalResult.Denied.class);
   }
 }

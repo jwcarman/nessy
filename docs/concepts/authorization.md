@@ -245,12 +245,20 @@ is it" is a blunt way to decide. `nessy-approval-risk` splits that into two
 decisions that belong to different people:
 
 ```java
-binding.approver(
-    Risk.assessing(assessor)
-        .approvingBelow(RiskLevel.MODERATE)
-        .denyingAtOrAbove(RiskLevel.VERY_HIGH)
-        .otherwiseAsking(desk));
+var risk = Risk.assessing(assessor)
+    .approvingBelow(RiskLevel.MODERATE)
+    .denyingAtOrAbove(RiskLevel.VERY_HIGH)
+    .otherwiseAsking(desk);
+
+harness.tool(payments, risk, tools -> tools.enricher(risk));
 ```
+
+**Both lines are needed.** A harness saves and closes a request's evidence
+before it asks the approver, so what is on record is what the approver was
+given. `risk` is therefore two things: an enricher of the tool, which assesses
+the call and adds the level to its evidence, and the tool's approver, which
+reads that level and acts on it. An approver that finds no level denies the
+call and logs an `ERROR`; it never assesses a call itself.
 
 Below the floor runs unasked. At or above the ceiling is refused without
 waking anybody. Everything between is what a person is for, and the middle
@@ -287,13 +295,17 @@ public interface RiskAssessor {
 ```
 
 It sees the whole request, tool name, described action, arguments, and any
-evidence an earlier approver deposited, so a policy can turn on what was
+evidence an earlier enricher added, so an assessment can turn on what was
 actually asked. `RiskAssessor.always(...)` is the common case: a tool whose
 danger does not vary with its input. It is **not** asked whether to allow
 the call; the thresholds turn its answer into one.
 
 The level is recorded on the request as the `risk` evidence before anyone is
-asked, so a desk can show *why* it is asking. A ceiling below the floor is
+asked, so a desk can show *why* it is asking. One risk approver decides a
+call: asked to enrich a request that already has a level, it throws. The next
+approver is given the request as it is, so one that works out evidence of its
+own, such as a policy, is given as an enricher too:
+`tools.enricher(risk).enricher(policy)`. A ceiling below the floor is
 refused when configured; equal thresholds are allowed and mean nobody is
 ever asked.
 
@@ -308,10 +320,18 @@ PolicyEngine opa = OpaPolicyEngine.of(policy -> policy
     .url("http://localhost:8181")
     .decisionPath("nessy/tools/decision"));
 
-Approver gate = PolicyApprover.of(config -> config
+PolicyApprover gate = PolicyApprover.of(config -> config
     .engine(opa)
     .delegate("humans", desk));
+
+harness.tool(payments, gate, tools -> tools.enricher(gate));
 ```
+
+**Both lines are needed**, as with the risk gate. As an enricher the gate asks
+the engine and adds the verdict, and whatever a delegating verdict carries, to
+the call's evidence. As the approver it reads the verdict and carries it out.
+It never asks the engine then, so without the first of the two it denies the
+call and logs an `ERROR`.
 
 A gate written in Java ships when the application ships. A gate written in
 Rego is data: reviewed by whoever owns the risk, versioned on its own, and
@@ -328,7 +348,7 @@ differently, and set `timeout` and `connectTimeout` for the call.
 ### Three verdicts
 
 **A policy decides now; an approver may take three days.** A `PolicyEngine`
-answers synchronously with a `Verdict`:
+answers synchronously with a `Verdict`, while the call's evidence is gathered:
 
 | Verdict | What the approver does |
 |---|---|
@@ -347,7 +367,11 @@ decision := {"effect": "delegate", "to": "humans", "term": "PT72H"} if productio
 There is deliberately no `ask`. A desk that parks a call and waits **is** an
 approver, so asking a person was never a kind of answer, only delegation to
 a particular one. `Delegate` resolves against an **allowlist** given at
-construction, and a chain of delegations is bounded by `maxDepth`.
+construction. The delegate is given the request as it is, so one that works out
+its own evidence, such as a risk gate, is given as an enricher of the tool too.
+One policy decides a call: asked to enrich a request that already has a
+verdict, a policy approver throws, so a policy does not hand over to another
+policy.
 
 ### The rules a gate has to get right
 
@@ -356,7 +380,8 @@ construction, and a chain of delegations is bounded by `maxDepth`.
   policy engine until somebody decides it should.
 - **A control that did not answer is not a control that said yes.** An
   engine that is down, a mistyped decision path, an unknown effect: each
-  denies **and** logs an `error`. With OPA that is sharper than it sounds: a
+  throws out of the enricher, so the request is tried three times and then the
+  call is not approved, and the log names the failure. With OPA that is sharper than it sounds: a
   mistyped path returns `{}`, byte-identical to a rule that did not fire, so
   a decision rule must carry a `default`, which makes the presence of a
   result a health check.
@@ -368,6 +393,10 @@ construction, and a chain of delegations is bounded by `maxDepth`.
 ```java
 PolicyEngine rules = request ->
     READ_ONLY.contains(request.toolName()) ? new Verdict.Approve() : new Verdict.Delegate("humans");
+
+PolicyApprover gate = PolicyApprover.of(config -> config.engine(rules).delegate("humans", desk));
+
+harness.tool(payments, gate, tools -> tools.enricher(gate));
 ```
 
 You give up rules-as-data and keep everything else. `nessy-approval-policy`

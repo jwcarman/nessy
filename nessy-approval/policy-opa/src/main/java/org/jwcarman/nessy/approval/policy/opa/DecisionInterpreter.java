@@ -36,7 +36,7 @@ import tools.jackson.databind.node.ObjectNode;
  * without touching transport or rendering.
  *
  * <p><b>An unreadable answer is not a decision.</b> Implementations THROW rather than returning a
- * denial, so {@code PolicyApprover} logs a broken gate rather than recording a policy's opinion.
+ * denial, so that a broken gate fails the request rather than being recorded as a policy's opinion.
  * The distinction matters: a denial means the gate worked.
  */
 @FunctionalInterface

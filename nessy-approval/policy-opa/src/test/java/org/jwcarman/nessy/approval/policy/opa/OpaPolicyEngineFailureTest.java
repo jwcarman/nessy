@@ -17,13 +17,12 @@ package org.jwcarman.nessy.approval.policy.opa;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.classic.spi.ThrowableProxyUtil;
-import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -44,7 +43,6 @@ import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.approval.policy.PolicyApprover;
 import org.jwcarman.nessy.approval.policy.PolicyEngine;
 import org.jwcarman.nessy.approval.policy.Verdict;
-import org.slf4j.LoggerFactory;
 
 /**
  * Every way the wire can let this engine down.
@@ -227,43 +225,38 @@ class OpaPolicyEngineFailureTest {
         .hasMessageContaining("needs a decision path");
   }
 
-  private static String loggedBy(PolicyEngine engine, String arguments) {
-    var logger = (Logger) LoggerFactory.getLogger(PolicyApprover.class);
-    var logged = new ListAppender<ILoggingEvent>();
-    logged.start();
-    logger.addAppender(logged);
+  /** What comes out of the policy's enricher, with its causes, as a harness would report it. */
+  private static String thrownBy(PolicyEngine engine, String arguments) {
     Instant asked = Instant.parse("2026-09-02T12:00:00Z");
     var approver = PolicyApprover.of(policy -> policy.engine(engine));
-    try {
-      approver.approve(
-          new ApprovalRequest(
-              new AgentType("watchman"),
-              new AgentId(UUID.randomUUID()),
-              new TurnId(1),
-              new CallId("call-1"),
-              KEY,
-              new ToolName("prune_images"),
-              arguments,
-              "prune_images",
-              asked,
-              asked.plusSeconds(3600)));
-    } finally {
-      logger.detachAppender(logged);
-    }
-    assertThat(logged.list).isNotEmpty();
-    return logged.list.getFirst().getFormattedMessage()
-        + ThrowableProxyUtil.asString(logged.list.getFirst().getThrowableProxy());
+    var request =
+        new ApprovalRequest(
+            new AgentType("watchman"),
+            new AgentId(UUID.randomUUID()),
+            new TurnId(1),
+            new CallId("call-1"),
+            KEY,
+            new ToolName("prune_images"),
+            arguments,
+            "prune_images",
+            asked,
+            asked.plusSeconds(3600));
+    var thrown = catchThrowable(() -> approver.enrich(request));
+    assertThat(thrown).isNotNull();
+    var trace = new StringWriter();
+    thrown.printStackTrace(new PrintWriter(trace));
+    return trace.toString();
   }
 
   @Test
-  void arguments_that_are_not_json_are_not_quoted_in_the_log() {
-    assertThat(loggedBy(engine(), "{\"to\":SECRET}")).doesNotContain("SECRET");
+  void arguments_that_are_not_json_are_not_quoted_in_what_is_thrown() {
+    assertThat(thrownBy(engine(), "{\"to\":SECRET}")).doesNotContain("SECRET");
   }
 
   @Test
-  void a_decision_that_cannot_be_read_is_not_quoted_in_the_log() {
+  void a_decision_that_cannot_be_read_is_not_quoted_in_what_is_thrown() {
     body.set("{\"result\":[\"SECRET\"]}");
 
-    assertThat(loggedBy(engine(), "{}")).doesNotContain("SECRET");
+    assertThat(thrownBy(engine(), "{}")).doesNotContain("SECRET");
   }
 }
