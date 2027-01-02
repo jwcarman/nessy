@@ -29,21 +29,21 @@ class ChatToolsTest {
   private final ChatTools.Calendar calendar = new ChatTools.Calendar();
 
   @Test
-  void countsForwardToADateThisTurnOfTheCentury() {
+  void a_date_to_come_is_counted_forward() {
     ToolResult answer = calendar.daysUntil(CALL, LocalDate.now().plusDays(3).toString());
 
     assertThat(answer).isEqualTo(ToolResult.of(CALL, "3 days"));
   }
 
   @Test
-  void countsBackwardsForADateAlreadyPast() {
+  void a_date_already_past_is_counted_backwards() {
     ToolResult answer = calendar.daysUntil(CALL, LocalDate.now().minusDays(2).toString());
 
     assertThat(answer).isEqualTo(ToolResult.of(CALL, "-2 days"));
   }
 
   @Test
-  void tellsTheModelWhenTheDateIsNotADate() {
+  void what_is_not_a_date_is_told_to_the_model() {
     ToolResult answer = calendar.daysUntil(CALL, "next Tuesday");
 
     assertThat(answer.failed()).isTrue();

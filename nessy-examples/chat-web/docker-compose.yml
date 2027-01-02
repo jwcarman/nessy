@@ -21,7 +21,7 @@
 # computer's loopback address only, so the database cannot be reached from the network.
 services:
   postgres:
-    image: postgres:17
+    image: postgres:17.12
     container_name: chat-web-postgres
     restart: unless-stopped
     environment:

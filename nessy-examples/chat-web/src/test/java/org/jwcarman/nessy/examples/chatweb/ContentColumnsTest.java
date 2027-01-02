@@ -99,6 +99,31 @@ class ContentColumnsTest {
     assertThat(textColumns).isNotEmpty().isSubsetOf(NOT_CONTENT);
   }
 
+  /** Pawl keeps the agents' events, state and tasks, which hold content too. */
+  @Test
+  void the_columns_of_pawl_that_hold_content_are_bytes_and_no_other_is_text_unknown() {
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    String columns =
+        "SELECT table_name || '.' || column_name FROM information_schema.columns "
+            + "WHERE table_schema = 'public' AND table_name LIKE 'pawl\\_%' AND data_type ";
+
+    assertThat(jdbc.sql(columns + "= 'bytea'").query(String.class).list())
+        .contains("pawl_instance.state", "pawl_event.body", "pawl_task.body");
+    assertThat(
+            jdbc.sql(columns + "IN ('text', 'character varying', 'json', 'jsonb', 'ARRAY')")
+                .query(String.class)
+                .list())
+        .containsExactlyInAnyOrder(
+            "pawl_instance.state_machine",
+            "pawl_instance.instance_id",
+            "pawl_event.state_machine",
+            "pawl_event.instance_id",
+            "pawl_task.state_machine",
+            "pawl_task.instance_id",
+            "pawl_task.trace_context",
+            "pawl_task.status");
+  }
+
   @Test
   void the_columns_that_hold_content_are_bytes() {
     Set<String> byteColumns = columnsOfType("data_type = 'bytea'");
