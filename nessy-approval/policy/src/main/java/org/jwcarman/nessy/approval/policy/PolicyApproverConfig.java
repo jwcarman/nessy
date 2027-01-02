@@ -30,7 +30,8 @@ import org.jwcarman.nessy.api.tool.Approver;
  * }</pre>
  *
  * <p>A delegate that reads evidence of its own, such as a risk approver, needs its enricher given
- * too. A delegate cannot be another policy's approver, as one policy decides a call.
+ * too. One policy decides a call: a policy approver that is named as a delegate reads the same
+ * verdict, and brings no policy of its own.
  *
  * <p><b>{@link #delegate} is the allowlist, and adding to it is the privileged act.</b> Every name
  * a policy may use has to be put here by the application, in code, at startup. That is deliberate:

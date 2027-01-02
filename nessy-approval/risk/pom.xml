@@ -30,7 +30,7 @@
 
   <artifactId>nessy-approval-risk</artifactId>
   <name>Nessy Approval Risk</name>
-  <description>An approver that assesses a call's risk and approves, denies, or asks accordingly</description>
+  <description>An enricher that rates the risk of a call, and an approver that approves, denies or asks by it</description>
 
   <dependencies>
     <dependency>

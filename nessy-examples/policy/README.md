@@ -60,7 +60,8 @@ agent or a change board tomorrow without any Java changing.
 
 Note `term`. "Production waits three days" is a sentence in the policy rather
 than a constant in Java, and it reaches the desk as the evidence `policy.term`.
-Everything else the policy attaches rides along the same way.
+Everything else the policy attaches rides along the same way, under any name but
+`verdict`, which is taken: a call whose decision has such a field is not approved.
 
 ## Your decision rule needs a default
 

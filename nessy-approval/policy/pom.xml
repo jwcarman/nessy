@@ -30,7 +30,7 @@
 
   <artifactId>nessy-approval-policy</artifactId>
   <name>Nessy Approval Policy</name>
-  <description>An approver that asks a policy, and executes the verdict it gets back</description>
+  <description>An enricher that asks a policy about a call, and an approver that carries out its verdict</description>
 
   <dependencies>
     <dependency>

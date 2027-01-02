@@ -372,7 +372,9 @@ evidence of its own, such as a risk approver, needs its enricher too. One
 policy decides a call: a policy enricher throws on a request that already has a
 verdict, so a policy does not hand over to another policy. What a policy
 attaches takes the place of nothing: evidence with a name that is already on the
-request, or the verdict's own, throws, and the call is not approved.
+request, or the verdict's own, throws, and the call is not approved. So a
+decision in Rego cannot have an extra field named `verdict`: it would become
+`policy.verdict`, which is the verdict's own name.
 
 ### The rules a gate has to get right
 
