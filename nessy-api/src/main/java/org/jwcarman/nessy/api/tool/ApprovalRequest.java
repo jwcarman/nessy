@@ -175,21 +175,14 @@ public record ApprovalRequest(
     return Optional.ofNullable(evidence.get(name));
   }
 
-  /** The arguments are left out, as this may reach a log. */
+  /**
+   * The arguments, the action and the evidence are left out, as this may reach a log and any of
+   * them may quote what the call was asked with.
+   */
   @Override
   public String toString() {
     return ("ApprovalRequest[agentType=%s, agentId=%s, turn=%s, callId=%s, idempotencyKey=%s,"
-            + " toolName=%s, action=%s, askedAt=%s, deadline=%s, evidence=%s]")
-        .formatted(
-            agentType,
-            agentId,
-            turn,
-            callId,
-            idempotencyKey,
-            toolName,
-            action,
-            askedAt,
-            deadline,
-            evidence);
+            + " toolName=%s, askedAt=%s, deadline=%s]")
+        .formatted(agentType, agentId, turn, callId, idempotencyKey, toolName, askedAt, deadline);
   }
 }

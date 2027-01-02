@@ -15,12 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
-import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -38,9 +33,8 @@ import tools.jackson.databind.node.ObjectNode;
  * Writes the line that says what each call would do, once, when the model asks for the calls.
  *
  * <p>A tool's own description is application code, run after the model has answered, so nothing it
- * does may fail the attempt: that would ask the model again. Each runs on a thread of its own,
- * which holds whatever it throws, and all of one answer's have one limit of time. A call whose line
- * could not be made is saved with {@link #UNSAID} and refused.
+ * throws may fail the attempt: that would ask the model again. A call whose line could not be made
+ * is saved with {@link #UNSAID} and refused.
  */
 final class ActionLines {
 
@@ -53,50 +47,45 @@ final class ActionLines {
 
   private static final Logger LOG = LoggerFactory.getLogger(ActionLines.class);
 
-  private static final Duration LONGEST = Duration.ofSeconds(10);
-
   private static final Stringifier<String> ONE_LINE =
       Stringifier.<String>byToString().dropTail(ToolConfig.LINE_CAP);
 
   private final AgentType type;
   private final Bindings<?> bindings;
-  private final Duration limit;
 
-  /**
-   * @param attempt how long an attempt at a model call may take, of which the descriptions get a
-   *     quarter at most
-   */
-  ActionLines(AgentType type, Bindings<?> bindings, Duration attempt) {
+  ActionLines(AgentType type, Bindings<?> bindings) {
     this.type = type;
     this.bindings = bindings;
-    var quarter = attempt.dividedBy(4);
-    this.limit = quarter.compareTo(LONGEST) < 0 ? quarter : LONGEST;
   }
 
   /** The lines of these calls, in their order. */
   List<String> of(AgentId agentId, List<Block.ToolCall> calls) {
-    // All started before any is waited for, so that each has the whole of the time.
-    var started = calls.stream().map(this::start).toList();
-    var deadline = System.nanoTime() + limit.toNanos();
-    return started.stream().map(line -> line.await(agentId, deadline)).toList();
+    return calls.stream().map(call -> line(agentId, call)).toList();
   }
 
-  private Line start(Block.ToolCall call) {
+  private String line(AgentId agentId, Block.ToolCall call) {
     var description = bindings.find(call.tool()).flatMap(Binding::description);
     if (description.isEmpty()) {
-      var plain =
-          Truncator.dropMiddle()
-              .truncate(call.tool() + "(" + call.arguments() + ")", ToolConfig.DEFAULT_LINE_LIMIT);
-      return (_, _) -> plain;
+      return Truncator.dropMiddle()
+          .truncate(call.tool() + "(" + call.arguments() + ")", ToolConfig.DEFAULT_LINE_LIMIT);
     }
     var descriptor =
         bindings.descriptors().stream()
             .filter(each -> each.name().equals(call.tool()))
             .findFirst()
             .orElseThrow();
-    var task = new FutureTask<>(() -> described(description.get(), descriptor, call));
-    Thread.ofVirtual().name("nessy-description").start(task);
-    return (agentId, deadline) -> await(agentId, call.tool(), task, deadline);
+    try {
+      return described(description.get(), descriptor, call);
+    } catch (Throwable e) {
+      // An Error too. Only the kind of failure: its message may quote the arguments.
+      LOG.warn(
+          "{}/{}: a call to {} could not be described, and is refused: {}",
+          type.value(),
+          agentId.value(),
+          call.tool(),
+          e.getClass().getName());
+      return UNSAID;
+    }
   }
 
   private static String described(
@@ -109,36 +98,5 @@ final class ActionLines {
     var said = description.apply(descriptor, arguments);
     var line = said == null ? "" : ONE_LINE.stringify(said);
     return line.isBlank() ? ONE_LINE.stringify(call.tool()) : line;
-  }
-
-  private String await(AgentId agentId, String tool, FutureTask<String> task, long deadline) {
-    try {
-      return task.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-    } catch (ExecutionException e) {
-      // Only the kind of failure: its message may quote the arguments.
-      return unsaid(agentId, tool, e.getCause().getClass().getName());
-    } catch (TimeoutException _) {
-      task.cancel(true);
-      return unsaid(agentId, tool, "it took longer than " + limit);
-    } catch (InterruptedException e) {
-      task.cancel(true);
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("interrupted while a call was being described", e);
-    }
-  }
-
-  private String unsaid(AgentId agentId, String tool, String why) {
-    LOG.warn(
-        "{}/{}: a call to {} could not be described, and is refused: {}",
-        type.value(),
-        agentId.value(),
-        tool,
-        why);
-    return UNSAID;
-  }
-
-  /** One call's line, which may still be on its way. */
-  private interface Line {
-    String await(AgentId agentId, long deadline);
   }
 }

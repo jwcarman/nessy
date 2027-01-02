@@ -73,9 +73,8 @@ public final class ToolsConfig<F> {
    * line is the tool's name. Without a description the line is the tool's name and its arguments.
    *
    * <p>If this throws, or the arguments are not a JSON object, the call is refused and its approver
-   * is not asked, because there is nothing to consent to. So too if it takes more than 10 seconds,
-   * as the model's answer is not saved until it is done. The calls of one answer are described at
-   * the same time, each on a thread of its own. The last one given is used.
+   * is not asked, because there is nothing to consent to. It runs while the agent waits, so it
+   * should be quick and ask no other system. The last one given is used.
    */
   public ToolsConfig<F> describeAction(BiFunction<ToolDescriptor, JsonNode, String> description) {
     this.description = Optional.of(Objects.requireNonNull(description, "description"));

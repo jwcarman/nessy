@@ -30,13 +30,10 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
@@ -82,7 +79,6 @@ class DescribedActionTest {
   private final List<ApprovalRequest> inbox = new CopyOnWriteArrayList<>();
   private final List<TurnEvent> events = new CopyOnWriteArrayList<>();
   private final AtomicInteger paid = new AtomicInteger();
-  private final CountDownLatch release = new CountDownLatch(1);
   private final Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
   private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
 
@@ -97,7 +93,6 @@ class DescribedActionTest {
 
   @AfterEach
   void close() {
-    release.countDown();
     servers.forEach(Server::close);
     root.detachAppender(logged);
   }
@@ -316,38 +311,6 @@ class DescribedActionTest {
   @Test
   void arguments_that_are_not_an_object_refuse_a_call_that_has_one() {
     refusedWhenDescribedBy(pay("[\"sam\"]"), (_, _) -> "Send money");
-  }
-
-  @Test
-  void one_that_is_too_slow_refuses_the_call_and_the_model_is_not_asked_again() {
-    var short_attempts =
-        new Timing(
-            Duration.ofSeconds(4),
-            QUICK.approvalPatience(),
-            QUICK.retryPauses(),
-            QUICK.pollEvery());
-    var harness =
-        bills(
-            start(short_attempts),
-            PAY,
-            person,
-            t ->
-                t.describeAction((_, _) -> {
-                  pass(release);
-                  return "too late";
-                }));
-
-    harness.tell(agent, "pay it");
-
-    assertRefused(PAY);
-  }
-
-  private static void pass(CountDownLatch gate) {
-    try {
-      gate.await(LIMIT.toSeconds(), TimeUnit.SECONDS);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    }
   }
 
   @Test

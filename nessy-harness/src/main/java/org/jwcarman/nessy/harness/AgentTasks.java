@@ -152,7 +152,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.knowledge = knowledge;
     this.subagents = subagents;
     this.shownContext = new ShownContext(config.instructions, bindings.descriptors(), knowledge);
-    this.actionLines = new ActionLines(type, bindings, timing.attempt());
+    this.actionLines = new ActionLines(type, bindings);
   }
 
   @Override
