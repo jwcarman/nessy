@@ -37,9 +37,12 @@ import org.slf4j.LoggerFactory;
  * What the application and its features add to the state, the memory and the ambient of each call,
  * after what the harness puts there itself.
  *
- * <p>The sources of state and memory are asked for the first call of a turn, and every later call
- * of it shows what the record of the first one names. The sources of ambient are asked before each
- * call. A point that the turn has passed shows what the call that went on from it was shown.
+ * <p>The sources of state and memory are asked for the first call of a turn, and the sources of
+ * ambient before each call. What a turn has already been shown is taken whole out of the records of
+ * its calls, what the harness put there included: state and memory as the record of the first call
+ * names them, and each point of ambient that the turn has passed as the call that went on from it
+ * was shown it. So a turn's requests only grow at the end, whatever is deployed while it is under
+ * way.
  */
 final class Strata {
 
@@ -100,23 +103,27 @@ final class Strata {
   /**
    * @param turn the events of the turn under way
    * @param active the turn under way, as far as it has got
-   * @param shown what the harness itself shows
+   * @param shown what the harness itself would show
    * @throws RuntimeException if a source throws, with nothing of what it said
    */
   InferenceContext addTo(InferenceContext shown, AgentId agentId, TurnEvents turn, Turn active) {
     var first = turn.calls().stream().findFirst().map(TurnEvents.Call::manifest);
     var known =
         first
-            .map(manifest -> recorded(agentId, List.of(manifest.state(), manifest.memory())))
+            .map(
+                manifest -> records.sections(agentId, List.of(manifest.state(), manifest.memory())))
             .orElseGet(() ->
                 List.of(
-                    ask("state", state, agentId, active), ask("memory", memory, agentId, active)));
-    var points = new ArrayList<>(recorded(agentId, passed(turn)));
-    points.add(ask("ambient", ambient, agentId, active));
+                    joined(shown.state(), ask("state", state, agentId, active)),
+                    joined(shown.memory(), ask("memory", memory, agentId, active))));
+    var points = new ArrayList<>(records.sections(agentId, passed(turn)));
+    var now = shown.activeTurn();
+    var newest = now.exchanges().isEmpty() ? now.ambient() : now.exchanges().getLast().ambient();
+    points.add(joined(newest, ask("ambient", ambient, agentId, active)));
     return shown
-        .withState(joined(shown.state(), known.getFirst()))
-        .withMemory(joined(shown.memory(), known.getLast()))
-        .withActiveTurn(withAmbient(shown.activeTurn(), points));
+        .withState(known.getFirst())
+        .withMemory(known.getLast())
+        .withActiveTurn(withAmbient(now, points));
   }
 
   /**
@@ -129,19 +136,6 @@ final class Strata {
         .map(AgentEvent.ActionsRequested.class::cast)
         .map(asked -> asked.manifest().map(InferenceRequestManifest::ambient).orElseGet(List::of))
         .toList();
-  }
-
-  /** What the sources gave, out of records that name the harness's own sections too. */
-  private List<List<Section>> recorded(
-      AgentId agentId, List<List<InferenceRequestManifest.Section>> named) {
-    return records.sections(
-        agentId,
-        named.stream()
-            .map(sections ->
-                sections.stream()
-                    .filter(section -> !AgentKnowledge.KIND.equals(section.kind()))
-                    .toList())
-            .toList());
   }
 
   private List<Section> ask(String stratum, List<Source> sources, AgentId agentId, Turn active) {
@@ -172,11 +166,9 @@ final class Strata {
     List<Exchange> exchanges = new ArrayList<>();
     for (Exchange exchange : turn.exchanges()) {
       var point = points.get(exchanges.size() + 1);
-      exchanges.add(
-          new Exchange(exchange.request(), exchange.results(), joined(exchange.ambient(), point)));
+      exchanges.add(new Exchange(exchange.request(), exchange.results(), point));
     }
-    return new Turn(
-        turn.input(), joined(turn.ambient(), points.getFirst()), exchanges, turn.result());
+    return new Turn(turn.input(), points.getFirst(), exchanges, turn.result());
   }
 
   private static List<Section> joined(List<Section> own, List<Section> given) {
