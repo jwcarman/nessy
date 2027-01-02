@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -38,5 +40,26 @@ class IdsTest {
     // As text, which orders them as the database does.
     assertThat(made.stream().map(UUID::toString).toList()).isSorted().doesNotHaveDuplicates();
     assertThat(made).allSatisfy(id -> assertThat(id.version()).isEqualTo(7));
+  }
+
+  @Test
+  void ids_of_one_thread_are_in_order_while_other_threads_make_ids() {
+    var outOfOrder = new AtomicInteger();
+    try (var threads = Executors.newFixedThreadPool(16)) {
+      for (int thread = 0; thread < 16; thread++) {
+        threads.execute(() -> {
+          var last = Ids.next().toString();
+          for (int one = 0; one < 100_000; one++) {
+            var made = Ids.next().toString();
+            if (made.compareTo(last) <= 0) {
+              outOfOrder.incrementAndGet();
+            }
+            last = made;
+          }
+        });
+      }
+    }
+
+    assertThat(outOfOrder).hasValue(0);
   }
 }

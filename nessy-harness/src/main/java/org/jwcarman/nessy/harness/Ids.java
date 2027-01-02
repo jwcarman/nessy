@@ -27,8 +27,12 @@ final class Ids {
 
   private Ids() {}
 
-  /** A UUID of version 7, which sorts after those made before it. */
-  static UUID next() {
+  /**
+   * A UUID of version 7, which sorts after those made before it. The generator's own lock is not
+   * enough: it reads the clock before it takes that lock, so a thread that holds an older
+   * millisecond can set it back, and another thread's next id then sorts before one it already has.
+   */
+  static synchronized UUID next() {
     return GENERATOR.generate();
   }
 }
