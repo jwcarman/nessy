@@ -508,7 +508,8 @@ An approval is listed from the moment its row is marked as put off (see Task 10'
 @Test void an_agent_nobody_told_has_no_turns_and_is_idle()
 @Test void an_approval_waiting_for_a_person_is_listed_with_its_action()        // also after a restart
 @Test void an_approval_that_was_answered_or_ran_out_is_no_longer_listed()
-@Test void an_approval_of_a_subagent_is_listed_under_the_subagent_and_answered_there()
+@Test void the_status_of_an_agent_has_the_approvals_of_its_subagents_too()     // two levels deep; each answered with its own type, id and key
+@Test void a_subagents_approval_is_listed_once_among_all()
 @Test void what_waits_behind_a_turn_is_counted()
 @Test void a_type_without_a_harness_is_refused()
 ```

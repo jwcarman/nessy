@@ -326,14 +326,15 @@ needs these:
 | watches | `streams.resume(CHAT, id, lastEventId)` |
 | reads what was said | `factory.turns(CHAT, id)`, every turn, the one under way included |
 | reads what the agent is doing, and what waits for a person | `factory.work().status(CHAT, id)` |
-| answers an approval | `factory.replies().approve(CHAT, id, key, result)` |
+| answers an approval | `factory.replies().approve(request.agentType(), request.agentId(), key, result)` |
 
 The page draws itself from what it reads, and reads again when a turn ends or an approval is asked for. The
 stream only shows words and progress sooner, so nothing is lost when an event is. The approver puts its answer
 off and keeps nothing, because Nessy keeps what waits.
 
-`AgentWork` and `AgentStatus` are the types main has. A subagent's waiting approval is listed under the
-subagent's own type and id, by `work().waitingApprovals()`, and is answered there.
+`AgentWork` and `AgentStatus` are the types main has. `status(CHAT, id).waitingApprovals()` has the approvals of
+the chat's subagents too, however deep, because the page cannot know a subagent's id. Each request says its own
+agent type, agent id and key, and is answered with those.
 
 ## How things are saved
 
