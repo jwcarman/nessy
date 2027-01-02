@@ -352,6 +352,30 @@ As on main, it is made one line and cut to the same lengths. If it throws, the c
 is not asked, because there is nothing to consent to. If it gives nothing, the line is the tool's name. It is a
 setting and no part of the tool, because what a tool says of itself is no control over it.
 
+### Features
+
+A feature is one object that gives a harness everything an optional module needs there. As on main, it is a
+`Customizer<HarnessConfig>`.
+
+```java
+factory.feature(NotebookTools.feature(notebook));   // every agent, subagents too
+
+factory.harness("chat")
+    ...
+    .feature(summarized.feature())                  // this agent
+```
+
+- Features are applied first, those of the factory before the agent's own, and then the agent's settings. Where
+  there is one value, such as the history, the agent's setting wins. Tools and listeners add up, and a tool given
+  twice is refused.
+- Two features that set the same single value on one agent are refused by `build()`.
+- A feature cannot set the instructions, the input or the facts. It reads `HarnessConfig.agentType()` to keep what
+  it saves apart.
+- It names the approver of each tool it adds.
+- The factory takes its features before the first `harness(..)`, and refuses one after it, so that no agent is
+  without one by accident.
+- `SummarizedHistory.feature()` is the first. The notebook and the plan follow when they are moved to this harness.
+
 ## How things are saved
 
 ### Ids
@@ -471,6 +495,8 @@ James has said yes to all of these.
 11. `SequencedMap<TurnId, Turn> HarnessFactory.turns(AgentType, AgentId)` and `HarnessFactory.work()`.
 12. `describeAction(BiFunction<ToolDescriptor, JsonNode, String>)` on `ToolsConfig`.
 13. `BoundCodecFactory<Saved, byte[]> PastTurns.encryption()`.
+14. `HarnessFactory.feature(Customizer<HarnessConfig>)` and the same on the builder's settings,
+    `HarnessConfig.agentType()`, and `SummarizedHistory.feature()`.
 
 ## What this does to the starter
 

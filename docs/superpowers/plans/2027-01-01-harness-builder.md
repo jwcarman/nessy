@@ -541,3 +541,27 @@ An approval is listed from the moment its row is marked as put off (see Task 10'
 - [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat: an application says what a call would do`
 
 ---
+
+### Task 13: Features
+
+**Files:** `HarnessFactory.java`, `HarnessBuilder.java`, `BuilderSteps.java`, `HarnessConfig.java`, `SummarizedHistory.java`; create `FeaturesTest.java`.
+
+**Interfaces:** as in the spec's section Features. `BuilderSteps` has the settings shared by all and the agent's own apart already (`Chosen.shared`): features write on the shared ones. On main see `QueuedHarnessFactoryConfig.feature`, `DefaultQueuedHarnessFactory.create` and `QueuedHarnessFeaturesTest`.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```java
+@Test void a_feature_of_the_factory_is_on_every_agent_a_subagent_too()
+@Test void a_feature_of_one_agent_is_on_no_other()
+@Test void an_agents_own_history_model_and_encryption_win_over_a_features()
+@Test void two_features_that_both_set_the_history_are_refused()
+@Test void a_tool_that_a_feature_and_the_agent_both_add_is_refused()
+@Test void a_feature_is_told_the_agents_type()
+@Test void a_feature_after_the_first_harness_is_refused()
+@Test void a_feature_that_throws_leaves_no_harness_behind()                       // the name can be used again
+@Test void summaries_are_one_feature_for_several_agents()                          // nessy-summaries, encrypted for one of them and not for the other
+```
+
+- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat: a module installs itself on a harness as a feature`
+
+---
