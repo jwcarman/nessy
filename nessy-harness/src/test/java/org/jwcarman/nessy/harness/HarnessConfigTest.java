@@ -98,8 +98,8 @@ class HarnessConfigTest {
           settings ->
               settings
                   .inference(model, OPTIONS)
-                  .tools(echo("pay"), Approver.allow())
-                  .tools(echo("pay"), Approver.allow()),
+                  .tool(echo("pay"), Approver.allow())
+                  .tool(echo("pay"), Approver.allow()),
           "pay");
     }
   }
@@ -226,7 +226,7 @@ class HarnessConfigTest {
           .input(String.class)
           .instructions("Hi.")
           .inference(model, OPTIONS)
-          .tools(source, Approver.allow())
+          .toolSource(source, Approver.allow())
           .build();
 
       assertThat(asked).hasValue(1);

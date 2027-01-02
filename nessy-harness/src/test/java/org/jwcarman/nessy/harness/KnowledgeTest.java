@@ -261,12 +261,24 @@ class KnowledgeTest {
         .instructions("You take returns.")
         .inference(model, OPTIONS)
         .whenTurnEnds(turns)
-        .tools(annotated(tools), Approver.allow())
+        .toolMethods(tools, Approver.allow())
         .build();
   }
 
   private TellHarness<String> harness(Object tools) {
     return harness(ReturnFact.class, tools);
+  }
+
+  private TellHarness<String> harnessOfSource(ToolSource source) {
+    return factory
+        .harness(type.value())
+        .input(String.class)
+        .facts(ReturnFact.class, Customizer.withDefaults())
+        .instructions("You take returns.")
+        .inference(model, OPTIONS)
+        .whenTurnEnds(turns)
+        .toolSource(source, Approver.allow())
+        .build();
   }
 
   private TellHarness<String> harness(Object tools, TaskPolicy policy) {
@@ -277,7 +289,7 @@ class KnowledgeTest {
         .instructions("You take returns.")
         .inference(model, OPTIONS)
         .whenTurnEnds(turns)
-        .tools(annotated(tools), Approver.allow(), policy)
+        .toolMethods(tools, Approver.allow(), settings -> settings.taskPolicy(policy))
         .build();
   }
 
@@ -449,7 +461,7 @@ class KnowledgeTest {
             .instructions("You take returns.")
             .inference(both, OPTIONS)
             .whenTurnEnds(turns)
-            .tools(annotated(new Two()), Approver.allow())
+            .toolMethods(new Two(), Approver.allow())
             .build();
 
     turn(harness);
@@ -552,7 +564,8 @@ class KnowledgeTest {
     void is_not_run_when_its_method_asks_for_other_facts() {
       listen();
       var tool = new AsksForOthers();
-      var harness = harness(tool);
+      // Its build would be refused as tool methods, so it comes as a source, to be caught when run.
+      var harness = harnessOfSource(annotated(tool));
 
       turn(harness);
 
@@ -709,7 +722,7 @@ class KnowledgeTest {
             .instructions("You take returns.")
             .inference(model, OPTIONS)
             .whenTurnEnds(turns)
-            .tools(annotated(tool), Approver.allow())
+            .toolMethods(tool, Approver.allow())
             .build();
 
     turn(harness);
@@ -926,7 +939,7 @@ class KnowledgeTest {
               .inference(scripted, OPTIONS)
               .whenTurnEnds(turns);
       for (Object tool : tools) {
-        settings.tools(annotated(tool), Approver.allow(), offering);
+        settings.toolMethods(tool, Approver.allow(), offering);
       }
       return settings.build();
     }

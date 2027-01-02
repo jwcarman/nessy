@@ -89,8 +89,8 @@ class ShownContextTest {
   private static BuilderSteps.Chosen<String, ReturnFact> offering(
       BiPredicate<ToolDescriptor, AgentContext<ReturnFact>> when) {
     return settings()
-        .tools(Harnesses.echo("look"), Approver.allow(), tools -> tools.offerWhen(when))
-        .tools(Harnesses.echo("pay"), Approver.allow(), tools -> tools.offerWhen(when));
+        .tool(Harnesses.echo("look"), Approver.allow(), tools -> tools.offerWhen(when))
+        .tool(Harnesses.echo("pay"), Approver.allow(), tools -> tools.offerWhen(when));
   }
 
   private static Section knowledge(String... lines) {
@@ -479,8 +479,8 @@ class ShownContextTest {
       var turn = turnBegins();
       var payHidden =
           settings()
-              .tools(Harnesses.echo("look"), Approver.allow())
-              .tools(
+              .tool(Harnesses.echo("look"), Approver.allow())
+              .tool(
                   Harnesses.echo("pay"),
                   Approver.allow(),
                   tools -> tools.offerWhen((tool, context) -> false));
@@ -494,7 +494,7 @@ class ShownContextTest {
       var known = new ArrayList<Object>();
       var payHidden =
           new BuilderSteps.Chosen<String, Void>()
-              .tools(
+              .tool(
                   Harnesses.echo("pay"),
                   Approver.allow(),
                   tools ->

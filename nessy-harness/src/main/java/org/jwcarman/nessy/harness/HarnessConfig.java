@@ -27,6 +27,7 @@ import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.InferenceProvider;
+import org.jwcarman.varve.tool.Tool;
 import org.jwcarman.varve.tool.ToolSource;
 
 /**
@@ -44,6 +45,7 @@ public final class HarnessConfig {
   InferenceOptions options;
   TurnPolicy turnPolicy = TurnPolicy.calls(20, 25);
   final List<Tools> tools = new ArrayList<>();
+  final List<ToolMethods> methods = new ArrayList<>();
   final List<ApprovalEnricher> enrichers = new ArrayList<>();
   final List<NarrationListener> listeners = new ArrayList<>();
   HistoryContributor history;
@@ -57,6 +59,7 @@ public final class HarnessConfig {
     copy.options = options;
     copy.turnPolicy = turnPolicy;
     copy.tools.addAll(tools);
+    copy.methods.addAll(methods);
     copy.enrichers.addAll(enrichers);
     copy.listeners.addAll(listeners);
     copy.history = history;
@@ -71,18 +74,68 @@ public final class HarnessConfig {
     return this;
   }
 
-  /** Tools that run once, and who says whether each call may be made. */
-  public HarnessConfig tools(ToolSource source, Approver approver) {
-    return add(source, approver, Optional.empty());
+  /**
+   * Gives the agents one tool, and says who approves each call to it. As {@link
+   * HarnessBuilder.Settings#tool(Tool, Approver)} explains.
+   */
+  public HarnessConfig tool(Tool tool, Approver approver) {
+    return add(Objects.requireNonNull(tool, "tool"), approver, Optional.empty());
   }
 
-  /** Tools with a policy of their own, as {@link ToolsConfig#taskPolicy} explains. */
-  public HarnessConfig tools(ToolSource source, Approver approver, TaskPolicy policy) {
-    return add(source, approver, Optional.of(Objects.requireNonNull(policy, "policy")));
+  /** As {@link #tool(Tool, Approver)}, with a policy as {@link ToolsConfig#taskPolicy} explains. */
+  public HarnessConfig tool(Tool tool, Approver approver, TaskPolicy policy) {
+    return add(Objects.requireNonNull(tool, "tool"), approver, policyOf(policy));
+  }
+
+  /**
+   * Gives the agents every tool of a source, such as the tools of an MCP server, with one approver
+   * for them all.
+   */
+  public HarnessConfig toolSource(ToolSource source, Approver approver) {
+    return add(Objects.requireNonNull(source, "source"), approver, Optional.empty());
+  }
+
+  /**
+   * As {@link #toolSource(ToolSource, Approver)}, with a policy as {@link ToolsConfig#taskPolicy}
+   * explains.
+   */
+  public HarnessConfig toolSource(ToolSource source, Approver approver, TaskPolicy policy) {
+    return add(Objects.requireNonNull(source, "source"), approver, policyOf(policy));
+  }
+
+  /**
+   * Gives the agents the {@code @ToolMethod} methods of an object, with one approver for them all.
+   * As {@link HarnessBuilder.Settings#toolMethods(Object, Approver)} explains. A method that takes
+   * a {@link ToolContext} of one family of facts is refused by the {@code build()} of an agent
+   * without those facts.
+   *
+   * @throws IllegalArgumentException if the object has no such method, or one cannot be a tool
+   */
+  public HarnessConfig toolMethods(Object annotated, Approver approver) {
+    return addMethods(annotated, approver, Optional.empty());
+  }
+
+  /**
+   * As {@link #toolMethods(Object, Approver)}, with a policy as {@link ToolsConfig#taskPolicy}
+   * explains.
+   */
+  public HarnessConfig toolMethods(Object annotated, Approver approver, TaskPolicy policy) {
+    return addMethods(annotated, approver, policyOf(policy));
+  }
+
+  private static Optional<TaskPolicy> policyOf(TaskPolicy policy) {
+    return Optional.of(Objects.requireNonNull(policy, "policy"));
+  }
+
+  private HarnessConfig addMethods(
+      Object annotated, Approver approver, Optional<TaskPolicy> policy) {
+    var made = ToolMethods.of(annotated);
+    add(made, approver, policy);
+    methods.add(made);
+    return this;
   }
 
   private HarnessConfig add(ToolSource source, Approver approver, Optional<TaskPolicy> policy) {
-    Objects.requireNonNull(source, "source");
     Objects.requireNonNull(approver, "approver");
     tools.add(new Tools(source, approver, policy));
     return this;

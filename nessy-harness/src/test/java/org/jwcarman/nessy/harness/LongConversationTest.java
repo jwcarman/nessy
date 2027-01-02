@@ -70,7 +70,6 @@ import org.jwcarman.varve.ToolDescriptor;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
 import org.jwcarman.varve.Usage;
-import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -272,7 +271,7 @@ class LongConversationTest {
               config ->
                   config
                       .history(HistoryContributor.capped(cap))
-                      .tools(
+                      .tool(
                           tool("look", it -> ToolResult.of(it, "x".repeat(200))),
                           Approver.allow()));
       say(harness, padded("one", 100));
@@ -333,7 +332,7 @@ class LongConversationTest {
               config ->
                   config
                       .history(past -> past.last(2), past -> List.of(talked))
-                      .tools(Harnesses.echo("pay"), askingAPerson));
+                      .tool(Harnesses.echo("pay"), askingAPerson));
       say(before, "one");
       say(before, "two");
       say(before, "three");
@@ -361,7 +360,7 @@ class LongConversationTest {
                         askedAfterwards.incrementAndGet();
                         return List.of();
                       })
-                  .tools(Harnesses.echo("pay"), askingAPerson));
+                  .tool(Harnesses.echo("pay"), askingAPerson));
       second
           .replies()
           .approve(type, agent, inbox.getFirst().idempotencyKey(), ApprovalResult.approvedBy("d"));
@@ -826,7 +825,7 @@ class LongConversationTest {
           config ->
               config
                   .history(history)
-                  .tools(
+                  .tool(
                       Harnesses.echo("look"),
                       Approver.allow(),
                       tools -> tools.offerWhen((tool, context) -> offered.get())));
@@ -993,11 +992,8 @@ class LongConversationTest {
                   .inference(model, OPTIONS)
                   .whenTurnEnds(turns)
                   .history(shortening)
-                  .tools(
-                      AnnotatedTools.of(
-                          new Noting(), tools -> tools.resolver(ToolContexts.resolver())),
-                      Approver.allow())
-                  .tools(Harnesses.echo("look"), Approver.allow())
+                  .toolMethods(new Noting(), Approver.allow())
+                  .tool(Harnesses.echo("look"), Approver.allow())
                   .build());
       for (int turn = 1; turn <= 14; turn++) {
         say(harness, padded((turn % 3 == 0 ? "work " : "turn ") + turn, 100));
@@ -1050,8 +1046,7 @@ class LongConversationTest {
                         : Samples.failure(Kind.TRANSIENT);
                 default -> Harnesses.callingThenAnswering(call("a", "look")).apply(context);
               });
-      var harness =
-          harness(model, config -> config.tools(Harnesses.echo("look"), Approver.allow()));
+      var harness = harness(model, config -> config.tool(Harnesses.echo("look"), Approver.allow()));
 
       say(harness, "look");
       say(harness, "refuse");
@@ -1073,8 +1068,7 @@ class LongConversationTest {
               inputOf(context.activeTurn()).equals("cut")
                   ? new InferenceResult.Truncated(List.of(new Block.Text("so f")), Samples.USAGE)
                   : Samples.calls(call("a", "look"), call("a", "look")));
-      var harness =
-          harness(model, config -> config.tools(Harnesses.echo("look"), Approver.allow()));
+      var harness = harness(model, config -> config.tool(Harnesses.echo("look"), Approver.allow()));
 
       say(harness, "cut");
       say(harness, "same id");

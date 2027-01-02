@@ -58,7 +58,6 @@ import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.InferenceResult.Failure.Kind;
 import org.jwcarman.varve.ToolResult;
-import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -145,13 +144,13 @@ class LoggingTest {
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
             .whenTurnEnds(turns)
-            .tools(
+            .tool(
                 tool("pay", it -> ToolResult.of(it, "SECRET-result")),
                 request -> Awaited.ready(ApprovalResult.denied("SECRET-reason")))
-            .tools(
+            .tool(
                 tool("read", it -> ToolResult.failed(it, "SECRET-said-failed")),
                 request -> Awaited.ready(ApprovalResult.approved()))
-            .tools(
+            .tool(
                 tool(
                     "look",
                     it -> {
@@ -208,14 +207,14 @@ class LoggingTest {
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
             .whenTurnEnds(turns)
-            .tools(
+            .tool(
                 tool(
                     "look",
                     it -> {
                       throw new IllegalStateException("SECRET-argument");
                     }),
                 request -> Awaited.ready(ApprovalResult.approved()))
-            .tools(
+            .tool(
                 tool("pay", it -> ToolResult.of(it, "paid")),
                 request -> {
                   throw new IllegalStateException("SECRET-argument");
@@ -249,14 +248,14 @@ class LoggingTest {
               .instructions("You pay bills.")
               .inference(model, OPTIONS)
               .whenTurnEnds(turns)
-              .tools(
+              .tool(
                   tool(
                       "look",
                       it -> {
                         throw new IllegalStateException("the disk is full");
                       }),
                   request -> Awaited.ready(ApprovalResult.approved()))
-              .tools(
+              .tool(
                   tool("pay", it -> ToolResult.of(it, "paid")),
                   request -> {
                     throw new IllegalStateException("the policy is gone");
@@ -333,8 +332,7 @@ class LoggingTest {
             .instructions("You keep things.")
             .inference(model, OPTIONS)
             .whenTurnEnds(turns)
-            .tools(
-                AnnotatedTools.of(tool, c -> c.resolver(ToolContexts.resolver())), Approver.allow())
+            .toolMethods(tool, Approver.allow())
             .build();
     var agent = AgentId.random();
     var database = JdbcClient.create(Harnesses.dataSource());
@@ -420,7 +418,7 @@ class LoggingTest {
             .inference(new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))), OPTIONS)
             .whenTurnEnds(turns)
             .enricher((request, context) -> {})
-            .tools(tool("pay", it -> ToolResult.of(it, "paid")), Approver.allow())
+            .tool(tool("pay", it -> ToolResult.of(it, "paid")), Approver.allow())
             .build();
     storeOneThatCannotBeRead(type, agent);
 
@@ -446,7 +444,7 @@ class LoggingTest {
             .instructions("You pay bills.")
             .inference(new ScriptedModel(Harnesses.callingThenAnswering(call("a", "pay"))), OPTIONS)
             .whenTurnEnds(turns)
-            .tools(
+            .tool(
                 tool("pay", it -> ToolResult.of(it, "paid")),
                 request -> {
                   throw new IllegalStateException("SECRET-argument");
@@ -477,8 +475,7 @@ class LoggingTest {
         .toList();
   }
 
-  private static SubagentHarness<Order, String> checker(
-      Server server, AgentType type, ScriptedModel model) {
+  private static Subagent checker(Server server, AgentType type, ScriptedModel model) {
     return server
         .factory
         .harness(type.value())
@@ -490,8 +487,7 @@ class LoggingTest {
         .build();
   }
 
-  private static void delegating(
-      Server server, AgentType type, SubagentHarness<Order, String> child, AgentId agent) {
+  private static void delegating(Server server, AgentType type, Subagent child, AgentId agent) {
     server
         .factory
         .harness(type.value())
@@ -502,7 +498,7 @@ class LoggingTest {
                 Harnesses.callingThenAnswering(
                     new Block.ToolCall("a", "check", "{\"number\":\"SECRET\"}"))),
             OPTIONS)
-        .tools(child, Approver.allow())
+        .tool(child, Approver.allow())
         .build()
         .tell(agent, "SECRET-input");
   }

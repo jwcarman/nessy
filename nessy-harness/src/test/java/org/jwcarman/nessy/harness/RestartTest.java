@@ -96,7 +96,7 @@ class RestartTest {
           return Awaited.deferred();
         };
     var first = start();
-    var before = harness(first, model, config -> config.tools(payments, askingAPerson));
+    var before = harness(first, model, config -> config.tool(payments, askingAPerson));
     before.tell(agent, "pay it");
     await()
         .atMost(LIMIT)
@@ -106,7 +106,7 @@ class RestartTest {
     first.close();
 
     var second = start();
-    harness(second, model, config -> config.tools(payments, askingAPerson));
+    harness(second, model, config -> config.tool(payments, askingAPerson));
     var key = inbox.getFirst().idempotencyKey();
     var once = second.replies().approve(type, agent, key, ApprovalResult.approvedBy("dana"));
     var again = second.replies().approve(type, agent, key, ApprovalResult.approvedBy("dana"));
@@ -136,7 +136,7 @@ class RestartTest {
             first,
             model,
             config ->
-                config.tools(
+                config.tool(
                     Harnesses.echo("pay"),
                     _ -> {
                       asked.countDown();

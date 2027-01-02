@@ -65,7 +65,6 @@ import org.jwcarman.varve.anthropic.AnthropicEffort;
 import org.jwcarman.varve.anthropic.AnthropicProperties;
 import org.jwcarman.varve.anthropic.AnthropicProvider;
 import org.jwcarman.varve.anthropic.AnthropicThinkingType;
-import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
 import tools.jackson.databind.JsonNode;
 
@@ -287,9 +286,7 @@ class AnthropicModelTest {
               .facts(InvoiceFact.class, Customizer.withDefaults())
               .instructions("You look up what is owed on an invoice.")
               .inference(recording(direct), InferenceOptions.of(MODEL).withMaxOutputTokens(8000))
-              .tools(
-                  AnnotatedTools.of(office, tools -> tools.resolver(ToolContexts.resolver())),
-                  Approver.allow())
+              .toolMethods(office, Approver.allow())
               .listener(narrated -> {
                 if (narrated.event() instanceof Narration.ContentDelta) {
                   pieces.incrementAndGet();
@@ -348,10 +345,8 @@ class AnthropicModelTest {
                     .withMaxOutputTokens(8000)
                     .withProperty(AnthropicProperties.THINKING_TYPE, AnthropicThinkingType.ADAPTIVE)
                     .withProperty(AnthropicProperties.EFFORT, AnthropicEffort.HIGH))
-            .tools(
-                AnnotatedTools.of(office, tools -> tools.resolver(ToolContexts.resolver())),
-                Approver.allow())
-            .tools(AnnotatedTools.of(new Bank(office)), ofPayments, ofBank)
+            .toolMethods(office, Approver.allow())
+            .toolMethods(new Bank(office), ofPayments, ofBank)
             .whenTurnEnds(turns)
             .enricher((request, context) ->
                 context.knowledge().all(InvoiceRead.class).stream()

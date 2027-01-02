@@ -503,7 +503,7 @@ class AskHarnessTest {
             return Samples.answer(FITS);
           });
       var harness =
-          judged(model, settings -> settings.tools(Harnesses.echo("read"), Approver.allow()));
+          judged(model, settings -> settings.tool(Harnesses.echo("read"), Approver.allow()));
 
       var outcome = verdicts.of(ask(harness, agent, "well?"));
 

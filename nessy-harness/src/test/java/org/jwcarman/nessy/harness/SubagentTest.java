@@ -146,8 +146,7 @@ class SubagentTest {
         : Samples.answer(VERDICT);
   }
 
-  private SubagentHarness<Check, Verdict> fraud(
-      Server server, Function<InferenceContext, InferenceResult> script) {
+  private Subagent fraud(Server server, Function<InferenceContext, InferenceResult> script) {
     var lookUp =
         tool(
             "look_up",
@@ -171,7 +170,7 @@ class SubagentTest {
               return script.apply(context);
             }),
             OPTIONS)
-        .tools(lookUp, person)
+        .tool(lookUp, person)
         .whenTurnEnds(childTurns)
         .answer(Verdict.class)
         .subagent("check_fraud", "Checks an order for fraud.")
@@ -188,20 +187,20 @@ class SubagentTest {
   }
 
   private AskHarness<String, String, Ref> parent(
-      Server server, ScriptedModel model, SubagentHarness<?, ?> child, Approver approver) {
+      Server server, ScriptedModel model, Subagent child, Approver approver) {
     return server
         .factory
         .harness(parentType.value())
         .input(String.class)
         .instructions("You handle returns.")
         .inference(model, OPTIONS)
-        .tools(child, approver)
+        .tool(child, approver)
         .deliver(Ref.class, outcomes)
         .build();
   }
 
   private AskHarness<String, String, Ref> parent(
-      Server server, ScriptedModel model, SubagentHarness<?, ?> child) {
+      Server server, ScriptedModel model, Subagent child) {
     return parent(server, model, child, YES);
   }
 
@@ -272,7 +271,7 @@ class SubagentTest {
             .input(String.class)
             .instructions("You handle returns.")
             .inference(model, OPTIONS)
-            .tools(child, YES)
+            .tool(child, YES)
             .whenTurnEnds(turns)
             .build();
 
@@ -594,17 +593,6 @@ class SubagentTest {
     assertThatThrownBy(() -> parent(server, model, child))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("check_fraud");
-  }
-
-  @Test
-  void an_agent_that_no_factory_made_is_refused() {
-    var server = start();
-    var model = relaying(ASK_A1);
-    SubagentHarness<Check, Verdict> foreign = new SubagentHarness<>() {};
-
-    assertThatThrownBy(() -> parent(server, model, foreign))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("was not made by this factory");
   }
 
   @Test

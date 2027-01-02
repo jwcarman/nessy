@@ -180,17 +180,21 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           TaskPolicy.retrying(TRIES)
               .attemptTimeout(timing.attempt())
               .totalTimeout(timing.approvalPatience());
-      case AgentEffect.CallTool call ->
-          subagents.find(call.toolName().value()).isPresent()
-              // Safe to repeat, since it asks once. It waits as long as an approval may.
-              ? TaskPolicy.retrying(TRIES)
-                  .attemptTimeout(timing.attempt())
-                  .totalTimeout(timing.approvalPatience())
-              : bindings
-                  .find(call.toolName().value())
-                  .flatMap(Binding::policy)
-                  .orElseGet(() -> TaskPolicy.once(timing.attempt()));
+      case AgentEffect.CallTool call -> callPolicy(call.toolName().value());
     };
+  }
+
+  /**
+   * A call to another agent is safe to repeat, since it asks once. It waits as long as an approval
+   * may, whatever a policy given for it says of that.
+   */
+  private TaskPolicy callPolicy(String tool) {
+    var chosen = bindings.find(tool).flatMap(Binding::policy);
+    return subagents.find(tool).isPresent()
+        ? chosen
+            .orElseGet(() -> TaskPolicy.retrying(TRIES).attemptTimeout(timing.attempt()))
+            .totalTimeout(timing.approvalPatience())
+        : chosen.orElseGet(() -> TaskPolicy.once(timing.attempt()));
   }
 
   /**
@@ -790,11 +794,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       AgentId agentId,
       AgentEffect.CallTool effect,
       TaskContext context,
-      SubagentCalls.Subagent subagent,
+      RunningSubagentHarness<?, ?> subagent,
       Block.ToolCall call) {
     BiConsumer<AgentId, StoredRecipient> question;
     try {
-      question = subagent.running().question(call.arguments());
+      question = subagent.question(call.arguments());
     } catch (IllegalArgumentException e) {
       var message =
           Truncator.dropMiddle().truncate(BAD_ARGUMENTS + e.getMessage(), ToolConfig.LINE_CAP);

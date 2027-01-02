@@ -37,8 +37,6 @@ import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceResult;
-import org.jwcarman.varve.tool.ToolSource;
-import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -125,9 +123,8 @@ final class DoomedAgent {
     }
   }
 
-  static ToolSource payments(DataSource dataSource, AgentId agent, Runnable then) {
-    return AnnotatedTools.of(
-        new Payments(dataSource, agent, then), config -> config.resolver(ToolContexts.resolver()));
+  static Payments payments(DataSource dataSource, AgentId agent, Runnable then) {
+    return new Payments(dataSource, agent, then);
   }
 
   /** How many facts are saved for an agent. */
@@ -332,7 +329,7 @@ final class DoomedAgent {
             .facts(PaymentFact.class, Customizer.withDefaults())
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .tools(payments(dataSource, agent, afterPaying), Approver.allow())
+            .toolMethods(payments(dataSource, agent, afterPaying), Approver.allow())
             .build();
     harness.tell(agent, "one");
     harness.tell(agent, "two");

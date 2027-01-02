@@ -47,7 +47,6 @@ import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.Section;
 import org.jwcarman.varve.ToolDescriptor;
 import org.jwcarman.varve.ToolResult;
-import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
 
 /** The example of the knowledge specification, run as one conversation. */
@@ -169,11 +168,9 @@ class KnowledgeExampleTest {
                         (input, context) -> context.establish(new ReasonGiven(input.reason()))))
         .instructions("You take returns.")
         .inference(model, OPTIONS)
-        .tools(
-            AnnotatedTools.of(new Lookups(), tools -> tools.resolver(ToolContexts.resolver())),
-            Approver.allow())
-        .tools(
-            AnnotatedTools.of(new Returns()),
+        .toolMethods(new Lookups(), Approver.allow())
+        .toolMethods(
+            new Returns(),
             onConfirmedOrders,
             tools ->
                 tools

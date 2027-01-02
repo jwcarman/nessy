@@ -18,8 +18,13 @@ package org.jwcarman.nessy.harness;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 
 /**
- * What a tool is given about the call it is making, and how it changes what is known. {@link
- * ToolContexts#resolver()} supplies it to an annotated tool method.
+ * What a tool is given about the call it is making, and how it changes what is known. A
+ * {@code @ToolMethod} method of an object given to {@code toolMethods(..)} gets it by taking it as
+ * a parameter. The model knows nothing of that parameter.
+ *
+ * <p>A method that takes a {@code ToolContext<ClaimFact>} can only be used by an agent whose facts
+ * are {@code ClaimFact}, and {@code build()} refuses any other. One that takes a {@code
+ * ToolContext<?>}, or a raw one, can be used by any agent.
  *
  * <p>What the tool changes is saved only if it returns a result that is not a failure.
  *

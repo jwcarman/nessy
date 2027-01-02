@@ -133,7 +133,7 @@ class SubagentHarnessTest {
     }
   }
 
-  private static SubagentHarness<Check, String> child(
+  private static Subagent child(
       Server server, AgentType type, ScriptedModel model, Turns childTurns) {
     return server
         .factory
@@ -147,17 +147,16 @@ class SubagentHarnessTest {
         .build();
   }
 
-  private SubagentHarness<Check, String> child(Server server, ScriptedModel model) {
+  private Subagent child(Server server, ScriptedModel model) {
     return child(server, childType, model, childTurns);
   }
 
-  private SubagentHarness<Check, String> child(
-      Server server, Function<InferenceContext, InferenceResult> script) {
+  private Subagent child(Server server, Function<InferenceContext, InferenceResult> script) {
     return child(server, new ScriptedModel(script));
   }
 
   /** A subagent that looks something up once a person says it may. */
-  private SubagentHarness<Check, String> asking(Server server) {
+  private Subagent asking(Server server) {
     return server
         .factory
         .harness(childType.value())
@@ -166,7 +165,7 @@ class SubagentHarnessTest {
         .inference(
             new ScriptedModel(Harnesses.callingThenAnswering(Harnesses.call("l", "look_up"))),
             OPTIONS)
-        .tools(
+        .tool(
             Harnesses.echo("look_up"),
             request -> {
               inbox.add(request);
@@ -178,15 +177,14 @@ class SubagentHarnessTest {
         .build();
   }
 
-  private TellHarness<String> parent(
-      Server server, ScriptedModel model, SubagentHarness<?, ?> child) {
+  private TellHarness<String> parent(Server server, ScriptedModel model, Subagent child) {
     return server
         .factory
         .harness(parentType.value())
         .input(String.class)
         .instructions("You handle returns.")
         .inference(model, OPTIONS)
-        .tools(child, YES)
+        .tool(child, YES)
         .whenTurnEnds(turns)
         .build();
   }
@@ -530,7 +528,7 @@ class SubagentHarnessTest {
             .instructions("You handle returns.")
             .inference(calling(ASK_A1), OPTIONS)
             .enricher(request -> request.evidence("limit", "500"))
-            .tools(
+            .tool(
                 child(server, childModel),
                 request -> {
                   seen.add(request);

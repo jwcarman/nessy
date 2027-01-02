@@ -25,7 +25,8 @@ import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.ToolDescriptor;
 
 /**
- * How the tools of one source are used, besides who approves their calls.
+ * How the tools of one call to {@code tool}, {@code toolSource} or {@code toolMethods} are used,
+ * besides who approves their calls.
  *
  * @param <F> the agent's family of facts
  */
@@ -82,6 +83,9 @@ public final class ToolsConfig<F> {
    * without a policy, and 1 minute with {@code TaskPolicy.retrying(n)} unless {@code
    * attemptTimeout} says otherwise. An attempt that outlives it is presumed lost and nothing stops
    * it, so a tool that takes longer may be running several times at once.
+   *
+   * <p>For a {@link Subagent} the policy says how hard to try to ask it. The parent waits for the
+   * answer as long as an approval may wait, whatever {@code totalTimeout} says.
    */
   public ToolsConfig<F> taskPolicy(TaskPolicy policy) {
     this.taskPolicy = Optional.of(Objects.requireNonNull(policy, "taskPolicy"));

@@ -22,10 +22,10 @@ import org.jwcarman.nessy.api.NarrationListener;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
-import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.InferenceProvider;
 import org.jwcarman.varve.Turn;
+import org.jwcarman.varve.tool.Tool;
 import org.jwcarman.varve.tool.ToolSource;
 
 /**
@@ -96,23 +96,29 @@ public interface HarnessBuilder {
     /** The model, and the options it is called with. */
     Settings<I, F> inference(InferenceProvider model, InferenceOptions settings);
 
-    /** Tools that run once, and who says whether each call may be made. */
-    Settings<I, F> tools(ToolSource source, Approver approver);
-
-    /** Tools with a policy of their own, as {@link ToolsConfig#taskPolicy} explains. */
-    Settings<I, F> tools(ToolSource source, Approver approver, TaskPolicy policy);
-
     /**
-     * Tools with settings of their own, such as when they are offered, and enrichers that only they
-     * need.
+     * Gives the agent one tool, and says who approves each call to it. The tool is one you wrote as
+     * a {@link Tool} of Varve's, with its own name, description and schema.
+     *
+     * <p>For the methods of your own object, marked {@code @ToolMethod}, use {@link #toolMethods}.
+     * For several tools that something else hands you, such as those of an MCP server, use {@link
+     * #toolSource}. To let another agent do a job, use {@link #tool(Subagent, Approver)}.
      */
-    Settings<I, F> tools(
-        ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer);
+    default Settings<I, F> tool(Tool tool, Approver approver) {
+      return tool(tool, approver, Customizer.withDefaults());
+    }
 
     /**
-     * Makes a subagent a tool of this agent. The model writes what the subagent is asked, and reads
-     * its answer as the tool's result. Any other outcome is a failed call. The tool has the name
-     * and description the subagent was made with.
+     * As {@link #tool(Tool, Approver)}, with settings of its own, such as when it is offered,
+     * enrichers that only it needs, and how hard to try each call.
+     */
+    Settings<I, F> tool(Tool tool, Approver approver, Customizer<ToolsConfig<F>> settings);
+
+    /**
+     * Makes another agent a tool of this one, and says who approves each call to it. The model
+     * writes what the subagent is asked, and reads its answer as the tool's result. Any other
+     * outcome is a failed call. The tool has the name and description the subagent was made with,
+     * which no other tool of this agent may have.
      *
      * <p>Each call is put to a new agent, whose id is the call's idempotency key, and a call that
      * is tried again asks once. The call is put aside while it waits, so nothing is held, and both
@@ -120,10 +126,55 @@ public interface HarnessBuilder {
      * takes a server that has this harness too. The call is given up on when it has waited as long
      * as an approval may.
      *
+     * <p>For a tool that is code of yours, use {@link #tool(Tool, Approver)} or {@link
+     * #toolMethods}.
+     *
      * @param subagent made by the same factory as this harness
      * @param approver says whether each call may be made
      */
-    Settings<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver);
+    default Settings<I, F> tool(Subagent subagent, Approver approver) {
+      return tool(subagent, approver, Customizer.withDefaults());
+    }
+
+    /** As {@link #tool(Subagent, Approver)}, with settings of its own, like any tool. */
+    Settings<I, F> tool(Subagent subagent, Approver approver, Customizer<ToolsConfig<F>> settings);
+
+    /**
+     * Gives the agent every tool of a {@link ToolSource}, such as the tools of an MCP server, with
+     * one approver for them all. The source is asked for its tools once.
+     *
+     * <p>For one tool use {@link #tool(Tool, Approver)}. For your own object with
+     * {@code @ToolMethod} methods use {@link #toolMethods}: only that can give a method a {@link
+     * ToolContext}.
+     */
+    default Settings<I, F> toolSource(ToolSource source, Approver approver) {
+      return toolSource(source, approver, Customizer.withDefaults());
+    }
+
+    /** As {@link #toolSource(ToolSource, Approver)}, with settings for all of its tools. */
+    Settings<I, F> toolSource(
+        ToolSource source, Approver approver, Customizer<ToolsConfig<F>> settings);
+
+    /**
+     * Makes a tool of each {@code @ToolMethod} method of your object, with one approver for them
+     * all. This is the way to write a tool as a plain Java method. A method that takes a {@link
+     * ToolContext} is given the context of the call, which is how a tool learns which agent it is
+     * working for and changes what is known. {@code build()} refuses a method that takes a {@code
+     * ToolContext} of other facts than the agent has.
+     *
+     * <p>For a tool you wrote as a {@link Tool} use {@link #tool(Tool, Approver)}, and for tools
+     * that something else hands you use {@link #toolSource}. Compile with {@code -parameters}, so
+     * that the model is told the names of the parameters.
+     *
+     * @throws IllegalArgumentException if the object has no such method, or one cannot be a tool
+     */
+    default Settings<I, F> toolMethods(Object annotated, Approver approver) {
+      return toolMethods(annotated, approver, Customizer.withDefaults());
+    }
+
+    /** As {@link #toolMethods(Object, Approver)}, with settings for all of its tools. */
+    Settings<I, F> toolMethods(
+        Object annotated, Approver approver, Customizer<ToolsConfig<F>> settings);
 
     /**
      * Adds evidence to each approval request before the approver is asked, from what is known or
@@ -213,12 +264,12 @@ public interface HarnessBuilder {
     <R> Finish<AskHarness<I, O, R>> deliver(Class<R> recipientType, OutcomeHandler<R, O> handler);
 
     /**
-     * Agents that only other agents ask, as a tool.
+     * An agent that other agents use as a tool, and nobody else asks.
      *
      * @param name the tool's name, as a parent's model knows it
      * @param description what that model is told the tool does
      */
-    Finish<SubagentHarness<I, O>> subagent(String name, String description);
+    Finish<Subagent> subagent(String name, String description);
   }
 
   /**
@@ -233,10 +284,11 @@ public interface HarnessBuilder {
      * the factory was started before this call.
      *
      * @throws IllegalArgumentException if the instructions are blank, if there is no model, if the
-     *     model will not take the options, if two tools have one name, if this factory already has
-     *     a harness of the name, if a subagent among the tools was not made by this factory, if
-     *     what a subagent is asked or answers cannot be described, if the facts are not a sealed
-     *     family of records, or if the name ends in {@code " after turns"} or {@code " deliveries"}
+     *     model will not take the options, if two tools have one name, if a tool method takes a
+     *     {@link ToolContext} of other facts than the agents have, if this factory already has a
+     *     harness of the name, if a subagent among the tools was not made by this factory, if what
+     *     a subagent is asked or answers cannot be described, if the facts are not a sealed family
+     *     of records, or if the name ends in {@code " after turns"} or {@code " deliveries"}
      * @throws IllegalStateException if the factory is closed, or if agents of this name were of
      *     another kind and outcomes are still owed. Nothing is started then.
      */

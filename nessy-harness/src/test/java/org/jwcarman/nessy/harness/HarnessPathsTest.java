@@ -110,10 +110,10 @@ class HarnessPathsTest {
   }
 
   @Test
-  void a_subagent_has_neither_ask_nor_tell() {
+  void a_subagent_has_nothing_to_call() {
     var built =
         """
-        SubagentHarness<Reading, String> other =
+        Subagent other =
             agents.harness("a").input(Reading.class).instructions("x")
                 .answer(String.class).subagent("n", "d").build();
         """;
@@ -127,6 +127,27 @@ class HarnessPathsTest {
         .singleElement()
         .asString()
         .contains("cannot find symbol", "method tell");
+  }
+
+  @Test
+  void a_harness_is_not_a_subagent() {
+    var built =
+        """
+        TellHarness<Reading> told =
+            agents.harness("a").input(Reading.class).instructions("x").build();
+        """;
+    assertThat(compile(built)).isEmpty();
+
+    assertThat(
+            compile(
+                built
+                    + """
+                    agents.harness("b").input(String.class).instructions("x")
+                        .tool(told, Approver.allow());
+                    """))
+        .singleElement()
+        .asString()
+        .contains("no suitable method", "tool");
   }
 
   @Test
@@ -179,7 +200,7 @@ class HarnessPathsTest {
                     agents.harness("b").input(String.class).instructions("x")
                         .answer(Integer.class)
                         .deliver(Reading.class, (to, outcome, delivery) -> {}).build();
-                SubagentHarness<String, Integer> other =
+                Subagent other =
                     agents.harness("c").input(String.class).instructions("x")
                         .answer(Integer.class).subagent("n", "d").build();
                 """))
@@ -205,6 +226,7 @@ class HarnessPathsTest {
         """
         package org.jwcarman.nessy.harness;
 
+        import org.jwcarman.nessy.api.tool.Approver;
         import org.jwcarman.nessy.harness.HarnessPathsTest.Reading;
         import org.jwcarman.nessy.harness.HarnessPathsTest.Seen;
 

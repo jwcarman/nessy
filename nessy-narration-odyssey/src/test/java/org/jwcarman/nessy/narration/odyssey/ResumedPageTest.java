@@ -283,7 +283,7 @@ class ResumedPageTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, InferenceOptions.of("script"))
-            .tools(new Pay(), Approver.allow())
+            .tool(new Pay(), Approver.allow())
             .listener(new OdysseyNarrator(streams))
             .build();
     MvcResult page = open(null);

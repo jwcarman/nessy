@@ -28,10 +28,10 @@ import org.jwcarman.nessy.api.NarrationListener;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
-import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.InferenceProvider;
 import org.jwcarman.varve.Turn;
+import org.jwcarman.varve.tool.Tool;
 import org.jwcarman.varve.tool.ToolSource;
 
 /** The {@link HarnessBuilder}'s steps. Each call to {@code harness(..)} has its own settings. */
@@ -57,7 +57,8 @@ final class BuilderSteps {
     InputRenderer<I> renderer = InputRenderer.asString();
     BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
     final List<Bindings.Offer<F>> tools = new ArrayList<>();
-    final List<SubagentCalls.Subagent> subagents = new ArrayList<>();
+    final List<ToolMethods> methods = new ArrayList<>();
+    final List<Subagent> subagents = new ArrayList<>();
     final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
     BiConsumer<I, InputContext<F>> factsFromInput;
     KnowledgeRenderer<F> knowledgeRenderer;
@@ -80,6 +81,7 @@ final class BuilderSteps {
       copy.renderer = renderer;
       copy.whenTurnEnds = whenTurnEnds;
       copy.tools.addAll(tools);
+      copy.methods.addAll(methods);
       copy.subagents.addAll(subagents);
       copy.enrichers.addAll(enrichers);
       copy.factsFromInput = factsFromInput;
@@ -97,6 +99,11 @@ final class BuilderSteps {
                       new Binding<F>(
                           added.approver(), List.of(), added.policy(), Optional.empty())));
       return Stream.concat(everyAgents, tools.stream()).toList();
+    }
+
+    /** The objects whose methods are tools, those of every agent first. */
+    List<ToolMethods> allMethods() {
+      return Stream.concat(shared.methods.stream(), methods.stream()).toList();
     }
 
     /** What adds evidence to every approval request, in order, those of every agent first. */
@@ -125,20 +132,38 @@ final class BuilderSteps {
       return this;
     }
 
-    Chosen<I, F> tools(ToolSource source, Approver approver) {
-      return tools(source, approver, Customizer.withDefaults());
+    Chosen<I, F> tool(Tool tool, Approver approver) {
+      return tool(tool, approver, Customizer.withDefaults());
     }
 
-    Chosen<I, F> tools(ToolSource source, Approver approver, TaskPolicy policy) {
-      Objects.requireNonNull(policy, "policy");
-      return tools(source, approver, settings -> settings.taskPolicy(policy));
+    Chosen<I, F> tool(Tool tool, Approver approver, Customizer<ToolsConfig<F>> customizer) {
+      return offer(Objects.requireNonNull(tool, "tool"), approver, customizer);
     }
 
-    Chosen<I, F> tools(
+    Chosen<I, F> tool(Subagent subagent, Approver approver, Customizer<ToolsConfig<F>> customizer) {
+      Objects.requireNonNull(subagent, "subagent");
+      offer(subagent.running().tool(), approver, customizer);
+      subagents.add(subagent);
+      return this;
+    }
+
+    Chosen<I, F> toolSource(
         ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer) {
-      Objects.requireNonNull(source, "source");
+      return offer(Objects.requireNonNull(source, "source"), approver, customizer);
+    }
+
+    Chosen<I, F> toolMethods(
+        Object annotated, Approver approver, Customizer<ToolsConfig<F>> customizer) {
+      var made = ToolMethods.of(annotated);
+      offer(made, approver, customizer);
+      methods.add(made);
+      return this;
+    }
+
+    private Chosen<I, F> offer(
+        ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer) {
       Objects.requireNonNull(approver, "approver");
-      Objects.requireNonNull(customizer, "customizer");
+      Objects.requireNonNull(customizer, "settings");
       var settings = new ToolsConfig<F>();
       customizer.customize(settings);
       tools.add(
@@ -149,17 +174,6 @@ final class BuilderSteps {
                   List.copyOf(settings.enrichers),
                   settings.taskPolicy,
                   settings.offered)));
-      return this;
-    }
-
-    Chosen<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver) {
-      Objects.requireNonNull(subagent, "subagent");
-      Objects.requireNonNull(approver, "approver");
-      var source = new SubagentCalls.Subagent(subagent);
-      subagents.add(source);
-      tools.add(
-          new Bindings.Offer<>(
-              source, new Binding<>(approver, List.of(), Optional.empty(), Optional.empty())));
       return this;
     }
 
@@ -281,28 +295,30 @@ final class BuilderSteps {
     }
 
     @Override
-    public HarnessBuilder.Settings<I, F> tools(ToolSource source, Approver approver) {
-      chosen.tools(source, approver);
+    public HarnessBuilder.Settings<I, F> tool(
+        Tool tool, Approver approver, Customizer<ToolsConfig<F>> settings) {
+      chosen.tool(tool, approver, settings);
       return this;
     }
 
     @Override
-    public HarnessBuilder.Settings<I, F> tools(
-        ToolSource source, Approver approver, TaskPolicy policy) {
-      chosen.tools(source, approver, policy);
+    public HarnessBuilder.Settings<I, F> tool(
+        Subagent subagent, Approver approver, Customizer<ToolsConfig<F>> settings) {
+      chosen.tool(subagent, approver, settings);
       return this;
     }
 
     @Override
-    public HarnessBuilder.Settings<I, F> tools(
-        ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer) {
-      chosen.tools(source, approver, customizer);
+    public HarnessBuilder.Settings<I, F> toolSource(
+        ToolSource source, Approver approver, Customizer<ToolsConfig<F>> settings) {
+      chosen.toolSource(source, approver, settings);
       return this;
     }
 
     @Override
-    public HarnessBuilder.Settings<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver) {
-      chosen.tools(subagent, approver);
+    public HarnessBuilder.Settings<I, F> toolMethods(
+        Object annotated, Approver approver, Customizer<ToolsConfig<F>> settings) {
+      chosen.toolMethods(annotated, approver, settings);
       return this;
     }
 
@@ -402,11 +418,11 @@ final class BuilderSteps {
     }
 
     @Override
-    public HarnessBuilder.Finish<SubagentHarness<I, O>> subagent(String name, String description) {
+    public HarnessBuilder.Finish<Subagent> subagent(String name, String description) {
       Objects.requireNonNull(name, "name");
       Objects.requireNonNull(description, "description");
       return () ->
-          settings.factory.subagentHarness(
+          settings.factory.subagent(
               settings.type,
               settings.inputType,
               settings.factType,

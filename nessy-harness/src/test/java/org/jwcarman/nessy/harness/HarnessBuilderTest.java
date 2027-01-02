@@ -132,7 +132,7 @@ class HarnessBuilderTest {
                         .shownAs(KnowledgeRenderer.eachFact(Object::toString)))
             .instructions("You settle claims.")
             .inference(calling, OPTIONS)
-            .tools(Harnesses.echo("pay"), Approver.allow())
+            .tool(Harnesses.echo("pay"), Approver.allow())
             .enricher((request, context) ->
                 context
                     .knowledge()

@@ -17,10 +17,13 @@ package org.jwcarman.nessy.harness;
 
 import java.util.function.BiConsumer;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolDescriptor;
+import org.jwcarman.varve.ToolResult;
+import org.jwcarman.varve.tool.Tool;
 
 /** One kind of agent that other agents call as a tool. */
-final class RunningSubagentHarness<I, O> implements SubagentHarness<I, O> {
+final class RunningSubagentHarness<I, O> {
 
   private final ToolDescriptor descriptor;
   private final JsonShape<I> inputShape;
@@ -39,6 +42,25 @@ final class RunningSubagentHarness<I, O> implements SubagentHarness<I, O> {
 
   ToolDescriptor descriptor() {
     return descriptor;
+  }
+
+  /**
+   * This agent as a parent's model is shown it. A call to it is never made through the toolbox: it
+   * is put to another agent.
+   */
+  Tool tool() {
+    return new Tool() {
+      @Override
+      public ToolDescriptor descriptor() {
+        return descriptor;
+      }
+
+      @Override
+      public ToolResult call(Block.ToolCall call) {
+        throw new UnsupportedOperationException(
+            "a call to " + descriptor.name() + " is put to another agent");
+      }
+    };
   }
 
   /**

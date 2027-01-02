@@ -186,7 +186,7 @@ public final class HarnessFactory implements AutoCloseable {
   }
 
   /** What {@link HarnessBuilder.Finish#build} does for subagents. */
-  synchronized <I, O, F> SubagentHarness<I, O> subagentHarness(
+  synchronized <I, O, F> Subagent subagent(
       AgentType type,
       Class<I> inputType,
       Class<F> factType,
@@ -199,7 +199,9 @@ public final class HarnessFactory implements AutoCloseable {
     requireFree(type);
     var reading = AnswerReading.of(outputType);
     var inputShape = JsonShape.of(inputType);
-    var descriptor = new ToolDescriptor(name, description, inputShape.schema());
+    var asTool = new ToolDescriptor(name, description, inputShape.schema());
+    // A parent's model is told the shape of the answer too. Text has none.
+    var descriptor = reading.schema().map(asTool::withOutput).orElse(asTool);
     check(type, family, config, reading.schema());
     var agents =
         start(
@@ -211,7 +213,7 @@ public final class HarnessFactory implements AutoCloseable {
             delivering -> delivering.apply(OutcomeDelivery.toCall(type, reading, harnesses::get)));
     var harness = new RunningSubagentHarness<I, O>(descriptor, inputShape, agents);
     subagents.add(harness);
-    return harness;
+    return new Subagent(harness);
   }
 
   /**
@@ -274,15 +276,16 @@ public final class HarnessFactory implements AutoCloseable {
     if (family == null && (config.factsFromInput != null || config.knowledgeRenderer != null)) {
       throw new IllegalArgumentException(type.value() + " uses facts but names no type of facts");
     }
+    var facts = family == null ? null : family.type();
+    config.allMethods().forEach(methods -> methods.requireFacts(type, facts));
     for (var subagent : config.subagents) {
       // Only then are the question and the call it is for saved together.
-      if (subagents.stream().noneMatch(made -> made == subagent.agent())) {
-        var named =
-            subagent.agent() instanceof RunningSubagentHarness<?, ?> other
-                ? " " + other.descriptor().name()
-                : "";
+      if (subagents.stream().noneMatch(made -> made == subagent.running())) {
         throw new IllegalArgumentException(
-            type.value() + ": the subagent" + named + " was not made by this factory");
+            type.value()
+                + ": the subagent "
+                + subagent.running().descriptor().name()
+                + " was not made by this factory");
       }
     }
     answerSchema.ifPresent(
@@ -297,13 +300,14 @@ public final class HarnessFactory implements AutoCloseable {
       BuilderSteps.Chosen<I, F> config,
       Kind kind,
       Function<Function<OutcomeDelivery.Destination, OutcomeDelivery>, OutcomeDelivery> outcomes) {
-    var bindings = Bindings.of(config.offers());
+    var bindings = bindings(type, config.offers());
     var owed = new Owed(jdbc, type);
     requireNothingStranded(type, kind, owed);
     var backlog = new Backlog(jdbc, type);
-    Map<String, SubagentCalls.Subagent> tools =
+    Map<String, RunningSubagentHarness<?, ?>> agentsAsTools =
         config.subagents.stream()
-            .collect(Collectors.toMap(SubagentCalls.Subagent::name, Function.identity()));
+            .map(Subagent::running)
+            .collect(Collectors.toMap(one -> one.descriptor().name(), Function.identity()));
     var contents = new Contents(jdbc, type, transactions);
     var harness =
         new RunningTellHarness<>(
@@ -316,7 +320,7 @@ public final class HarnessFactory implements AutoCloseable {
             new Tables(backlog, contents, new ApprovalTasks(jdbc, type, transactions), owed),
             AgentKnowledge.of(config, family, bindings, jdbc, type),
             transactions,
-            states -> new SubagentCalls(jdbc, type, transactions, backlog, tools, states),
+            states -> new SubagentCalls(jdbc, type, transactions, backlog, agentsAsTools, states),
             events -> outcomes.apply(to -> new OutcomeDelivery(type, owed, contents, events, to)),
             started);
     harnesses.put(type, harness);
@@ -324,6 +328,17 @@ public final class HarnessFactory implements AutoCloseable {
       harness.start();
     }
     return harness;
+  }
+
+  /**
+   * @throws IllegalArgumentException if two tools have one name, naming the agent and the tool
+   */
+  private static <F> Bindings<F> bindings(AgentType type, List<Bindings.Offer<F>> offers) {
+    try {
+      return Bindings.of(offers);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException(type.value() + ": " + e.getMessage(), e);
+    }
   }
 
   /** The state machine that calls the application's handler, with room of its own. */

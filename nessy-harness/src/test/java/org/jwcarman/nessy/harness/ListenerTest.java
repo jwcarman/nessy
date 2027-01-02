@@ -96,7 +96,7 @@ class ListenerTest {
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
             .whenTurnEnds(turns)
-            .tools(Harnesses.echo("pay"), Approver.allow());
+            .tool(Harnesses.echo("pay"), Approver.allow());
     more.customize(settings);
     return settings.build();
   }

@@ -66,7 +66,6 @@ import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
-import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -117,7 +116,7 @@ class ApprovalTest {
         .input(String.class)
         .instructions("You pay bills.")
         .inference(model, OPTIONS)
-        .tools(pay, approver)
+        .tool(pay, approver)
         .enricher(enricher)
         .whenTurnEnds(turns)
         .build();
@@ -412,8 +411,8 @@ class ApprovalTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(both, OPTIONS)
-            .tools(Harnesses.echo("pay"), askingAPerson())
-            .tools(slow, Approver.allow())
+            .tool(Harnesses.echo("pay"), askingAPerson())
+            .tool(slow, Approver.allow())
             .whenTurnEnds(turns)
             .build();
 
@@ -451,7 +450,7 @@ class ApprovalTest {
               .input(String.class)
               .instructions("You pay bills.")
               .inference(model, OPTIONS)
-              .tools(Harnesses.echo("pay"), askingAPerson())
+              .tool(Harnesses.echo("pay"), askingAPerson())
               .whenTurnEnds(turns)
               .build();
 
@@ -515,7 +514,7 @@ class ApprovalTest {
                     facts.fromInput((input, context) -> context.establish(new CustomerVerified())))
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .tools(Harnesses.echo("pay"), askingAPerson())
+            .tool(Harnesses.echo("pay"), askingAPerson())
             .whenTurnEnds(turns)
             .enricher(request -> ran.add("first plain"))
             .enricher((request, context) -> {
@@ -554,7 +553,7 @@ class ApprovalTest {
                     facts.fromInput((input, context) -> context.establish(new CustomerVerified())))
             .instructions("You pay bills.")
             .inference(both, OPTIONS)
-            .tools(
+            .tool(
                 Harnesses.echo("pay"),
                 Approver.allow(),
                 tools ->
@@ -565,7 +564,7 @@ class ApprovalTest {
                                     + " first of pay "
                                     + context.knowledge().has(CustomerVerified.class)))
                         .enricher(request -> ran.add(request.toolName() + " second of pay")))
-            .tools(Harnesses.echo("read"), Approver.allow())
+            .tool(Harnesses.echo("read"), Approver.allow())
             .whenTurnEnds(turns)
             .enricher((request, context) -> ran.add(request.toolName() + " typed"))
             .enricher(request -> ran.add(request.toolName() + " plain"))
@@ -611,7 +610,7 @@ class ApprovalTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .tools(
+            .tool(
                 Harnesses.echo("pay"),
                 limit,
                 tools ->
@@ -640,7 +639,7 @@ class ApprovalTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .tools(Harnesses.echo("pay"), askingAPerson())
+            .tool(Harnesses.echo("pay"), askingAPerson())
             .whenTurnEnds(turns)
             .enricher(request -> {
               tried.incrementAndGet();
@@ -671,7 +670,7 @@ class ApprovalTest {
             .facts(ReturnFact.class, Customizer.withDefaults())
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .tools(Harnesses.echo("pay"), askingAPerson())
+            .tool(Harnesses.echo("pay"), askingAPerson())
             .whenTurnEnds(turns)
             .enricher((request, context) -> enriched.incrementAndGet())
             .build();
@@ -747,10 +746,8 @@ class ApprovalTest {
             .instructions("You take returns.")
             .inference(returns, OPTIONS)
             .whenTurnEnds(turns)
-            .tools(Harnesses.echo("create_return"), confirmedOnly)
-            .tools(
-                AnnotatedTools.of(new Orders(), tools -> tools.resolver(ToolContexts.resolver())),
-                Approver.allow())
+            .tool(Harnesses.echo("create_return"), confirmedOnly)
+            .toolMethods(new Orders(), Approver.allow())
             .enricher((request, context) -> {
               context
                   .knowledge()
@@ -805,7 +802,7 @@ class ApprovalTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .tools(Harnesses.echo("pay"), answersItself)
+            .tool(Harnesses.echo("pay"), answersItself)
             .whenTurnEnds(turns)
             .enricher(request -> request.evidence("risk", "high"))
             .build();

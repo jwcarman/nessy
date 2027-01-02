@@ -176,7 +176,7 @@ class StartingTest {
         .input(String.class)
         .instructions("You pay bills.")
         .inference(payer, OPTIONS)
-        .tools(pay, askingAPerson())
+        .tool(pay, askingAPerson())
         .build()
         .tell(agent, "pay it");
     await().atMost(LIMIT).until(() -> !inbox.isEmpty());
@@ -188,7 +188,7 @@ class StartingTest {
         .input(String.class)
         .instructions("You pay bills.")
         .inference(payer, OPTIONS)
-        .tools(pay, askingAPerson())
+        .tool(pay, askingAPerson())
         .whenTurnEnds(turns)
         .build();
 
@@ -247,8 +247,7 @@ class StartingTest {
         .single();
   }
 
-  private SubagentHarness<Check, String> child(
-      Server server, AgentType childType, Turns childTurns) {
+  private Subagent child(Server server, AgentType childType, Turns childTurns) {
     return server
         .factory
         .harness(childType.value())
@@ -257,14 +256,14 @@ class StartingTest {
         .inference(
             new ScriptedModel(Harnesses.callingThenAnswering(Harnesses.call("l", "look_up"))),
             OPTIONS)
-        .tools(Harnesses.echo("look_up"), askingAPerson())
+        .tool(Harnesses.echo("look_up"), askingAPerson())
         .whenTurnEnds(childTurns)
         .answer(String.class)
         .subagent("check", "Checks an order.")
         .build();
   }
 
-  private TellHarness<String> parent(Server server, SubagentHarness<Check, String> child) {
+  private TellHarness<String> parent(Server server, Subagent child) {
     return server
         .factory
         .harness(type.value())
@@ -275,7 +274,7 @@ class StartingTest {
                 Harnesses.callingThenAnswering(
                     new Block.ToolCall("f", "check", "{\"order\":\"A1\"}"))),
             OPTIONS)
-        .tools(child, Approver.allow())
+        .tool(child, Approver.allow())
         .whenTurnEnds(turns)
         .build();
   }

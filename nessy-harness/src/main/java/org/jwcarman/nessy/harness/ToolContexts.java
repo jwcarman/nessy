@@ -15,15 +15,17 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.lang.reflect.Executable;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.WildcardType;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import org.jwcarman.methodical.ParameterInfo;
 import org.jwcarman.methodical.ParameterResolver;
 
 /** Gives an annotated tool method the {@link ToolContext} of the call it is running for. */
-public final class ToolContexts {
+final class ToolContexts {
 
   /** The call that this thread is running a tool for. */
   static final ScopedValue<ToolRun<?>> RUNNING = ScopedValue.newInstance();
@@ -32,25 +34,38 @@ public final class ToolContexts {
 
   /**
    * Binds a parameter that is a {@code ToolContext<F>}, where {@code F} is the harness's family of
-   * facts, or a {@code ToolContext<?>}, which takes any harness. One resolver serves every harness.
+   * facts, or a {@code ToolContext<?>} or a raw {@code ToolContext}, which take any harness.
    *
    * <p>Making a tool with a parameter of another kind of {@code ToolContext} throws {@link
    * IllegalArgumentException}. Asking for a context outside a call, or for another family than the
    * harness has, throws {@link IllegalStateException}.
    */
-  public static ParameterResolver<Object> resolver() {
+  static ParameterResolver<Object> resolver() {
+    return resolver((method, family) -> {});
+  }
+
+  /**
+   * @param named told of each method that names a family of facts, and the family, as its tool is
+   *     made
+   */
+  static ParameterResolver<Object> resolver(BiConsumer<Executable, Class<?>> named) {
     return parameter -> {
       if (parameter.resolvedType() != ToolContext.class) {
         return Optional.empty();
       }
       Optional<Class<?>> family = familyAskedBy(parameter);
+      family.ifPresent(
+          asked -> named.accept(parameter.parameter().getDeclaringExecutable(), asked));
       return Optional.of(resolving -> running(family, resolving));
     };
   }
 
-  /** The family that the parameter names, or empty for {@code ?}. */
+  /** The family that the parameter names, or empty if it names none. */
   private static Optional<Class<?>> familyAskedBy(ParameterInfo parameter) {
     Type declared = parameter.type().type();
+    if (declared == ToolContext.class) {
+      return Optional.empty();
+    }
     if (declared instanceof ParameterizedType context) {
       Type argument = context.getActualTypeArguments()[0];
       if (argument instanceof Class<?> family) {

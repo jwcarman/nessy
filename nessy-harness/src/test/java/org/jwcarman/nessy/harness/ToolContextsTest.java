@@ -53,6 +53,8 @@ class ToolContextsTest {
 
     public void any(ToolContext<?> context) {}
 
+    public void raw(ToolContext context) {}
+
     public void text(String text) {}
 
     public void some(ToolContext<? extends ReturnFact> context) {}
@@ -129,6 +131,15 @@ class ToolContextsTest {
     @Test
     void binds_a_context_of_any_family() {
       var binding = bind("any", ToolContext.class).orElseThrow();
+      var run = run();
+
+      assertThat(resolvedIn(run, binding)).isSameAs(run);
+      assertThat(run.wrongFamily()).isFalse();
+    }
+
+    @Test
+    void binds_a_context_that_names_nothing() {
+      var binding = bind("raw", ToolContext.class).orElseThrow();
       var run = run();
 
       assertThat(resolvedIn(run, binding)).isSameAs(run);

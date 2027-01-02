@@ -83,7 +83,7 @@ class AgentTasksTest {
   private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals, Owed owed) {
     var config =
         new BuilderSteps.Chosen<String, Void>().instructions("Hi.").inference(model, OPTIONS);
-    config.tools(
+    config.tool(
         Harnesses.echo("pay"),
         request -> {
           asked.incrementAndGet();

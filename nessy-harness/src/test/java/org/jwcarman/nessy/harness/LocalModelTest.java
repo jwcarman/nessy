@@ -119,8 +119,8 @@ class LocalModelTest {
                   "You settle invoices. When asked to pay one, read it, then pay it, then"
                       + " say what you paid.")
               .inference(recorded, InferenceOptions.of(model).withMaxOutputTokens(4000))
-              .tools(read, Approver.allow())
-              .tools(pay, askingAPerson)
+              .tool(read, Approver.allow())
+              .tool(pay, askingAPerson)
               .whenTurnEnds(turns)
               .build();
 
@@ -186,7 +186,7 @@ class LocalModelTest {
               .input(String.class)
               .instructions("You look up what is owed on an invoice.")
               .inference(recording(provider), InferenceOptions.of(model).withMaxOutputTokens(4000))
-              .tools(read, Approver.allow())
+              .tool(read, Approver.allow())
               .listener(narrated -> {
                 if (narrated.event() instanceof Narration.ContentDelta) {
                   pieces.incrementAndGet();

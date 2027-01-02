@@ -262,7 +262,7 @@ class CrashTest {
         .facts(PaymentFact.class, Customizer.withDefaults())
         .instructions("You pay bills.")
         .inference(model, OPTIONS)
-        .tools(payments, Approver.allow())
+        .toolMethods(payments, Approver.allow())
         .whenTurnEnds(turns)
         .build();
   }

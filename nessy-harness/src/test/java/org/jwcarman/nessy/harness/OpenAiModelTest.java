@@ -47,7 +47,6 @@ import org.jwcarman.varve.InferenceProvider;
 import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.Usage;
 import org.jwcarman.varve.openai.OpenAiResponsesProvider;
-import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 
 /**
  * On OpenAI's Responses API: {@code -Dnessy.live.openai.model=...}, with the key where OpenAI's SDK
@@ -88,9 +87,7 @@ class OpenAiModelTest {
               .facts(InvoiceFact.class, Customizer.withDefaults())
               .instructions("You look up what is owed on an invoice.")
               .inference(recording(provider), InferenceOptions.of(MODEL).withMaxOutputTokens(8000))
-              .tools(
-                  AnnotatedTools.of(new Office(), tools -> tools.resolver(ToolContexts.resolver())),
-                  Approver.allow())
+              .toolMethods(new Office(), Approver.allow())
               .listener(narrated -> {
                 if (narrated.event() instanceof Narration.ContentDelta) {
                   pieces.incrementAndGet();

@@ -119,7 +119,7 @@ class TellHarnessTest {
         model,
         config -> {
           for (ToolSource source : tools) {
-            config.tools(source, Approver.allow());
+            config.toolSource(source, Approver.allow());
           }
         });
   }
@@ -236,7 +236,7 @@ class TellHarnessTest {
           harness(
               model,
               config ->
-                  config.tools(echo("read"), Approver.allow()).turnPolicy(TurnPolicy.calls(2, 4)));
+                  config.tool(echo("read"), Approver.allow()).turnPolicy(TurnPolicy.calls(2, 4)));
 
       harness.tell(agent, note("one"));
       turns.atLeast(1);
@@ -255,7 +255,7 @@ class TellHarnessTest {
           harness(
               model,
               config ->
-                  config.tools(echo("read"), Approver.allow()).turnPolicy(TurnPolicy.calls(1, 3)));
+                  config.tool(echo("read"), Approver.allow()).turnPolicy(TurnPolicy.calls(1, 3)));
 
       harness.tell(agent, note("one"));
 
@@ -360,7 +360,7 @@ class TellHarnessTest {
               model,
               config ->
                   config
-                      .tools(echo("read"), Approver.allow())
+                      .tool(echo("read"), Approver.allow())
                       .turnPolicy((stats, now) -> {
                         counted.add(stats.modelCalls());
                         return TurnPolicy.unbounded().decide(stats, now);
@@ -406,7 +406,7 @@ class TellHarnessTest {
           harness(
               model,
               config ->
-                  config.tools(echo("read"), Approver.allow()).turnPolicy(TurnPolicy.calls(1, 5)));
+                  config.tool(echo("read"), Approver.allow()).turnPolicy(TurnPolicy.calls(1, 5)));
 
       harness.tell(agent, note("one"));
       turns.atLeast(1);
@@ -476,8 +476,8 @@ class TellHarnessTest {
               model,
               config ->
                   config
-                      .tools(read, Approver.allow())
-                      .tools(
+                      .tool(read, Approver.allow())
+                      .tool(
                           pay,
                           request -> {
                             approversAsked.incrementAndGet();
@@ -927,7 +927,10 @@ class TellHarnessTest {
           harness(
               model,
               config ->
-                  config.tools(silent, Approver.allow(), TaskPolicy.once(Duration.ofMillis(300))));
+                  config.tool(
+                      silent,
+                      Approver.allow(),
+                      tools -> tools.taskPolicy(TaskPolicy.once(Duration.ofMillis(300)))));
 
       harness.tell(agent, note("one"));
       var turn = turns.atLeast(1).getFirst();
@@ -962,7 +965,7 @@ class TellHarnessTest {
               .instructions("You take notes.")
               .inference(model, OPTIONS)
               .whenTurnEnds(turns)
-              .tools(tool("pay", it -> new ToolResult(it.id(), content, true)), Approver.allow())
+              .tool(tool("pay", it -> new ToolResult(it.id(), content, true)), Approver.allow())
               .build();
 
       harness.tell(agent, note("one"));
@@ -1059,7 +1062,11 @@ class TellHarnessTest {
                 return ToolResult.of(it, "found");
               });
       var harness =
-          harness(model, config -> config.tools(flaky, Approver.allow(), TaskPolicy.retrying(3)));
+          harness(
+              model,
+              config ->
+                  config.tool(
+                      flaky, Approver.allow(), tools -> tools.taskPolicy(TaskPolicy.retrying(3))));
 
       harness.tell(agent, note("one"));
 
@@ -1085,7 +1092,7 @@ class TellHarnessTest {
           harness(
               model,
               config ->
-                  config.tools(
+                  config.tool(
                       flaky, Approver.allow(), tools -> tools.taskPolicy(TaskPolicy.retrying(3))));
 
       harness.tell(agent, note("one"));

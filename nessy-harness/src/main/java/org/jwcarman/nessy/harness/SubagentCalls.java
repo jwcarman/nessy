@@ -15,7 +15,6 @@
  */
 package org.jwcarman.nessy.harness;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,11 +28,6 @@ import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.backend.effect.AgentEffect;
 import org.jwcarman.nessy.engine.agent.OutstandingAction;
 import org.jwcarman.nessy.engine.core.AgentState;
-import org.jwcarman.varve.Block;
-import org.jwcarman.varve.ToolDescriptor;
-import org.jwcarman.varve.ToolResult;
-import org.jwcarman.varve.tool.Tool;
-import org.jwcarman.varve.tool.ToolSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -48,40 +42,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 final class SubagentCalls {
 
-  /**
-   * A subagent as a tool of this agent.
-   *
-   * <p>Its calls are never made through the toolbox.
-   */
-  record Subagent(SubagentHarness<?, ?> agent) implements ToolSource {
-
-    RunningSubagentHarness<?, ?> running() {
-      return (RunningSubagentHarness<?, ?>) agent;
-    }
-
-    String name() {
-      return running().descriptor().name();
-    }
-
-    @Override
-    public List<Tool> tools() {
-      ToolDescriptor descriptor = running().descriptor();
-      return List.of(
-          new Tool() {
-            @Override
-            public ToolDescriptor descriptor() {
-              return descriptor;
-            }
-
-            @Override
-            public ToolResult call(Block.ToolCall call) {
-              throw new UnsupportedOperationException(
-                  "a call to " + descriptor.name() + " is put to another agent");
-            }
-          });
-    }
-  }
-
   /** A call that waits for an outcome. */
   record Open(AgentId agentId, String taskId, TurnId turn, Seq requestSeq, CallId callId) {}
 
@@ -89,7 +49,7 @@ final class SubagentCalls {
   private final AgentType type;
   private final TransactionTemplate transactions;
   private final Backlog backlog;
-  private final Map<String, Subagent> subagents;
+  private final Map<String, RunningSubagentHarness<?, ?>> subagents;
   private final Function<AgentId, AgentState> states;
 
   /** Run after a call has been asked and saved. */
@@ -100,7 +60,7 @@ final class SubagentCalls {
       AgentType type,
       TransactionTemplate transactions,
       Backlog backlog,
-      Map<String, Subagent> subagents,
+      Map<String, RunningSubagentHarness<?, ?>> subagents,
       Function<AgentId, AgentState> states) {
     this.jdbc = JdbcClient.create(operations);
     this.type = type;
@@ -111,7 +71,7 @@ final class SubagentCalls {
   }
 
   /** The agent that a tool of this name is, if it is one. */
-  Optional<Subagent> find(String tool) {
+  Optional<RunningSubagentHarness<?, ?>> find(String tool) {
     return Optional.ofNullable(subagents.get(tool));
   }
 

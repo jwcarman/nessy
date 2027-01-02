@@ -66,6 +66,12 @@
       <artifactId>varve-tool</artifactId>
       <version>${varve.version}</version>
     </dependency>
+    <!-- The tools made of an object's methods. -->
+    <dependency>
+      <groupId>org.jwcarman.varve</groupId>
+      <artifactId>varve-tool-annotation</artifactId>
+      <version>${varve.version}</version>
+    </dependency>
     <dependency>
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-jackson</artifactId>
@@ -151,12 +157,6 @@
     <dependency>
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-openai</artifactId>
-      <version>${varve.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.jwcarman.varve</groupId>
-      <artifactId>varve-tool-annotation</artifactId>
       <version>${varve.version}</version>
       <scope>test</scope>
     </dependency>

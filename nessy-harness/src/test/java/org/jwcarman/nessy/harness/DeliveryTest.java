@@ -180,7 +180,7 @@ class DeliveryTest {
             .input(String.class)
             .instructions("You answer.")
             .inference(script, OPTIONS)
-            .tools(Harnesses.echo("read"), Approver.allow())
+            .tool(Harnesses.echo("read"), Approver.allow())
             .turnPolicy(TurnPolicy.calls(1, 2))
             .deliver(Ref.class, outcomes)
             .build();

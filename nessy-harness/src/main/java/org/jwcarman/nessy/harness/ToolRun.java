@@ -119,8 +119,8 @@ final class ToolRun<F> implements ToolContext<F> {
   }
 
   /**
-   * Runs the tool where {@link ToolContexts#resolver()} finds this, and takes no more changes once
-   * it has returned or thrown.
+   * Runs the tool where {@link ToolContexts} finds this, and takes no more changes once it has
+   * returned or thrown.
    */
   ToolResult call(Supplier<ToolResult> tool) {
     try {
