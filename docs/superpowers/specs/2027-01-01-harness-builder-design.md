@@ -108,7 +108,7 @@ rule out did not compile.
 | `facts(type, ...)` | Opens `fromInput` and `shownAs`, which do what `factsFromInput` and `knowledgeRenderer` do today. Offered only between the input and the instructions, since the settings after it are typed to the facts. |
 | `instructions(text)` | Needed, and not blank. |
 | `tool`, `toolSource`, `toolMethods` | What the agent can use. See Tools. |
-| other settings | `inference`, `enricher`, `history`, `turnPolicy` and `listener`, as they are today. `encryption` is new: see How things are saved. |
+| other settings | `inference`, `enricher`, `history` and `turnPolicy`, as they are today. `narrator` was `listener`: see Narration. `encryption` is new: see How things are saved. |
 | `build()` | Makes and registers the harness. Nothing exists before it. Calling it twice fails, since the name is then taken. |
 
 What the compiler cannot know is still checked by `build()`: a model is set here or for every harness, the
@@ -259,6 +259,27 @@ call, and the parent's turn goes on. What the parent's model reads does not chan
 An asked harness can no longer be a subagent. Each kind does one job, and since every call is a new agent, the
 two uses never shared more than their set-up.
 
+## Narration
+
+A narrator hears what an agent does as it happens, the model's words included:
+
+```java
+factory.harness("chat")
+    ...
+    .narrator(new OdysseyNarrator(streams))
+```
+
+- `Narrator` is the one type: `void narrate(Narrated narrated)`, with `Narrator.of(..)` for only some kinds of
+  event, `async()` for slow work, and `silent()`. It takes the place of `NarrationListener` and of the
+  interface of the same name that nothing uses. `NarratorConfig` was `NarrationListenerConfig`. `AgentNarrator`
+  goes.
+- Agents that are told and agents that are asked can both have one, and more than one. The settings for every
+  harness can have them too.
+- An agent without one has a silent one. The model is always asked in the same way, with its words streamed, so
+  adding a narrator never changes how it is asked, and a long answer does not leave a silent connection.
+- The recipient gets the answer, and the narrator shows the work. Narration may drop things. Nothing decides by
+  it that a turn is over.
+
 ## How things are saved
 
 ### Ids
@@ -367,7 +388,9 @@ James has said yes to all of these.
    settings for every harness are given.
 8. `encryption(BoundCodecFactory<? super Saved, byte[]>)`, on the builder and on `HarnessConfig`, and the
    sealed interface `Saved` with its records.
-9. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
+9. `narrator(Narrator)`, on the builder and on `HarnessConfig`, in place of `listener`; `Narrator` and
+   `NarratorConfig`.
+10. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
 
 ## What this does to the starter
