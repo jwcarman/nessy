@@ -111,14 +111,14 @@
     <httpclient5.version>5.6.5</httpclient5.version>
     <!-- Transitive; Boot routes log4j to slf4j. -->
     <log4j.version>2.26.1</log4j.version>
-    <!-- org.jwcarman.codec, built on Specular, whose TypeRef names generic types. Substrate and
-         Odyssey are built on the same line, and the three versions move together: a codec split
-         across two lines compiles and then fails at run time. The value codec is codec-jackson
+    <!-- org.jwcarman.codec, built on Specular, whose TypeRef names generic types. codec-bom
+         holds the whole line at this version, what Substrate and Odyssey bring in included: a
+         codec split across two versions compiles and then fails at run time. Their snapshots are
+         built on 0.12.0, which this line only adds to. The value codec is codec-jackson
          (Jackson 3), the line the engine's own types use. -->
-    <codec.version>0.12.0</codec.version>
+    <codec.version>0.13.0</codec.version>
     <!-- Odyssey: clustered, resumable Server-Sent Events over a Substrate journal. A snapshot,
-         from the central-snapshots repository below, built on the codec and Substrate versions
-         here. A release of Nessy needs its final version first. -->
+         from the central-snapshots repository below, built on the Substrate version here. A release of Nessy needs its final version first. -->
     <odyssey.version>0.12.0-SNAPSHOT</odyssey.version>
     <!-- Migratory: every module that owns tables ships a Liquibase changelog and a
          META-INF/migratory.properties, and migratory runs them all before the application's own

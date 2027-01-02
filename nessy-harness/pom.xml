@@ -32,7 +32,7 @@
   <description>A durable agent harness: Varve talks to the model, Pawl makes the work survive.</description>
 
   <properties>
-    <pawl.version>0.4.0</pawl.version>
+    <pawl.version>0.5.0</pawl.version>
     <methodical.version>0.16.1</methodical.version>
     <!-- Varve's own, so an application that uses its annotated tools sees one version. -->
     <swagger-annotations.version>3.0.0</swagger-annotations.version>
