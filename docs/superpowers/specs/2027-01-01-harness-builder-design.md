@@ -1,6 +1,6 @@
 # The harness builder, and where a turn's outcome goes
 
-Status: approved by James, 2027-01-01. For the `next-generation` branch. Nothing is built.
+Status: approved by James, 2027-01-01. Built on the `next-generation` branch.
 
 The Spring Boot starter's spec and plan are changed to match before any more of the starter is built. See "What this does to the starter".
 
@@ -378,7 +378,7 @@ factory.harness("chat")
 
 ### What the model is shown
 
-Built after the web chat, with the notebook and the plan. Every stratum of Varve's `InferenceContext` can be
+Every stratum of Varve's `InferenceContext` can be
 added to, on a harness and by a feature:
 
 ```java
@@ -520,7 +520,7 @@ James has said yes to all of these.
 13. `BoundCodecFactory<Saved, byte[]> PastTurns.encryption()`.
 14. `HarnessFactory.feature(Customizer<HarnessConfig>)` and the same on the builder's settings,
     `HarnessConfig.agentType()`, and `SummarizedHistory.feature()`.
-15. After the web chat: `state`, `memory` and `ambient`, each with a name, on the builder's settings and on
+15. `state`, `memory` and `ambient`, each with a name, on the builder's settings and on
     `HarnessConfig`, and `HarnessConfig.instructions(String)`.
 
 ## What this does to the starter
