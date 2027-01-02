@@ -51,6 +51,11 @@
       <artifactId>nessy-core</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <!-- The ids of the rows this module saves. -->
+    <dependency>
+      <groupId>com.fasterxml.uuid</groupId>
+      <artifactId>java-uuid-generator</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-core</artifactId>

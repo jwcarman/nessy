@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -95,6 +96,26 @@ class FactsTest {
           });
 
       assertThat(facts.read(agent).knownNow()).containsExactly(ORDER, DAMAGED);
+    }
+
+    @Test
+    void facts_of_one_event_are_read_in_the_order_they_were_established() {
+      List<ReturnFact> established =
+          IntStream.range(0, 200)
+              .<ReturnFact>mapToObj(one -> new OrderConfirmed("A-" + one))
+              .toList();
+
+      save(3, changes -> established.forEach(changes::establish));
+
+      assertThat(facts.read(agent).knownNow()).containsExactlyElementsOf(established);
+    }
+
+    @Test
+    void facts_are_read_by_the_event_they_were_established_at_and_not_by_when_they_were_saved() {
+      save(5, changes -> changes.establish(VERIFIED));
+      save(3, changes -> changes.establish(ORDER));
+
+      assertThat(facts.read(agent).knownNow()).containsExactly(ORDER, VERIFIED);
     }
 
     @Test

@@ -269,14 +269,14 @@ class AnthropicSummariesTest {
         .params(type.value(), agent.value())
         .query(row -> {
           System.out.printf(
-              "LIVE summary row %d, turn ids %d through %d%s: model %s, input %s, output %s, cache"
+              "LIVE summary row %s, turn ids %d through %d%s: model %s, input %s, output %s, cache"
                   + " read %s, cache write %s, reasoning %s%n",
-              row.getLong("id"),
+              row.getString("id"),
               row.getLong("from_turn"),
               row.getLong("through_turn"),
               row.getObject("folded_into") == null
                   ? ""
-                  : " (folded into row " + row.getLong("folded_into") + ")",
+                  : " (folded into row " + row.getString("folded_into") + ")",
               column(row.getString("model")),
               column(row.getObject("input_tokens")),
               column(row.getObject("output_tokens")),

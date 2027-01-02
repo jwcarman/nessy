@@ -20,7 +20,8 @@
         https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
   <!--
-    What each agent knows, and knew, oldest first by id. A row holds one fact: the record as it was
+    What each agent knows, and knew, oldest first by the event each was
+    established at and then by id. A row holds one fact: the record as it was
     written down, with its name inside, and the turn and call it came from. An input's
     fact has no call.
 
@@ -32,7 +33,7 @@
   -->
   <changeSet id="nessy-harness-create-nessy_fact" author="nessy">
     <createTable tableName="nessy_fact">
-      <column name="id" type="BIGINT" autoIncrement="true">
+      <column name="id" type="UUID">
         <constraints primaryKey="true" primaryKeyName="pk_nessy_fact" nullable="false"/>
       </column>
       <column name="agent_type" type="VARCHAR(64)">
@@ -57,6 +58,7 @@
     <createIndex tableName="nessy_fact" indexName="ix_nessy_fact_agent">
       <column name="agent_type"/>
       <column name="agent_id"/>
+      <column name="established_at"/>
       <column name="id"/>
     </createIndex>
   </changeSet>

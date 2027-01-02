@@ -21,14 +21,14 @@
         https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
   <!--
-    The inputs waiting for an agent's turns, oldest first by seq. A row holds the caller's own
+    The inputs waiting for an agent's turns, oldest first by id. A row holds the caller's own
     object as it was written down, and goes when its turn begins.
 
     ANSI spellings only, and no reserved words as identifiers.
   -->
   <changeSet id="nessy-harness-create-nessy_backlog" author="nessy">
     <createTable tableName="nessy_backlog">
-      <column name="seq" type="BIGINT" autoIncrement="true">
+      <column name="id" type="UUID">
         <constraints primaryKey="true" primaryKeyName="pk_nessy_backlog" nullable="false"/>
       </column>
       <column name="agent_type" type="VARCHAR(64)">
@@ -47,7 +47,7 @@
     <createIndex tableName="nessy_backlog" indexName="ix_nessy_backlog_agent">
       <column name="agent_type"/>
       <column name="agent_id"/>
-      <column name="seq"/>
+      <column name="id"/>
     </createIndex>
   </changeSet>
 

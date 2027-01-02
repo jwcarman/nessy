@@ -293,7 +293,8 @@ class AgentTasksTest {
     void an_outcome_that_is_given_up_on_is_logged_as_an_error_and_stays_owed() {
       var agent = new AgentId(new UUID(0, 9));
       var owed = new Owed(new JdbcTemplate(Harnesses.dataSource()), Harnesses.freshType());
-      owed.add(agent, Stories.TURN, new CallRecipient("desk", UUID.randomUUID()).stored());
+      owed.add(
+          agent, Stories.TURN, Ids.next(), new CallRecipient("desk", UUID.randomUUID()).stored());
       var tasks = tasksOf(AgentState.idle(Seq.NONE), nothing, owed);
       var task = new AgentTask.DeliverOutcome(Stories.TURN);
       var logger = (Logger) LoggerFactory.getLogger(AgentTasks.class);

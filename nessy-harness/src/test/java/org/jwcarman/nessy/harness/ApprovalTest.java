@@ -677,9 +677,13 @@ class ApprovalTest {
             .build();
     JdbcClient.create(Harnesses.dataSource())
         .sql(
-            "INSERT INTO nessy_fact (agent_type, agent_id, body, turn, established_at)"
-                + " VALUES (?, ?, ?, 1, 1)")
-        .params(type.value(), agent.value(), "{\"type\":\"gone\"}".getBytes(StandardCharsets.UTF_8))
+            "INSERT INTO nessy_fact (id, agent_type, agent_id, body, turn, established_at)"
+                + " VALUES (?, ?, ?, ?, 1, 1)")
+        .params(
+            Ids.next(),
+            type.value(),
+            agent.value(),
+            "{\"type\":\"gone\"}".getBytes(StandardCharsets.UTF_8))
         .update();
 
     harness.tell(agent, "pay it");

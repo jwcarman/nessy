@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -189,14 +190,14 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     var failed =
         transactions.<RuntimeException>execute(status -> {
           backlog.lock(agentId);
-          long place = backlog.add(agentId, written, Instant.now(), recipient);
+          var place = backlog.add(agentId, written, Instant.now(), recipient);
           // A failed statement while feeding would spoil the transaction, and the input just added
           // would be lost at the commit. Going back to here keeps it.
           backlog.savepoint();
           try {
             feed(agentId);
           } catch (Unusable e) {
-            if (e.place == place) {
+            if (e.place.equals(place)) {
               // Nothing else would start it, so its teller hears of it and nothing is saved.
               status.setRollbackOnly();
               return e.failure;
@@ -396,7 +397,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
             start.facts().accept(recorded.getFirst().event().seq());
             backlog.remove(front);
             if (front.recipient() != null) {
-              owed.add(agentId, turn, front.recipient());
+              owed.add(agentId, turn, front.id(), front.recipient());
             }
           }
         });
@@ -414,7 +415,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       content = content(input);
       facts = knowledge.fromInput(agentId, turn, input);
     } catch (RuntimeException e) {
-      throw new Unusable(front.seq(), e);
+      throw new Unusable(front.id(), e);
     }
     // Stored before the command that points to it.
     return new Start(
@@ -452,10 +453,10 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private static final class Unusable extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
-    private final long place;
+    private final UUID place;
     private final transient RuntimeException failure;
 
-    Unusable(long place, RuntimeException failure) {
+    Unusable(UUID place, RuntimeException failure) {
       super(
           "the input at the front of the backlog cannot be read, rendered or made into facts",
           failure);

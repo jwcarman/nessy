@@ -25,6 +25,7 @@ import static org.jwcarman.nessy.harness.Harnesses.ask;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -146,6 +147,38 @@ class AskHarnessTest {
 
   private int outcomesOwed() {
     return count("SELECT count(*) FROM nessy_owed WHERE agent_id = ?", agent.value());
+  }
+
+  @Test
+  void an_owed_outcome_knows_the_input_it_came_with() {
+    var first = gate();
+    var second = gate();
+    var harness =
+        asked(
+            server(),
+            context ->
+                held(said(context).equals("one") ? first : second, saying("fine")).apply(context));
+    ask(harness, agent, "one");
+    ask(harness, agent, "two");
+    var waiting =
+        JdbcClient.create(Harnesses.anotherDataSource())
+            .sql("SELECT id FROM nessy_backlog WHERE agent_id = ?")
+            .param(agent.value())
+            .query(UUID.class)
+            .single();
+
+    first.countDown();
+
+    await().atMost(LIMIT).untilAsserted(() -> assertThat(inputsOwed()).containsExactly(waiting));
+    assertThat(waiting.version()).isEqualTo(7);
+  }
+
+  private List<UUID> inputsOwed() {
+    return JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("SELECT input_id FROM nessy_owed WHERE agent_id = ?")
+        .param(agent.value())
+        .query(UUID.class)
+        .list();
   }
 
   @Nested

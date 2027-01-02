@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.Optional;
+import java.util.UUID;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -33,14 +34,20 @@ final class Owed {
     this.type = type;
   }
 
-  /** Notes that this turn owes its outcome. In the transaction that starts the turn. */
-  void add(AgentId agentId, TurnId turn, StoredRecipient recipient) {
+  /**
+   * Notes that this turn owes its outcome. In the transaction that starts the turn.
+   *
+   * @param input the id of the input the recipient came with
+   */
+  void add(AgentId agentId, TurnId turn, UUID input, StoredRecipient recipient) {
     jdbc.sql(
             """
-            INSERT INTO nessy_owed (agent_type, agent_id, turn, recipient_kind, recipient)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO nessy_owed
+              (agent_type, agent_id, turn, input_id, recipient_kind, recipient)
+            VALUES (?, ?, ?, ?, ?, ?)
             """)
-        .params(type.value(), agentId.value(), turn.value(), recipient.kind(), recipient.body())
+        .params(
+            type.value(), agentId.value(), turn.value(), input, recipient.kind(), recipient.body())
         .update();
   }
 

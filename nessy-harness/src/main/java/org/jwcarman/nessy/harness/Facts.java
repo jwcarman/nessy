@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Seq;
@@ -36,7 +37,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 final class Facts<F> {
 
   /** A row that is neither refuted nor cleared. */
-  private record Open<F>(long id, F fact) {}
+  private record Open<F>(UUID id, F fact) {}
 
   private final JdbcClient jdbc;
   private final AgentType type;
@@ -48,13 +49,13 @@ final class Facts<F> {
     this.family = family;
   }
 
-  /** Every row, oldest first. */
+  /** Every row, by the event it was established at and then by id. */
   FactLog<F> read(AgentId agentId) {
     return new FactLog<>(
         jdbc.sql(
                 """
                 SELECT body, established_at, refuted_at, cleared_at
-                FROM nessy_fact WHERE agent_type = ? AND agent_id = ? ORDER BY id
+                FROM nessy_fact WHERE agent_type = ? AND agent_id = ? ORDER BY established_at, id
                 """)
             .params(type.value(), agentId.value())
             .query((row, n) -> row(row))
@@ -75,7 +76,7 @@ final class Facts<F> {
     if (changes.cleared()) {
       clear(agentId, at);
     }
-    Map<F, Long> open = new HashMap<>();
+    Map<F, UUID> open = new HashMap<>();
     List<Open<F>> rows = open(agentId);
     rows.forEach(row -> open.put(row.fact(), row.id()));
     for (Changes.Step<F> step : changes.stepsFrom(rows.stream().map(Open::fact).toList())) {
@@ -112,20 +113,21 @@ final class Facts<F> {
         .update();
   }
 
-  /** Oldest first. */
+  /** By the event each was established at and then by id. */
   private List<Open<F>> open(AgentId agentId) {
     return jdbc.sql(
             """
             SELECT id, body FROM nessy_fact
             WHERE agent_type = ? AND agent_id = ? AND refuted_at IS NULL AND cleared_at IS NULL
-            ORDER BY id
+            ORDER BY established_at, id
             """)
         .params(type.value(), agentId.value())
-        .query((row, n) -> new Open<>(row.getLong("id"), family.read(row.getBytes("body"))))
+        .query((row, n) ->
+            new Open<>(row.getObject("id", UUID.class), family.read(row.getBytes("body"))))
         .list();
   }
 
-  private void refute(long id, Seq at) {
+  private void refute(UUID id, Seq at) {
     jdbc.sql("UPDATE nessy_fact SET refuted_at = ? WHERE id = ?").params(at.value(), id).update();
   }
 
@@ -134,10 +136,11 @@ final class Facts<F> {
     jdbc.sql(
             """
             INSERT INTO nessy_fact
-              (agent_type, agent_id, body, turn, call_id, established_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+              (id, agent_type, agent_id, body, turn, call_id, established_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """)
         .params(
+            Ids.next(),
             type.value(),
             agentId.value(),
             fact.body(),

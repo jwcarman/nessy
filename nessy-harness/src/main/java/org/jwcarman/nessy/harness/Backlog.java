@@ -24,6 +24,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -40,7 +41,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 final class Backlog {
 
   /** The input that has its turn next. */
-  record Waiting(long seq, byte[] input, Instant arrivedAt, StoredRecipient recipient) {}
+  record Waiting(UUID id, byte[] input, Instant arrivedAt, StoredRecipient recipient) {}
 
   private final JdbcOperations operations;
   private final JdbcClient jdbc;
@@ -106,36 +107,38 @@ final class Backlog {
 
   /**
    * @param recipient who its turn owes an outcome, or null if nobody
-   * @return the place in line the input was given
+   * @return the id the input was given, which is its place in line
    */
-  long add(AgentId agentId, byte[] input, Instant arrivedAt, StoredRecipient recipient) {
-    return jdbc.sql(
+  UUID add(AgentId agentId, byte[] input, Instant arrivedAt, StoredRecipient recipient) {
+    var id = Ids.next();
+    jdbc.sql(
             """
             INSERT INTO nessy_backlog
-              (agent_type, agent_id, input, arrived_at, recipient_kind, recipient)
-            VALUES (?, ?, ?, ?, ?, ?) RETURNING seq
+              (id, agent_type, agent_id, input, arrived_at, recipient_kind, recipient)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """)
         .params(
+            id,
             type.value(),
             agentId.value(),
             input,
             OffsetDateTime.ofInstant(arrivedAt, ZoneOffset.UTC),
             recipient == null ? null : recipient.kind(),
             recipient == null ? null : recipient.body())
-        .query(Long.class)
-        .single();
+        .update();
+    return id;
   }
 
   Optional<Waiting> front(AgentId agentId) {
     return jdbc.sql(
             """
-            SELECT seq, input, arrived_at, recipient_kind, recipient FROM nessy_backlog
-            WHERE agent_type = ? AND agent_id = ? ORDER BY seq LIMIT 1
+            SELECT id, input, arrived_at, recipient_kind, recipient FROM nessy_backlog
+            WHERE agent_type = ? AND agent_id = ? ORDER BY id LIMIT 1
             """)
         .params(type.value(), agentId.value())
         .query((row, n) ->
             new Waiting(
-                row.getLong("seq"),
+                row.getObject("id", UUID.class),
                 row.getBytes("input"),
                 row.getObject("arrived_at", OffsetDateTime.class).toInstant(),
                 recipientOf(row)))
@@ -148,13 +151,13 @@ final class Backlog {
   }
 
   void remove(Waiting waiting) {
-    jdbc.sql("DELETE FROM nessy_backlog WHERE seq = ?").param(waiting.seq()).update();
+    jdbc.sql("DELETE FROM nessy_backlog WHERE id = ?").param(waiting.id()).update();
   }
 
   /** Oldest first. */
   List<byte[]> all(AgentId agentId) {
     return jdbc.sql(
-            "SELECT input FROM nessy_backlog WHERE agent_type = ? AND agent_id = ? ORDER BY seq")
+            "SELECT input FROM nessy_backlog WHERE agent_type = ? AND agent_id = ? ORDER BY id")
         .params(type.value(), agentId.value())
         .query((row, n) -> row.getBytes("input"))
         .list();

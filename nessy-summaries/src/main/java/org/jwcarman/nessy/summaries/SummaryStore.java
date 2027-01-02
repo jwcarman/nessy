@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -135,17 +136,18 @@ final class SummaryStore {
     return raise.update() == 1;
   }
 
-  private long add(AgentType type, AgentId agentId, Written summary) {
+  private UUID add(AgentType type, AgentId agentId, Written summary) {
     var usage = summary.usage();
-    return jdbc.sql(
+    var id = Ids.next();
+    jdbc.sql(
             """
-            INSERT INTO nessy_summary (agent_type, agent_id, from_turn, through_turn, body, model,
+            INSERT INTO nessy_summary (id, agent_type, agent_id, from_turn, through_turn, body, model,
               input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
               reasoning_tokens, written_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            RETURNING id
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             """)
         .params(
+            id,
             type.value(),
             agentId.value(),
             summary.from().value(),
@@ -157,12 +159,12 @@ final class SummaryStore {
             usage.cacheReadTokens().asReported(),
             usage.cacheWriteTokens().asReported(),
             usage.reasoningTokens().asReported())
-        .query(Long.class)
-        .single();
+        .update();
+    return id;
   }
 
   private void addFold(AgentType type, AgentId agentId, Written fold) {
-    long id = add(type, agentId, fold);
+    var id = add(type, agentId, fold);
     jdbc.sql(
             """
             UPDATE nessy_summary SET folded_into = ?

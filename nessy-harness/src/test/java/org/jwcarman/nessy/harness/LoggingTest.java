@@ -366,10 +366,11 @@ class LoggingTest {
     JdbcClient.create(Harnesses.dataSource())
         .sql(
             """
-            INSERT INTO nessy_fact (agent_type, agent_id, body, turn, established_at)
-            VALUES (?, ?, ?, 1, 1)
+            INSERT INTO nessy_fact (id, agent_type, agent_id, body, turn, established_at)
+            VALUES (?, ?, ?, ?, 1, 1)
             """)
         .params(
+            Ids.next(),
             type.value(),
             agent.value(),
             "{\"type\":\"gone\",\"word\":\"SECRET-fact\"}".getBytes(UTF_8))
@@ -593,7 +594,8 @@ class LoggingTest {
     var turn = new TurnId(1);
     var database = new JdbcTemplate(Harnesses.dataSource());
     var owed = new Owed(database, childType);
-    owed.add(agent, turn, new CallRecipient(parentType.value(), UUID.randomUUID()).stored());
+    owed.add(
+        agent, turn, Ids.next(), new CallRecipient(parentType.value(), UUID.randomUUID()).stored());
     var delivery =
         new OutcomeDelivery(
             childType,
