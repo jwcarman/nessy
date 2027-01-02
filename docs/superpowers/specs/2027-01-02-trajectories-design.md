@@ -1,6 +1,6 @@
 # Trajectories
 
-Status: approved by James, 2027-01-02, with the four decisions at the end as written.
+Status: built. Approved by James, 2027-01-02, with the four decisions at the end as written.
 
 Main gives every turn a fingerprint of the path it took, and says when an agent type takes a path it never
 took before. The new harness works the path out, in `nessy-core`, and then throws it away. This brings the rest

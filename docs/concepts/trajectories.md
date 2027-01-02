@@ -72,8 +72,10 @@ class.
 trajectory structure  ->  canonical representation  ->  fingerprint
 ```
 
-The public `Trajectory` record holds the fingerprint: an encoding version
-and a hash. The structure itself is stored beside it as JSON; see
+The public `Trajectory` record holds both: the rounds of calls, how the
+turn ended, and the `Fingerprint`, which is an encoding version and a hash.
+A turn listener is told it; see [What a listener hears](#what-a-listener-hears).
+The table stores the structure as JSON; see
 [Structured representation](#structured-representation).
 
 ## An example
@@ -165,10 +167,9 @@ provider or network failure is not a different decision by the agent.
 !!! note "No instrumentation required"
     Applications do not construct trajectories, emit them, or reconstruct
     them from spans. Nessy derives the trajectory while folding the turn,
-    finalizes the fingerprint when the turn ends, writes the turn row in
-    the same transaction as the ending event, and annotates the turn's
-    span where it can. If Nessy runs the turn, the behavioral record
-    exists.
+    and when the turn ends it saves the turn row. There is nothing to
+    install or turn on. If Nessy runs the turn, the behavioral record
+    follows.
 
 Nessy does not reconstruct trajectories from traces after the fact. The
 runtime already knows where a round begins, which calls belong to it, when
@@ -179,20 +180,45 @@ goes and finalizes it when the turn ends.
 ### Where it is computed
 
 The fold computes it. The agent's state carries a trajectory accumulator in
-the busy states, beside the tally, and moves it on as each call settles. At
-the event that ends the turn, the harness hashes the accumulator once into
-a `Trajectory`: a version and a hash.
+the busy states, beside the tally, and moves it on as each call settles.
+Once the turn has ended, the harness folds the turn's saved events and
+hashes the accumulator into a `Trajectory`: the path and its fingerprint.
+It does that in the task that saves the row, and again for `TurnEnded` when
+somebody listens.
 
 Nothing is stored for the accumulator between events. Replaying a turn's
-events through the fold gives the same trajectory, on either door, and
-that includes a replay after a crash.
+events through the fold gives the same trajectory, and that includes a
+replay after a crash.
+
+## What a listener hears
+
+`TurnEnded` carries the trajectory, so an application can act on the path
+as soon as the turn ends:
+
+```java
+TurnListener.of(l -> l.onTurnEnded((agentId, event) -> {
+  if (event.trajectory().outcome() == TurnOutcome.FAILED) {
+    alerts.turnFailed(agentId, event.trajectory().rounds());
+  }
+}))
+```
+
+A trajectory says nothing of arguments, results or answers. It does name
+the tools. It reaches whoever the events reach, a parent's listeners
+included, inside a `SubagentEvent`. As for every event, one can be lost or
+told twice, so nothing should depend on one. The table is the record.
 
 ## The turn record
 
-Each completed turn writes one row to `nessy_agent_turn`, through the
-backend's `AgentTurns` store. The row commits in the same transaction as
-the event that ends the turn, so a committed ending always has its row and
-a rolled-back one never does.
+Each completed turn gets one row in `nessy_agent_turn`. A task of its own
+saves it, just after the turn ends. The task is planned in the same
+transaction as the event that ends the turn, so it survives a crash or a
+restart, and it is tried until it is done. A rolled-back ending has no task
+and no row. Nothing waits for the row: neither the delivery of the outcome
+nor the agent's next input. So a query made right after a turn ends may not
+find it yet.
+
+A subagent's turns have rows too, under the subagent's own agent type.
 
 | Column | Holds |
 |---|---|
@@ -210,7 +236,7 @@ a rolled-back one never does.
 | `round_count` | rounds of tool calls |
 | `tool_call_count` | calls settled, the sum of the next three |
 | `tool_success_count`, `tool_failure_count`, `tool_denied_count` | calls by outcome |
-| `inference_call_count` | every model call, retries included |
+| `inference_call_count` | every model call, retries included; 1 for a turn whose input could not be used |
 | `inference_retry_count` | attempts that failed and were tried again |
 
 The columns fall in two groups. The behavioral ones are the trajectory
@@ -218,8 +244,12 @@ columns, `outcome`, `round_count` and the three tool counts. The
 operational ones are `arrived_at`, `started_at`, `ended_at`,
 `inference_call_count` and `inference_retry_count`. Only the behavioral
 ones describe what the agent decided. `novel` is behavioral too: it is
-derived from the trajectory when the turn ends, in the same transaction.
+derived from the trajectory, in the transaction that saves the row.
 `label` is neither: it names the task, and is outside the fingerprint.
+
+A turn whose input could not be used has no rounds and the outcome
+`FAILED`. Its `inference_call_count` is 1 although no model was asked,
+because its end is recorded as a failed call.
 
 `turn_id` is the seq of `TurnStarted` and `ending_seq` is the seq of the
 ending event. Between them, inclusive, are the turn's events, and folding
@@ -239,8 +269,8 @@ answers another: what was the trajectory, and how does it differ from
 another one? It lets analysis inspect and compare paths without replaying
 the event stream.
 
-The `trajectory` column is `JSONB NOT NULL`. The engine renders it in
-`TurnTrajectory.json`: the rounds in the order they happened, each round
+The `trajectory` column is `JSONB NOT NULL`. `TurnTrajectory.json` in
+`nessy-core` renders it: the rounds in the order they happened, each round
 as an array of entries, then the turn's outcome. A turn that called no
 tool has `"rounds": []`. Here is one round of two successful calls, then
 an answer:
@@ -258,7 +288,9 @@ keeps array order. So under one `trajectory_version`, two rows have equal
 still computed over the binary encoding, not over the JSON.
 
 The column is stored plain, not through the storage codec, because tool
-names and outcome words are not content. The count columns (`outcome`,
+names and outcome words are not content. Neither table is encrypted,
+whatever `.encryption(..)` says. A tool name that the model made up is saved
+as the model wrote it. The count columns (`outcome`,
 `round_count` and the tool counts) sit beside it and agree with it.
 `inference_call_count` and `inference_retry_count` are not in the JSON.
 
@@ -284,27 +316,8 @@ mining, or something else. The stored structure supports all of them.
 
 ## On the trace
 
-Eight attributes carry the same values on the turn's span:
-`nessy.trajectory.hash`, `nessy.trajectory.version`,
-`nessy.trajectory.novel` (`true` or `false`), `nessy.turn.outcome`,
-`nessy.turn.rounds`, `nessy.turn.tool_calls`, `nessy.turn.tool_failures` and
-`nessy.turn.tool_denials`.
-
-On the direct door they go on the `invoke_agent` span. On the queued door
-they go on the `nessy.effect` span of the effect whose outcome ended the
-turn, when an effect ended it. When a person's reply ends the turn, they go
-on the replier's current observation instead. The row is always written; the
-tags are best-effort trace annotation. When a later call recovers an abandoned turn on the direct door, the
-abandoned turn's attributes land on the new call's span and the new turn
-then overwrites them, so the abandoned turn's trajectory is in the row only.
-
-All eight are high-cardinality span attributes. None is a metric tag: a hash
-has as many values as the agent has behaviors, and that would grow a
-metric's series without bound. Aggregate in SQL instead.
-
-The trace is the place to look at one turn. The table is the place to ask
-about many. See [Observability](../guides/observability.md) for how
-trajectories sit beside narration, events, traces and metrics.
+The harness puts no trajectory attributes on spans yet, and records no
+traces of its own. The table is where to ask about turns, one or many.
 
 ## Novelty
 
@@ -314,13 +327,13 @@ trajectory under the same `trajectory_version`. Any one of the four values
 differing makes the path new. The same path under a new label is novel, and
 a version bump starts every path over.
 
-The bit is decided by the database as the turn ends. The first turn to
-record a path inserts a row into `nessy_known_trajectory`, keyed by
+The bit is decided by the database as the row is saved. The first row to
+be saved for a path inserts a row into `nessy_known_trajectory`, keyed by
 `(agent_type, label, trajectory_version, trajectory_hash)` with the
-`first_seen` time. That insert is in the same transaction as the turn's row
-and its ending event, so a rolled-back turn leaves no known path behind. Of
-two agents of one type that end a turn on a new path at the same moment,
-exactly one is novel.
+`first_seen` time, which is when that turn ended. Both inserts are in one
+transaction. Of two agents of one type that end a turn on a new path at the
+same moment, exactly one is novel. A task that is done again changes
+nothing, and the row keeps what it first said.
 
 `nessy_known_trajectory` is not owned by an agent and is not removed when
 one is. A path stays known after the turns that walked it are gone. It holds
@@ -336,23 +349,23 @@ no count and no last-seen time, only the first sighting.
 
 A fresh install and a `trajectory_version` bump all start with
 an empty set of known paths, so every turn is novel until its path repeats.
-Arm an alert on `nessy.trajectory.novel = true` only after paths have
+Arm an alert on `novel` only after paths have
 repeated. How long that takes depends on how many distinct paths and labels
 the agent type has.
 
-### A database from an earlier version
+### The tables
 
-Nessy runs no migration and `CREATE TABLE IF NOT EXISTS` does not alter a
-table that exists. A database created by an earlier version is dropped and
-recreated; the schema creates both tables, `nessy_agent_turn` and
-`nessy_known_trajectory`, when the application starts. Nothing carries over,
+`nessy-harness` brings a changelog for both tables, `nessy_agent_turn` and
+`nessy_known_trajectory`, and names it in
+`META-INF/migratory.properties`. In Spring Boot, migratory runs it at
+startup. Elsewhere, run it yourself. A database made by a released version
+of Nessy is not read, so start with a new one. The known paths start empty,
 so the warm-up applies.
 
 ### Reading it
 
-An alert rule on the span attribute `nessy.trajectory.novel = true` for the
-agent types you watch is the push. The `novel` column and the table are the
-query. No in-process listener is told about novelty. The
+The `novel` column and the table of known paths are the way to read it: poll
+them to raise an alert. No listener is told about novelty. The
 [starter queries](#starter-queries) show both reads.
 
 ## Analyzing behavior
@@ -463,7 +476,18 @@ paths one kind of task takes, group by the label.
 The `label` column holds the label the application's `inputLabel` gave the
 input that started the turn, or the input's simple class name when the
 application set none or its label failed (threw, or returned null or
-blank). A label is a category. It names the kind of work,
+blank), which logs a warning naming the agent type. The application sets it
+on the builder:
+
+```java
+.inputLabel(invoice -> "invoice:" + invoice.problem())
+```
+
+Inputs that were combined while they waited have one label, that of the
+combined input. A turn whose input could not be used is labeled with the
+simple name of the harness's input class.
+
+A label is a category. It names the kind of work,
 from a small set of values such as `rounds` or `invoice:PRICE_VARIANCE`.
 It is stored plain, unencrypted, so it must never carry the input's
 content.
@@ -510,8 +534,8 @@ Two kinds of work that follow the same path share one hash. That is
 deliberate, and it is worth a look.
 
 On the row, a NUL or an unpaired surrogate in a label is replaced by
-U+FFFD, because the column cannot hold it. The event keeps the label as
-given.
+U+FFFD, because the column cannot hold it. The saved start of the turn
+keeps the label as it was.
 
 Nothing enforces how many values a label takes, only how long one is. An application that gives
 each input a unique label gets one trajectory per label and learns nothing.
@@ -591,8 +615,8 @@ A tool name that is not well-formed UTF-16 (a lone surrogate) is written as
 the byte `0xFF` followed by its UTF-16BE code units. `0xFF` never occurs in
 UTF-8, so such a name can never equal a well-formed one.
 
-The hash is stored as 64 lowercase hex characters, and the trace carries
-the same string. The version is stored beside it. A comparison across
+The hash is stored as 64 lowercase hex characters, and `Fingerprint`
+carries the same string. The version is stored beside it. A comparison across
 versions means nothing, so always filter on `trajectory_version`.
 
 ## Where next

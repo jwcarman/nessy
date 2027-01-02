@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Nothing saved by the released version is read.** The harness keeps its agents in new tables, and
   the notebook's table changes. Start with a new database.
 - **No metrics and no traces yet.** `nessy-harness` records neither.
+- **`Trajectory` is the path a turn took**, not its hash: the rounds of tool calls, each call's tool
+  and outcome, how the turn ended, and the `Fingerprint`. The version and the hash that `Trajectory`
+  held are `Fingerprint`, and they are worked out as before.
+- **`AgentTurn`, `AgentTurns`, `DirectBackend` and `QueuedBackend` are gone** from
+  `nessy-backend-spi`, and `TurnRecorder` from `nessy-core`. Nessy's API does not read turn rows
+  back: query the tables.
 - **`OutputReader.json` takes `org.jwcarman.specular.TypeRef`**, which is where Codec 0.13.0 has it.
 - **An approval request's facts are now its evidence.** `ApprovalRequest.facts()` and `fact(...)` are
   `evidence()` and `evidence(...)`, and `StoryContent.approvalFacts` is `approvalEvidence`. The same
@@ -82,7 +88,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Typed facts.** `facts(..)` gives an agent records that inputs and tools establish and refute.
   The model is shown them, enrichers turn them into evidence for an approval, `offerWhen` offers a
   tool by them, and `HarnessFactory.knowledge(..)` reads them.
-- **`TurnListener`** hears the events of a turn as it runs, subagents included.
+- **`TurnListener`** hears the events of a turn as it runs, subagents included. `TurnEnded` carries
+  the turn's `Trajectory`.
+- **Every turn leaves a row with its path** in `nessy_agent_turn`, and `nessy_known_trajectory`
+  holds every path an agent type has taken for a label, so that the row says whether its path was
+  new. A task of its own saves the row just after the turn ends.
+- **`inputLabel`** on the harness builder says what kind of work an input is. Without one, the label
+  is the simple name of the input's class. There are no trajectory span tags yet.
 - **Features.** A `Customizer<HarnessConfig>` gives one harness, or every one, what a module needs.
 - **`state`, `memory` and `ambient`** add named sections to what the model is shown.
 - **The model is told what the tools of a refused turn did.** The turn is still left out, and a state

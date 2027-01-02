@@ -167,11 +167,20 @@ class ReadmeSamplesTest {
         .listener(
             TurnListener.of(l ->
                 l.onToolCallRequested((agentId, event) -> log.info("calls {}", event.toolName()))
-                    .onTurnEnded((agentId, event) -> log.info("done {}", agentId))))
+                    .onTurnEnded((agentId, event) ->
+                        log.info("done {}: {}", agentId, event.trajectory().rounds()))))
         .state("account", (agentId, turn) -> accounts.summary(agentId))
         .memory("similar", (agentId, turn) -> search.closeTo(turn.input()))
         .ambient("now", (agentId, turn) -> Instant.now().toString())
         .encryption(encryption)
+        .build();
+
+    factory
+        .harness("labeled")
+        .input(PriceQuestion.class)
+        .instructions("You work out prices.")
+        .inference(model, options)
+        .inputLabel(question -> question.count() > 100 ? "price:bulk" : "price:retail")
         .build();
 
     factory

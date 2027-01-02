@@ -188,7 +188,8 @@ A turn listener hears what happens, on the builder or for every harness:
     TurnListener.of(
         l ->
             l.onToolCallRequested((agentId, event) -> log.info("calls {}", event.toolName()))
-                .onTurnEnded((agentId, event) -> log.info("done {}", agentId))))
+                .onTurnEnded((agentId, event) ->
+                    log.info("done {}: {}", agentId, event.trajectory().rounds()))))
 ```
 
 An event may be lost or told twice, so nothing should depend on one. For a page in a browser,
@@ -206,6 +207,31 @@ return streams.resume(type, agentId, lastEventId);
 ```
 
 `streams` is `new AgentStreams(odyssey, ttl)`.
+
+## What each turn did
+
+Every turn leaves a row in `nessy_agent_turn` with the path it took: the tools it called, round by
+round, what each call came to, and how the turn ended. `nessy_known_trajectory` holds every path an
+agent type has taken for a label, once. A task saves the row just after the turn ends, and there
+is nothing to turn on. These are the turns of the last day that took a path their type had never taken for their
+label:
+
+```sql
+SELECT agent_type, agent_id, turn_id, label, outcome, trajectory
+  FROM nessy_agent_turn
+ WHERE novel AND ended_at >= now() - INTERVAL '1 day'
+ ORDER BY ended_at;
+```
+
+Paths are told apart by label too. A label says what kind of work an input is, and is the input's
+class name unless the builder is told otherwise:
+
+```java
+.inputLabel(question -> question.count() > 100 ? "price:bulk" : "price:retail")
+```
+
+A label is one of a few values, never what the input says: it is saved in plain text.
+[Trajectories](docs/concepts/trajectories.md) says more.
 
 ## Features
 
@@ -269,7 +295,8 @@ It does not reach everything:
 - A notebook's or a plan's own store takes a `CodecFactory`. Give it one that encrypts.
 - Odyssey's streams are saved by Substrate. Add `substrate-crypto` and set its
   `substrate.crypto.shared-key` property. It has its own key.
-- Ids, agent types, tool names and counts stay readable.
+- Ids, agent types, tool names, counts and labels stay readable. The two tables of paths are not
+  encrypted.
 - A hash of each piece of plain content is saved beside it. Somebody who can read the database can
   use it to confirm a guess of the content.
 

@@ -31,6 +31,8 @@
     label is the task label, a category never content, stored plain and outside the hash.
     novel says whether this turn was the first of its agent type and label to take its trajectory,
     as decided by nessy_known_trajectory in the same transaction.
+    inference_call_count counts every model call, retries included. A turn whose input could not be
+    used counts 1 although no model was asked, as its end is recorded as a failed call.
   -->
   <changeSet id="nessy-harness-create-nessy_agent_turn" author="nessy">
     <createTable tableName="nessy_agent_turn">
