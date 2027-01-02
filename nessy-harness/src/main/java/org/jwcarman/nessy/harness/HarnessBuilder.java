@@ -17,6 +17,7 @@ package org.jwcarman.nessy.harness;
 
 import java.util.function.BiConsumer;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.BacklogPolicy;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
@@ -238,6 +239,20 @@ public interface HarnessBuilder {
      * <p>An answer is checked for its shape only, not for whether it is true.
      */
     <O> Answer<I, O> answer(Class<O> type);
+
+    /**
+     * Decides what waits when an input arrives, instead of keeping every input in order. Choosing a
+     * policy settles that the agents are told, as an input that may be dropped or merged cannot be
+     * promised an outcome.
+     *
+     * <p>The policy runs in {@code tell}'s transaction, with the agent's backlog locked, and sees
+     * only what waits. A turn under way is never touched. An input that the policy makes, such as
+     * by merging, is saved, read back and rendered before it is kept. If the policy throws, {@code
+     * tell} throws what it threw and nothing is saved. A policy that reads what waits cannot run if
+     * one of those inputs can no longer be read, and then {@code tell} throws too. {@code tell}
+     * answers that the input was accepted even if the policy drops it.
+     */
+    Finish<TellHarness<I>> backlogPolicy(BacklogPolicy<I> policy);
   }
 
   /**

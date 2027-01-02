@@ -36,15 +36,22 @@ import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * The inputs waiting for the turns of one kind of agent, as they were written down. Feeding an
- * agent needs a transaction and the lock.
+ * The inputs waiting for the turns of one kind of agent, as they were written down, each in its
+ * place: the lowest has its turn next. Adding, and feeding an agent, need a transaction and the
+ * lock.
  */
 final class Backlog {
+
+  private static final String IN_ORDER =
+      """
+      SELECT id, input, arrived_at, recipient_kind, recipient FROM nessy_backlog
+      WHERE agent_type = ? AND agent_id = ? ORDER BY place, id\
+      """;
 
   /** PostgreSQL's code for a statement sent after one has failed. */
   private static final String IN_FAILED_TRANSACTION = "25P02";
 
-  /** The input that has its turn next. */
+  /** An input that waits. */
   record Waiting(UUID id, byte[] input, Instant arrivedAt, StoredRecipient recipient) {}
 
   private final JdbcOperations operations;
@@ -126,21 +133,48 @@ final class Backlog {
   }
 
   /**
+   * Puts an input behind all that wait.
+   *
    * @param recipient who its turn owes an outcome, or null if nobody
-   * @return the id the input was given, which is its place in line
+   * @return the id the input was given
    */
   UUID add(AgentId agentId, byte[] input, Instant arrivedAt, StoredRecipient recipient) {
+    var last = place("SELECT max(place)", agentId);
+    return insert(agentId, last.map(place -> place + 1).orElse(1L), input, arrivedAt, recipient);
+  }
+
+  /**
+   * Puts an input, which owes nobody, ahead of all that wait.
+   *
+   * @return the id the input was given
+   */
+  UUID addFirst(AgentId agentId, byte[] input, Instant arrivedAt) {
+    var first = place("SELECT min(place)", agentId);
+    return insert(agentId, first.map(place -> place - 1).orElse(1L), input, arrivedAt, null);
+  }
+
+  /** The highest or the lowest place in use, or nothing if no input waits. */
+  private Optional<Long> place(String which, AgentId agentId) {
+    return jdbc.sql(which + " FROM nessy_backlog WHERE agent_type = ? AND agent_id = ?")
+        .params(type.value(), agentId.value())
+        .query((row, n) -> Optional.ofNullable(row.getObject(1, Long.class)))
+        .single();
+  }
+
+  private UUID insert(
+      AgentId agentId, long place, byte[] input, Instant arrivedAt, StoredRecipient recipient) {
     var id = Ids.next();
     jdbc.sql(
             """
             INSERT INTO nessy_backlog
-              (id, agent_type, agent_id, input, arrived_at, recipient_kind, recipient)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+              (id, agent_type, agent_id, place, input, arrived_at, recipient_kind, recipient)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """)
         .params(
             id,
             type.value(),
             agentId.value(),
+            place,
             input,
             OffsetDateTime.ofInstant(arrivedAt, ZoneOffset.UTC),
             recipient == null ? null : recipient.kind(),
@@ -150,28 +184,54 @@ final class Backlog {
   }
 
   Optional<Waiting> front(AgentId agentId) {
-    return jdbc.sql(
-            """
-            SELECT id, input, arrived_at, recipient_kind, recipient FROM nessy_backlog
-            WHERE agent_type = ? AND agent_id = ? ORDER BY id LIMIT 1
-            """)
+    return jdbc.sql(IN_ORDER + " LIMIT 1")
         .params(type.value(), agentId.value())
-        .query((row, n) ->
-            new Waiting(
-                row.getObject("id", UUID.class),
-                row.getBytes("input"),
-                row.getObject("arrived_at", OffsetDateTime.class).toInstant(),
-                recipientOf(row)))
+        .query((row, n) -> waitingOf(row))
         .optional();
   }
 
-  private static StoredRecipient recipientOf(ResultSet row) throws SQLException {
+  /** All that wait, the next first. */
+  List<Waiting> waiting(AgentId agentId) {
+    return jdbc.sql(IN_ORDER)
+        .params(type.value(), agentId.value())
+        .query((row, n) -> waitingOf(row))
+        .list();
+  }
+
+  private static Waiting waitingOf(ResultSet row) throws SQLException {
     var named = row.getString("recipient_kind");
-    return named == null ? null : new StoredRecipient(named, row.getBytes("recipient"));
+    return new Waiting(
+        row.getObject("id", UUID.class),
+        row.getBytes("input"),
+        row.getObject("arrived_at", OffsetDateTime.class).toInstant(),
+        named == null ? null : new StoredRecipient(named, row.getBytes("recipient")));
   }
 
   void remove(Waiting waiting) {
     jdbc.sql("DELETE FROM nessy_backlog WHERE id = ?").param(waiting.id()).update();
+  }
+
+  /** Removes as many as {@code count} of those at the front. */
+  void removeOldest(AgentId agentId, int count) {
+    jdbc.sql(
+            """
+            DELETE FROM nessy_backlog WHERE id IN (
+              SELECT id FROM nessy_backlog WHERE agent_type = ? AND agent_id = ?
+              ORDER BY place, id LIMIT ?)
+            """)
+        .params(type.value(), agentId.value(), count)
+        .update();
+  }
+
+  void clear(AgentId agentId) {
+    jdbc.sql("DELETE FROM nessy_backlog WHERE agent_type = ? AND agent_id = ?")
+        .params(type.value(), agentId.value())
+        .update();
+  }
+
+  /** Every input that waits, as it was written down, the next first. */
+  List<byte[]> all(AgentId agentId) {
+    return waiting(agentId).stream().map(Waiting::input).toList();
   }
 
   /** How many inputs wait for this agent's turns. */
@@ -180,14 +240,5 @@ final class Backlog {
         .params(type.value(), agentId.value())
         .query(Integer.class)
         .single();
-  }
-
-  /** Oldest first. */
-  List<byte[]> all(AgentId agentId) {
-    return jdbc.sql(
-            "SELECT input FROM nessy_backlog WHERE agent_type = ? AND agent_id = ? ORDER BY id")
-        .params(type.value(), agentId.value())
-        .query((row, n) -> row.getBytes("input"))
-        .list();
   }
 }

@@ -21,8 +21,9 @@
         https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
   <!--
-    The inputs waiting for an agent's turns, oldest first by id. A row holds the caller's own
-    object as it was written down, and goes when its turn begins.
+    The inputs waiting for an agent's turns, lowest place first. A row holds the caller's own
+    object as it was written down, and goes when its turn begins. The place is worked out in Java
+    under the backlog's lock, and nothing outside refers to a row by it.
 
     ANSI spellings only, and no reserved words as identifiers.
   -->
@@ -37,6 +38,9 @@
       <column name="agent_id" type="UUID">
         <constraints nullable="false"/>
       </column>
+      <column name="place" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
       <column name="input" type="BYTEA">
         <constraints nullable="false"/>
       </column>
@@ -47,6 +51,7 @@
     <createIndex tableName="nessy_backlog" indexName="ix_nessy_backlog_agent">
       <column name="agent_type"/>
       <column name="agent_id"/>
+      <column name="place"/>
       <column name="id"/>
     </createIndex>
   </changeSet>

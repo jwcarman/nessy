@@ -86,8 +86,8 @@ class AskedThenToldTest {
     JdbcClient.create(Harnesses.dataSource())
         .sql(
             "INSERT INTO nessy_backlog"
-                + " (id, agent_type, agent_id, input, arrived_at, recipient_kind, recipient)"
-                + " VALUES (?, ?, ?, convert_to('\"well?\"', 'UTF8'), now(), 'application', ?)")
+                + " (id, agent_type, agent_id, place, input, arrived_at, recipient_kind, recipient)"
+                + " VALUES (?, ?, ?, 1, convert_to('\"well?\"', 'UTF8'), now(), 'application', ?)")
         .params(
             Ids.next(),
             type.value(),

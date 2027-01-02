@@ -23,6 +23,7 @@ import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.BacklogPolicy;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
@@ -54,6 +55,10 @@ final class BuilderSteps {
     final HarnessConfig shared;
     String instructions;
     InputRenderer<I> renderer = InputRenderer.asString();
+
+    /** What decides which inputs wait, or null if every one is kept in order. */
+    BacklogPolicy<I> backlogPolicy;
+
     BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
     final List<Bindings.Offer<F>> tools = new ArrayList<>();
     final List<ToolMethods> methods = new ArrayList<>();
@@ -79,6 +84,7 @@ final class BuilderSteps {
       var copy = new Chosen<I, F>(shared.copy());
       copy.instructions = instructions;
       copy.renderer = renderer;
+      copy.backlogPolicy = backlogPolicy;
       copy.whenTurnEnds = whenTurnEnds;
       copy.tools.addAll(tools);
       copy.methods.addAll(methods);
@@ -387,6 +393,18 @@ final class BuilderSteps {
     public <O> HarnessBuilder.Answer<I, O> answer(Class<O> outputType) {
       Objects.requireNonNull(outputType, "outputType");
       return new Answering<>(this, outputType);
+    }
+
+    @Override
+    public HarnessBuilder.Finish<TellHarness<I>> backlogPolicy(BacklogPolicy<I> policy) {
+      Objects.requireNonNull(policy, "policy");
+      return () -> {
+        // Set on a copy, so that the builder's steps, which can still be asked for answers, have no
+        // policy.
+        var told = chosen.copy();
+        told.backlogPolicy = policy;
+        return factory.tellHarness(type, inputType, factType, told);
+      };
     }
 
     @Override

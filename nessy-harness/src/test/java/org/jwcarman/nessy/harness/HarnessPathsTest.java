@@ -217,6 +217,36 @@ class HarnessPathsTest {
         .contains("cannot find symbol", "method turnPolicy");
   }
 
+  @Test
+  void an_agent_with_a_backlog_policy_cannot_be_asked() {
+    var settled =
+        """
+        agents.harness("a").input(Reading.class).instructions("x")
+            .backlogPolicy(BacklogPolicy.keepLatest())\
+        """;
+    assertThat(compile("TellHarness<Reading> told = " + settled + ".build();")).isEmpty();
+
+    assertThat(compile(settled + ".deliver(Reading.class, (to, outcome) -> {});"))
+        .singleElement()
+        .asString()
+        .contains("cannot find symbol", "method deliver");
+    assertThat(compile(settled + ".answer(String.class);"))
+        .singleElement()
+        .asString()
+        .contains("cannot find symbol", "method answer");
+  }
+
+  @Test
+  void an_answer_leaves_no_backlog_policy() {
+    var built = "agents.harness(\"a\").input(Reading.class).instructions(\"x\")";
+    assertThat(compile(built + ".backlogPolicy(BacklogPolicy.keepAll()).build();")).isEmpty();
+
+    assertThat(compile(built + ".answer(String.class).backlogPolicy(BacklogPolicy.keepAll());"))
+        .singleElement()
+        .asString()
+        .contains("cannot find symbol", "method backlogPolicy");
+  }
+
   /**
    * The errors of compiling a statement that uses {@code agents}, a {@code HarnessFactory}, against
    * the class path of the tests.
@@ -226,6 +256,7 @@ class HarnessPathsTest {
         """
         package org.jwcarman.nessy.harness;
 
+        import org.jwcarman.nessy.api.BacklogPolicy;
         import org.jwcarman.nessy.api.tool.Approver;
         import org.jwcarman.nessy.harness.HarnessPathsTest.Reading;
         import org.jwcarman.nessy.harness.HarnessPathsTest.Seen;

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
@@ -30,6 +31,7 @@ import java.util.function.Function;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.BacklogPolicy;
 import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TellOutcome;
@@ -80,6 +82,10 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private final Codec<I> codec;
   private final InputRenderer<I> renderer;
   private final Backlog backlog;
+
+  /** What decides which inputs wait, or null if every one is kept in order. */
+  private final BacklogPolicy<I> backlogPolicy;
+
   private final Contents contents;
   private final ApprovalTasks approvals;
   private final AgentKnowledge<I, ?> knowledge;
@@ -111,6 +117,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     this.codec = StoredJson.CODECS.create(inputType);
     this.renderer = config.renderer;
     this.backlog = tables.backlog();
+    this.backlogPolicy = config.backlogPolicy;
     this.contents = tables.contents();
     this.approvals = tables.approvals();
     this.knowledge = knowledge;
@@ -225,23 +232,30 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   }
 
   /**
-   * Saves an input and feeds the agent, in one transaction.
+   * Saves an input, or has the policy decide what is saved, and feeds the agent, in one
+   * transaction.
    *
    * @return null if it was saved; a {@link NotBegun} if nothing was, and the one at the front is to
    *     be ended first, in a transaction of its own; or what the sender is to be thrown, which of
-   *     an input ahead of theirs says only the class
+   *     an input ahead of theirs says only the class. What the policy threw is returned as it is.
    */
   private Throwable addAndFeed(AgentId agentId, byte[] written, StoredRecipient recipient) {
     return transactions.execute(status -> {
       backlog.lock(agentId);
-      var place = backlog.add(agentId, written, Instant.now(), recipient);
+      Set<UUID> ours;
+      try {
+        ours = enqueue(agentId, written, recipient);
+      } catch (RuntimeException | Error e) {
+        status.setRollbackOnly();
+        return e;
+      }
       // A failed statement while feeding would spoil the transaction, and the input just added
       // would be lost at the commit. Going back to here keeps it.
       backlog.savepoint();
       try {
-        feed(agentId, place, status);
+        feed(agentId, ours, status);
       } catch (NotBegun e) {
-        boolean ahead = !e.place.equals(place);
+        boolean ahead = !ours.contains(e.row);
         // A transaction of the caller's cannot be run again, so then the sender is thrown what
         // spoiled it.
         if (ahead
@@ -266,6 +280,21 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       backlog.releaseSavepoint();
       return null;
     });
+  }
+
+  /**
+   * Adds an input to those that wait, or has the policy decide what waits now that it has arrived.
+   * An input that is asked is always added, as no agent that is asked has a policy. Needs the lock.
+   *
+   * @return the rows that hold what was written for this input
+   */
+  private Set<UUID> enqueue(AgentId agentId, byte[] written, StoredRecipient recipient) {
+    var arrivedAt = Instant.now();
+    if (backlogPolicy == null) {
+      return Set.of(backlog.add(agentId, written, arrivedAt, recipient));
+    }
+    return new WaitingInputs<>(backlog, agentId, inputType, codec, this::content)
+        .arrive(backlogPolicy, written, arrivedAt);
   }
 
   /**
@@ -333,7 +362,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       if (state(agentId) instanceof AgentState.Idle idle) {
         backlog
             .front(agentId)
-            .filter(front -> front.id().equals(why.place))
+            .filter(front -> front.id().equals(why.row))
             .ifPresent(front -> endAsUnusable(agentId, idle.seq().next().opensTurn(), front, why));
       }
     });
@@ -592,12 +621,13 @@ final class RunningTellHarness<I> implements TellHarness<I> {
    * Starts on the input at the front, if the agent is idle. Needs the lock, and, where an input was
    * added, a savepoint to go back to.
    *
-   * @param justAdded the input that was saved in this transaction, whose sender hears of it if it
-   *     cannot be used, or null if there is none. An input ahead of it that was asked and cannot be
-   *     used is ended here, if the transaction can still commit.
+   * @param justAdded the rows that were written in this transaction, whose sender hears of it if
+   *     one cannot be used, and empty if the policy kept nothing of theirs, or null if nothing was
+   *     sent. An input ahead of them that was asked and cannot be used is ended here, if the
+   *     transaction can still commit.
    * @throws NotBegun if the input at the front could not be started on
    */
-  private void feed(AgentId agentId, UUID justAdded, TransactionStatus status) {
+  private void feed(AgentId agentId, Set<UUID> justAdded, TransactionStatus status) {
     // A busy agent is left alone, and the input is rendered when its turn can begin.
     if (!(state(agentId) instanceof AgentState.Idle idle)) {
       return;
@@ -611,7 +641,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
             start = start(agentId, turn, front, status);
           } catch (NotBegun e) {
             if (justAdded != null
-                && !e.place.equals(justAdded)
+                && !justAdded.contains(e.row)
                 && e.asked
                 && e.unusable
                 && !status.isRollbackOnly()) {
@@ -762,7 +792,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private static final class NotBegun extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
-    private final UUID place;
+    private final UUID row;
     private final boolean asked;
     private final transient Throwable failure;
 
@@ -773,7 +803,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       super(
           "the input at the front of the backlog cannot be read, rendered or made into facts",
           failure);
-      this.place = front.id();
+      this.row = front.id();
       this.asked = front.recipient() != null;
       this.failure = failure;
       this.unusable = unusable;
