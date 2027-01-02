@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.function.Function;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.PayloadRef;
@@ -49,12 +50,12 @@ final class Transcript {
    * These turns, in the order given, out of one query. A turn under way comes back with no result,
    * and a call of it that is not done yet says so, and is not marked as failed.
    */
-  Map<TurnId, Turn> read(AgentId agentId, Collection<TurnEvents> turns) {
+  SequencedMap<TurnId, Turn> read(AgentId agentId, Collection<TurnEvents> turns) {
     // All of it in one query, however many turns there are.
     var content =
         contents.get(
             agentId, turns.stream().flatMap(turn -> referencedBy(turn.events()).stream()).toList());
-    Map<TurnId, Turn> read = new LinkedHashMap<>();
+    SequencedMap<TurnId, Turn> read = new LinkedHashMap<>();
     turns.forEach(turn -> read.put(turn.id(), replayed(turn, content)));
     return read;
   }

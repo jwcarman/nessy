@@ -18,9 +18,11 @@ package org.jwcarman.nessy.harness;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
@@ -457,10 +459,10 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     return audience;
   }
 
-  /** Every turn of an agent, oldest first, the one under way included. */
-  List<Turn> turns(AgentId agentId) {
+  /** Every turn of an agent by its id, oldest first, the one under way included. */
+  SequencedMap<TurnId, Turn> turns(AgentId agentId) {
     var turns = TurnEvents.split(events(agentId));
-    return List.copyOf(new Transcript(contents).read(agentId, turns).values());
+    return Collections.unmodifiableSequencedMap(new Transcript(contents).read(agentId, turns));
   }
 
   /** How many inputs wait behind the turn under way. */

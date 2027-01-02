@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -27,6 +28,7 @@ import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.AgentWork;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.pawl.Pawl;
 import org.jwcarman.pawl.StateMachine;
 import org.jwcarman.pawl.postgres.PostgresBackend;
@@ -374,13 +376,15 @@ public final class HarnessFactory implements AutoCloseable {
   }
 
   /**
-   * Every turn of an agent, oldest first. The one under way is the last, and has no result yet; a
-   * call of it that is not done says so, and is not marked as failed. An agent that nobody told has
-   * none. Reading takes no lock, so it may be a step behind an agent that is moving.
+   * Every turn of an agent by its id, oldest first, in a map that cannot be changed. The id is the
+   * one that events and approval requests name the turn by. The one under way is the last, and has
+   * no result yet; a call of it that is not done says so, and is not marked as failed. An agent
+   * that nobody told has none. Reading takes no lock, so it may be a step behind an agent that is
+   * moving.
    *
    * @throws IllegalArgumentException if this factory has no harness of the type
    */
-  public List<Turn> turns(AgentType type, AgentId agentId) {
+  public SequencedMap<TurnId, Turn> turns(AgentType type, AgentId agentId) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(agentId, "agentId");
     return require(harnesses, type).turns(agentId);

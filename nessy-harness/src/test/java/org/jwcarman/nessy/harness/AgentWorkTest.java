@@ -47,6 +47,7 @@ import org.jwcarman.nessy.api.AgentStatus;
 import org.jwcarman.nessy.api.AgentStatus.Activity;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
@@ -216,6 +217,7 @@ class AgentWorkTest {
               default -> Samples.answer("done");
             });
     var server = start();
+    var started = new CopyOnWriteArrayList<TurnId>();
     var harness =
         server
             .factory
@@ -226,13 +228,22 @@ class AgentWorkTest {
             .tool(echo("pay"), Approver.allow())
             .turnPolicy(TurnPolicy.calls(2, 3))
             .whenTurnEnds(turns)
+            .listener((_, event) -> {
+              if (event instanceof TurnEvent.TurnStarted) {
+                started.add(event.turnId());
+              }
+            })
             .build();
 
     List.of("hello", "pay it", "bad", "broken", "round and round")
         .forEach(input -> harness.tell(agent, input));
     var heard = turns.atLeast(5);
-    var read = server.factory.turns(type, agent);
+    await().atMost(LIMIT).until(() -> started.size() == 5);
+    var byId = server.factory.turns(type, agent);
+    var read = List.copyOf(byId.values());
 
+    assertThat(byId.sequencedKeySet()).containsExactlyElementsOf(started);
+    assertThatThrownBy(byId::pollFirstEntry).isInstanceOf(UnsupportedOperationException.class);
     assertThat(read).isEqualTo(heard);
     var done = new Turn.Result.Answered(Samples.answer("done").content());
     var paid = new Exchange(List.of(PAY), List.of(ToolResult.of(PAY, "pay done")), List.of());
@@ -255,10 +266,12 @@ class AgentWorkTest {
 
     var unanswered =
         new ToolResult("a", List.of(new Block.Text("This call has no result yet.")), false);
-    assertThat(server.factory.turns(type, agent))
+    var read = server.factory.turns(type, agent);
+    assertThat(read.values())
         .containsExactly(
             Turn.of("hello").ended(new Turn.Result.Answered(Samples.answer("done").content())),
             Turn.of("pay it").with(new Exchange(List.of(PAY), List.of(unanswered), List.of())));
+    assertThat(read.lastEntry().getKey()).isEqualTo(inbox.getFirst().turn());
   }
 
   @Test
@@ -310,6 +323,7 @@ class AgentWorkTest {
     assertThat(listed.evidence()).isEqualTo(asked.evidence());
     assertThat(listed.evidence("payee")).isPresent();
     assertThat(status.turn()).contains(asked.turn());
+    assertThat(server.factory.turns(type, agent).sequencedKeySet()).containsExactly(listed.turn());
     assertThat(status.queued()).isZero();
     assertThat(status.waitingToolCalls()).isZero();
     assertThat(listedWhenHeard).succeedsWithin(LIMIT).isEqualTo(List.of(listed));
