@@ -1,6 +1,6 @@
 # nessy-test
 
-Status: written for James's approval. Nothing is built.
+Status: approved by James, 2027-01-02, as written.
 
 An application that uses Nessy has nothing to test its agents with. Our own tests get by with a scripted model,
 written twice, and waiting loops written by hand. `nessy-test` gives applications both, as two public types.
