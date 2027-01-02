@@ -175,18 +175,23 @@ class SummaryStoreTest {
       assertThat(foldedInto("long ago")).containsExactly("a", "b");
     }
 
+    /** Only this agent's rows are decoded: other tests leave encrypted ones in the same table. */
     private List<String> foldedInto(String fold) {
-      return jdbc.queryForList(
-          """
-          SELECT convert_from(s.body, 'UTF8')::jsonb #>> '{}' FROM nessy_summary s
-          JOIN nessy_summary f ON f.id = s.folded_into
-          WHERE s.agent_type = ? AND s.agent_id = ? AND convert_from(f.body, 'UTF8')::jsonb #>> '{}' = ?
-          ORDER BY s.from_turn
-          """,
-          String.class,
-          type.value(),
-          agentId.value(),
-          fold);
+      return jdbc
+          .query(
+              """
+              SELECT convert_from(f.body, 'UTF8')::jsonb #>> '{}', convert_from(s.body, 'UTF8')::jsonb #>> '{}'
+              FROM nessy_summary s JOIN nessy_summary f ON f.id = s.folded_into
+              WHERE s.agent_type = ? AND s.agent_id = ?
+              ORDER BY s.from_turn
+              """,
+              (row, _) -> List.of(row.getString(1), row.getString(2)),
+              type.value(),
+              agentId.value())
+          .stream()
+          .filter(each -> each.getFirst().equals(fold))
+          .map(List::getLast)
+          .toList();
     }
   }
 
