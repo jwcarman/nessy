@@ -73,7 +73,8 @@
 
   <!--
     Which Pawl task is asking about a call, so that an answer that comes later can be given to it,
-    and whether its approver has put the answer off.
+    and whether its approver has put the answer off: then also when it did, and until when the
+    request stands.
     A row goes when its call is answered or given up on.
   -->
   <changeSet id="nessy-harness-create-nessy_approval_task" author="nessy">
@@ -93,6 +94,8 @@
       <column name="put_off" type="BOOLEAN" defaultValueBoolean="false">
         <constraints nullable="false"/>
       </column>
+      <column name="asked_at" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="deadline" type="TIMESTAMP WITH TIME ZONE"/>
     </createTable>
   </changeSet>
 

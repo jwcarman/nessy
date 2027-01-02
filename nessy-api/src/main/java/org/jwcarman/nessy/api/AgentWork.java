@@ -27,10 +27,14 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
  */
 public interface AgentWork {
 
-  /** What one agent is doing; an agent nobody has told anything is idle with nothing queued. */
+  /**
+   * What one agent is doing; an agent nobody has told anything is idle with nothing queued. Its
+   * waiting approvals include those of the subagents it waits for, however deep, each with the
+   * subagent's own type, id and key, which is what answers it.
+   */
   AgentStatus status(AgentType type, AgentId id);
 
-  /** The approval requests every agent is waiting on. */
+  /** The approval requests every agent is waiting on, each once, under the agent that asks. */
   List<ApprovalRequest> waitingApprovals();
 
   /** The approval requests the agents of one type are waiting on. */

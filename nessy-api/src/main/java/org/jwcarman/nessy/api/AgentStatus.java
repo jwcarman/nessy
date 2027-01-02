@@ -24,10 +24,10 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
  * What one agent is doing right now, read from what is stored about it.
  *
  * @param activity the one word for it
- * @param queued how many inputs it has been told and has not started; always zero on the direct
- *     door, which keeps no queue
+ * @param queued how many inputs it has been told and has not started
  * @param turn the turn in progress, empty when the agent is between turns or has been terminated
- * @param waitingApprovals the approval requests the agent is waiting on
+ * @param waitingApprovals the approval requests the agent is waiting on, and those of the subagents
+ *     it waits for, however deep
  * @param waitingToolCalls how many tool calls the agent has put aside and is waiting on
  */
 public record AgentStatus(
@@ -43,7 +43,10 @@ public record AgentStatus(
     IDLE,
     /** Moving: in a model call, running a tool, or about to start the next input. */
     WORKING,
-    /** Everything it has outstanding is put aside, waiting on an answer from outside. */
+    /**
+     * Everything it has outstanding waits for a person: on an approval of its own, or on a subagent
+     * somewhere below which a person is waited for.
+     */
     WAITING,
     /** Told to terminate and done; it takes nothing more. */
     TERMINATED

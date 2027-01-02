@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.TurnId;
@@ -36,6 +37,7 @@ import org.jwcarman.varve.Turn;
 final class Transcript {
 
   private static final String STOPPED = "The turn was stopped before this call had a result.";
+  private static final String NO_RESULT_YET = "This call has no result yet.";
 
   private final Contents contents;
 
@@ -44,7 +46,8 @@ final class Transcript {
   }
 
   /**
-   * These turns, in the order given, out of one query. A turn under way comes back with no result.
+   * These turns, in the order given, out of one query. A turn under way comes back with no result,
+   * and a call of it that is not done yet says so, and is not marked as failed.
    */
   Map<TurnId, Turn> read(AgentId agentId, Collection<TurnEvents> turns) {
     // All of it in one query, however many turns there are.
@@ -108,7 +111,7 @@ final class Transcript {
             AgentEvent.Terminated _ -> {}
       }
     }
-    return closed != null ? closed : open.turn();
+    return closed != null ? closed : open.underWay();
   }
 
   private static List<PayloadRef> referencedBy(List<AgentEvent> events) {
@@ -151,7 +154,7 @@ final class Transcript {
     }
 
     void asked(List<Block.ToolCallContent> content) {
-      flush();
+      finishRound();
       request = content;
     }
 
@@ -163,17 +166,24 @@ final class Transcript {
       result(callId, List.of(new Block.Text(reason)), true);
     }
 
-    Turn turn() {
-      flush();
+    /** As far as it has got, with calls that may still be at work. */
+    Turn underWay() {
+      flush(call -> ToolResult.of(call, NO_RESULT_YET));
       return turn;
     }
 
     Turn closed(Turn.Result result) {
-      return turn().ended(result);
+      finishRound();
+      return turn.ended(result);
+    }
+
+    /** Ends a round that no result can be added to any more. */
+    private void finishRound() {
+      flush(call -> ToolResult.failed(call, STOPPED));
     }
 
     /** Every call gets a result, in the order the model asked. */
-    private void flush() {
+    private void flush(Function<Block.ToolCall, ToolResult> missing) {
       if (request == null) {
         return;
       }
@@ -183,7 +193,7 @@ final class Transcript {
               .map(Block.ToolCall.class::cast)
               .map(call -> {
                 var result = results.get(CallId.of(call.id()));
-                return result == null ? ToolResult.failed(call, STOPPED) : result;
+                return result == null ? missing.apply(call) : result;
               })
               .toList();
       turn = turn.with(new Exchange(request, inOrder, List.of()));

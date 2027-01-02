@@ -174,6 +174,14 @@ final class Backlog {
     jdbc.sql("DELETE FROM nessy_backlog WHERE id = ?").param(waiting.id()).update();
   }
 
+  /** How many inputs wait for this agent's turns. */
+  int count(AgentId agentId) {
+    return jdbc.sql("SELECT count(*) FROM nessy_backlog WHERE agent_type = ? AND agent_id = ?")
+        .params(type.value(), agentId.value())
+        .query(Integer.class)
+        .single();
+  }
+
   /** Oldest first. */
   List<byte[]> all(AgentId agentId) {
     return jdbc.sql(

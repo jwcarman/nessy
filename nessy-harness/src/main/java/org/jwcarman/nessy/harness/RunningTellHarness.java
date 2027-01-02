@@ -17,6 +17,7 @@ package org.jwcarman.nessy.harness;
 
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -36,6 +37,7 @@ import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
+import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
@@ -51,6 +53,7 @@ import org.jwcarman.pawl.Recorded;
 import org.jwcarman.pawl.ReplyOutcome;
 import org.jwcarman.pawl.StateMachine;
 import org.jwcarman.varve.Block;
+import org.jwcarman.varve.Turn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -452,6 +455,77 @@ final class RunningTellHarness<I> implements TellHarness<I> {
 
   Audience audience() {
     return audience;
+  }
+
+  /** Every turn of an agent, oldest first, the one under way included. */
+  List<Turn> turns(AgentId agentId) {
+    var turns = TurnEvents.split(events(agentId));
+    return List.copyOf(new Transcript(contents).read(agentId, turns).values());
+  }
+
+  /** How many inputs wait behind the turn under way. */
+  int queued(AgentId agentId) {
+    return backlog.count(agentId);
+  }
+
+  ApprovalTasks approvals() {
+    return approvals;
+  }
+
+  /**
+   * The requests that these rows stand for, if the agent, as it is in {@code state}, still waits
+   * for them. One that cannot be read is logged and left out.
+   *
+   * @param state read after the rows were, so that it is no older than they are
+   */
+  List<ApprovalRequest> requests(
+      AgentId agentId, AgentState state, List<ApprovalTasks.PutOff> rows) {
+    if (rows.isEmpty() || !(state instanceof AgentState.AwaitingActions awaiting)) {
+      return List.of();
+    }
+    var events = events(agentId);
+    List<ApprovalRequest> requests = new ArrayList<>();
+    for (ApprovalTasks.PutOff row : rows) {
+      for (OutstandingAction call : awaiting.outstanding().values()) {
+        if (call.idempotencyKey().equals(row.key())
+            && call.phase() == OutstandingAction.Phase.AWAITING_APPROVAL) {
+          request(events, awaiting, call, row).ifPresent(requests::add);
+        }
+      }
+    }
+    return requests;
+  }
+
+  private Optional<ApprovalRequest> request(
+      List<AgentEvent> events,
+      AgentState.AwaitingActions awaiting,
+      OutstandingAction call,
+      ApprovalTasks.PutOff row) {
+    var agentId = row.agentId();
+    try {
+      var asked = AgentTasks.asked(events, contents, agentId, awaiting.requestSeq(), call.callId());
+      return Optional.of(
+          new ApprovalRequest(
+              type,
+              agentId,
+              awaiting.turn(),
+              call.callId(),
+              row.key(),
+              call.toolName(),
+              asked.call().arguments(),
+              asked.action(),
+              row.askedAt(),
+              row.deadline(),
+              row.evidence()));
+    } catch (RuntimeException e) {
+      // Only the kind of failure: its message may quote the arguments.
+      LOG.warn(
+          "{}/{}: a waiting approval cannot be read and is not listed ({})",
+          type.value(),
+          agentId.value(),
+          e.getClass().getName());
+      return Optional.empty();
+    }
   }
 
   <F> Knowledge<F> knowledge(AgentId agentId, Class<F> factType) {

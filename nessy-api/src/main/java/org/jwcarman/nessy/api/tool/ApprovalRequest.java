@@ -66,13 +66,12 @@ import tools.jackson.databind.node.ObjectNode;
  * @param turn the turn this call belongs to, which is the seq of the input that opened it; to tell
  *     one call from another, use {@code idempotencyKey}, not this with {@code callId}
  * @param callId which call within that turn, by the id the model gave it
- * @param idempotencyKey the call's own key, the same here as on the {@link ToolCallRequest} that
- *     runs it, and on every ask of it -- see {@link IdempotencyKey}
+ * @param idempotencyKey the call's own key, the same on every ask of it -- see {@link
+ *     IdempotencyKey}
  * @param toolName what the model asked for
  * @param arguments what it asked for, as the model wrote it -- unparsed, and shown rather than
  *     trusted
- * @param action what will actually happen if this is approved, in words a person can consent to;
- *     the binding's action stringifier ({@link ToolConfig#action}) produced it
+ * @param action what will actually happen if this is approved, in words a person can consent to
  * @param askedAt when the approver was asked, for dwell time on an approvals page: on the request
  *     the approver is handed, the instant it was asked on this attempt; on one rebuilt from stored
  *     values by {@link org.jwcarman.nessy.api.AgentWork}, when the deferral was recorded

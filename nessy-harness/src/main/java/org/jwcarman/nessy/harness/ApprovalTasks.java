@@ -15,6 +15,12 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.jwcarman.codec.Codec;
@@ -36,6 +42,20 @@ final class ApprovalTasks {
 
   /** What was saved of a call that is still to be decided. */
   record Asking(String taskId, ObjectNode evidence) {}
+
+  /** A call that its approver has put off, and that is not out of time. */
+  record PutOff(
+      AgentId agentId,
+      IdempotencyKey key,
+      Instant askedAt,
+      Instant deadline,
+      ObjectNode evidence) {}
+
+  private static final String SELECT_PUT_OFF =
+      """
+      SELECT agent_id, idempotency_key, asked_at, deadline, evidence FROM nessy_approval_task
+      WHERE agent_type = ? AND put_off AND deadline > ?
+      """;
 
   private final JdbcClient jdbc;
   private final AgentType type;
@@ -75,17 +95,50 @@ final class ApprovalTasks {
   /**
    * Marks the call as put off by its approver, and says whether there was a call to mark. A call
    * that was answered has no row.
+   *
+   * @param askedAt when it was put off, which the first mark of a call keeps
+   * @param deadline when the request stops standing
    */
-  boolean putOff(AgentId agentId, IdempotencyKey key) {
+  boolean putOff(AgentId agentId, IdempotencyKey key, Instant askedAt, Instant deadline) {
     return transactions.execute(status ->
         jdbc.sql(
                     """
-                    UPDATE nessy_approval_task SET put_off = TRUE
+                    UPDATE nessy_approval_task
+                    SET put_off = TRUE, asked_at = COALESCE(asked_at, ?), deadline = ?
                     WHERE agent_type = ? AND agent_id = ? AND idempotency_key = ?
                     """)
-                .params(type.value(), agentId.value(), key.value())
+                .params(atUtc(askedAt), atUtc(deadline), type.value(), agentId.value(), key.value())
                 .update()
             > 0);
+  }
+
+  /** The calls of every agent of this type that wait for a person. */
+  List<PutOff> putOff(Instant now) {
+    return jdbc.sql(SELECT_PUT_OFF)
+        .params(type.value(), atUtc(now))
+        .query((row, n) -> putOffOf(row))
+        .list();
+  }
+
+  /** The calls of this agent that wait for a person. */
+  List<PutOff> putOff(AgentId agentId, Instant now) {
+    return jdbc.sql(SELECT_PUT_OFF + " AND agent_id = ?")
+        .params(type.value(), atUtc(now), agentId.value())
+        .query((row, n) -> putOffOf(row))
+        .list();
+  }
+
+  private static PutOff putOffOf(ResultSet row) throws SQLException {
+    return new PutOff(
+        new AgentId(row.getObject("agent_id", UUID.class)),
+        IdempotencyKey.of(row.getObject("idempotency_key", UUID.class)),
+        row.getObject("asked_at", OffsetDateTime.class).toInstant(),
+        row.getObject("deadline", OffsetDateTime.class).toInstant(),
+        EVIDENCE.decode(row.getBytes("evidence")));
+  }
+
+  private static OffsetDateTime atUtc(Instant instant) {
+    return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
   }
 
   Optional<Asking> find(AgentId agentId, IdempotencyKey key) {

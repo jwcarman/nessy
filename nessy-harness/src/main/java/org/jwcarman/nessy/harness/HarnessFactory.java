@@ -26,11 +26,13 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.AgentWork;
 import org.jwcarman.pawl.Pawl;
 import org.jwcarman.pawl.StateMachine;
 import org.jwcarman.pawl.postgres.PostgresBackend;
 import org.jwcarman.varve.Schema;
 import org.jwcarman.varve.ToolDescriptor;
+import org.jwcarman.varve.Turn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -54,6 +56,7 @@ public final class HarnessFactory implements AutoCloseable {
   private final Map<AgentType, RunningTellHarness<?>> harnesses = new ConcurrentHashMap<>();
   private final List<RunningSubagentHarness<?, ?>> subagents = new ArrayList<>();
   private final Replies replies = new HarnessReplies(harnesses);
+  private final AgentWork work = new StoredAgentWork(harnesses);
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transactions;
   private final Pawl pawl;
@@ -367,11 +370,42 @@ public final class HarnessFactory implements AutoCloseable {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(factType, "factType");
+    return require(harnesses, type).knowledge(agentId, factType);
+  }
+
+  /**
+   * Every turn of an agent, oldest first. The one under way is the last, and has no result yet; a
+   * call of it that is not done says so, and is not marked as failed. An agent that nobody told has
+   * none. Reading takes no lock, so it may be a step behind an agent that is moving.
+   *
+   * @throws IllegalArgumentException if this factory has no harness of the type
+   */
+  public List<Turn> turns(AgentType type, AgentId agentId) {
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(agentId, "agentId");
+    return require(harnesses, type).turns(agentId);
+  }
+
+  /**
+   * What the agents of this factory are doing, and what waits for a person. It knows the types that
+   * this factory has a harness for, and no others: asking about another type is refused with an
+   * {@link IllegalArgumentException}. The status of an agent has the waiting approvals of its
+   * subagents too, however deep, each to be answered with its own type, id and key.
+   */
+  public AgentWork work() {
+    return work;
+  }
+
+  /**
+   * @throws IllegalArgumentException if there is no harness of the type
+   */
+  static RunningTellHarness<?> require(
+      Map<AgentType, RunningTellHarness<?>> harnesses, AgentType type) {
     var harness = harnesses.get(type);
     if (harness == null) {
       throw new IllegalArgumentException("there is no harness for " + type.value());
     }
-    return harness.knowledge(agentId, factType);
+    return harness;
   }
 
   /** Where the answers that come later are given. */

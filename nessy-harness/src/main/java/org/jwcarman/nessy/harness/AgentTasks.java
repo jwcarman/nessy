@@ -728,7 +728,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       // If it was answered while the approver was at work, Pawl has dropped the task and this.
       case Awaited.Deferred<ApprovalResult>() -> {
         // A call answered while its approver was at work has no row, and is not said to wait.
-        if (approvals.putOff(agentId, key)) {
+        if (approvals.putOff(agentId, key, Instant.now(), context.deadline())) {
           audience.tellAfterCommit(
               agentId,
               () ->
@@ -905,11 +905,17 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   }
 
   /** A call the model asked for, and the line that says what it would do. */
-  private record Asked(Block.ToolCall call, String action) {}
+  record Asked(Block.ToolCall call, String action) {}
 
   private Asked find(AgentId agentId, Seq requestSeq, CallId callId) {
+    return asked(events(agentId), contents, agentId, requestSeq, callId);
+  }
+
+  /** The call with this id of the request at {@code requestSeq}, out of the agent's events. */
+  static Asked asked(
+      List<AgentEvent> events, Contents contents, AgentId agentId, Seq requestSeq, CallId callId) {
     var requested =
-        events(agentId).stream()
+        events.stream()
             .filter(AgentEvent.ActionsRequested.class::isInstance)
             .map(AgentEvent.ActionsRequested.class::cast)
             .filter(event -> event.seq().equals(requestSeq))
