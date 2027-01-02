@@ -109,8 +109,10 @@ for good, because the server answered with something other than an event stream,
 or if the state read fails, the page opens a new stream after three seconds.
 
 **The address names the conversation.** Back, Forward or an edited address open
-the conversation it names, with what you had typed for it. An address that names
-no conversation is put back to the one on screen.
+the conversation it names, with what you had typed and attached for it. An address
+that names no conversation is put back to the one on screen. If a message fails to
+send after you have moved to another conversation, its text and files go back to
+the box of its own conversation.
 
 **Two tabs on one conversation** show the same thing. The tab that did not send a
 message draws it from the state when its turn starts, and a card answered in one
@@ -153,7 +155,8 @@ conversation stays as it is, and opening its address again shows it.
 
 **Attaching files.** The paperclip beside the message box picks images or documents. The chosen
 files are listed by name above the box, each with a button to remove it, and are sent with the next
-message and then cleared. The page refuses a file over 10 MB, before it is sent, and says which.
+message and then cleared. Until then they stay with the conversation they were
+attached in, as typed text does, but a reload drops them. The page refuses a file over 10 MB, before it is sent, and says which.
 
 **Answers are formatted.** Answers are rendered as Markdown by markdown-it,
 with raw HTML off. Headings, lists, quotes, links, tables and code blocks are

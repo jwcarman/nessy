@@ -3,10 +3,11 @@
 // A message is accepted at once (202, empty body) and answered later: the agent works on its own
 // threads, and what it does arrives on the stream as events, each naming its turn: the words and
 // the thinking as the model writes them, the tools it calls, whether each call failed. An event of
-// a call has the call's id. An event carries no more than that. What was said, how a turn ended and what is waiting for a person are
-// read from the server's state: when the page opens, when a turn starts or ends, and when a call
-// asks for approval or is over. A message sent while the agent is still working is accepted too;
-// the agent is given everything that arrived meanwhile together, as one message.
+// a call has the call's id and its tool's name; a model may use an id twice in a turn. An event
+// carries no more than that. What was said, how a turn ended and what is waiting for a person are
+// read from the server's state: each time the stream opens, when a turn starts or ends, and when a
+// call asks for approval or is over. A message sent while the agent is still working is accepted
+// too; the agent is given everything that arrived meanwhile together, as one message.
 //
 // The listening is the part worth reading. The stream is NOT the response to the message you
 // sent -- it is a standing subscription to one agent, held for as long as the tab is. A turn
@@ -309,10 +310,11 @@ function requestName(line) {
   return line.textContent.slice(2).split(":")[0].trim();
 }
 
-// Groups a run of lines into calls: each request with the lines that answer it. A note on a
-// decision, and an outcome ("name done" or "name failed" in the page's own words, or the tool's
-// result as the story has it), answers the request with its call id: the earliest that has none,
-// since a model may use an id again later in a turn.
+// Groups a run of lines into calls: each request with the lines that answer it. An outcome ("name
+// done" or "name failed" in the page's own words, or the tool's result as the story has it) answers
+// the request with its call id, and a note on a decision the request with its call id and its
+// tool's name: in each case the earliest that has none, since a model may use an id again later in
+// a turn.
 function callsAmong(lines) {
   const calls = [];
   for (const line of lines) {
@@ -324,7 +326,12 @@ function callsAmong(lines) {
     const isNote = line.classList.contains("system") && line.dataset.tool !== undefined;
     if (!isNote && !line.classList.contains("tool")) continue;
     const part = isNote ? "note" : "outcome";
-    const asked = calls.find((call) => call.id === line.dataset.call && call[part] === null);
+    const asked = calls.find(
+      (call) =>
+        call.id === line.dataset.call &&
+        (!isNote || call.name === line.dataset.tool) &&
+        call[part] === null,
+    );
     if (asked !== undefined) asked[part] = line;
   }
   return calls;
@@ -758,7 +765,7 @@ function takeTyped(userText) {
 
 // Draws one turn from the story, in place of whatever the page shows of it: its own lines, and
 // the typed lines its user line now shows when that line is not on screen yet. The page's notes
-// on a decision stay, each directly after the story's request line for its tool.
+// on a decision stay, each directly after the story's request line for its call.
 function drawTurn(turn, story) {
   if (story.length === 0) return;
   const shown = linesOf(turn);
@@ -790,19 +797,23 @@ function drawTurn(turn, story) {
   drawSteps(turn);
 }
 
-// Puts each note on a decision after the request line of its call, in the order the notes were
-// written; a second note for the same call id goes after the next such line. A note with no request
-// line to follow goes last.
+// Puts each note on a decision after the request line of its call, the one with the note's call id
+// and tool name, in the order the notes were written; a second note for the same two goes after
+// the next such line. A note with no request line to follow goes last.
 function placeNotes(lines, notes) {
   const next = new Map();
   for (const note of notes) {
-    const call = note.dataset.call;
-    const from = next.get(call) ?? 0;
-    const at = lines.findIndex((line, i) => i >= from && isRequest(line) && line.dataset.call === call);
+    const { call, tool } = note.dataset;
+    const key = JSON.stringify([call, tool]);
+    const from = next.get(key) ?? 0;
+    const at = lines.findIndex(
+      (line, i) =>
+        i >= from && isRequest(line) && line.dataset.call === call && requestName(line) === tool,
+    );
     let index = at === -1 ? lines.length : at + 1;
     while (index < lines.length && lines[index].dataset.tool !== undefined) index++;
     lines.splice(index, 0, note);
-    next.set(call, index + 1);
+    next.set(key, index + 1);
   }
 }
 
@@ -888,7 +899,14 @@ function say(text) {
 // watched all of it. One turn's end may be heard after the next one's start, and the next turn's
 // live lines are then left alone.
 async function ended(turn) {
-  if (drawnTurns.has(turn)) return;
+  if (drawnTurns.has(turn)) {
+    // Its lines are on screen already. The cards and the working line may still be older than the
+    // end of it.
+    const state = await readState();
+    drawCards(state.approvals);
+    setWorking(state.working);
+    return;
+  }
   if (live.turn !== null && live.turn !== turn) {
     const state = await readState();
     redrawTurn(turn, state);
@@ -1040,8 +1058,21 @@ function reopenLater(source) {
 // the page with FileReader.readAsDataURL, which gives "data:<type>;base64,<data>", and that is
 // split at the comma. The page refuses one over 10 MB before it is read and says so; the server
 // refuses what its media type or name cannot carry, with a 400.
+//
+// The list is the one of the conversation on screen. Each conversation has its own, which stays
+// with it, in this page's memory, when Back or a changed address opens another; New chat takes the
+// list along, as it does what is typed.
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 let attachments = [];
+// The lists of the conversations that are not on screen.
+const filesElsewhere = new Map();
+
+// The list of one conversation, the one on screen or another.
+function filesOf(id) {
+  if (id === agentId) return attachments;
+  if (!filesElsewhere.has(id)) filesElsewhere.set(id, []);
+  return filesElsewhere.get(id);
+}
 
 function readAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -1062,7 +1093,7 @@ function showAttachments() {
       remove.textContent = "×";
       remove.setAttribute("aria-label", `Remove ${file.name}`);
       remove.addEventListener("click", () => {
-        attachments = attachments.filter((other) => other !== file);
+        attachments.splice(attachments.indexOf(file), 1);
         showAttachments();
         focusBox();
       });
@@ -1079,6 +1110,8 @@ function sayAboutAttachments(message) {
 }
 
 async function attach(files) {
+  // The list they were chosen for, which a file read later still goes to.
+  const chosenFor = attachments;
   const refused = [];
   for (const file of files) {
     if (file.size > MAX_ATTACHMENT_BYTES) {
@@ -1089,7 +1122,7 @@ async function attach(files) {
       const url = await readAsDataUrl(file);
       const comma = url.indexOf(",");
       const header = url.slice(5, comma).split(";")[0];
-      attachments.push({
+      chosenFor.push({
         name: file.name,
         mediaType: file.type || header || "application/octet-stream",
         data: url.slice(comma + 1),
@@ -1126,8 +1159,7 @@ async function send(event) {
   event.preventDefault();
   const text = textInput.value.trim();
   if (!text) return;
-  const sent = attachments;
-  attachments = [];
+  const sent = attachments.splice(0);
   showAttachments();
   sayAboutAttachments("");
   textInput.value = "";
@@ -1136,6 +1168,7 @@ async function send(event) {
   fitBox();
   focusBox(form);
   const mine = generation;
+  const to = agentId;
   // Drawn as typed, and pending until a turn takes it up. After a reload the story shows what the
   // agent was given, and messages sent while it was busy are one line there, joined. Sending
   // brings the view back to the newest line.
@@ -1162,19 +1195,22 @@ async function send(event) {
   } catch (networkError) {
     response = null;
   }
-  if (mine !== generation || (response !== null && response.ok)) return;
-  // Not accepted, so no turn will take it up. Its files go back on the list, ahead of any chosen
-  // meanwhile, so the next send carries them, or a refused one can be removed first.
-  pendingTyped = pendingTyped.filter((line) => line !== typed);
-  attachments = sent.concat(attachments);
-  showAttachments();
-  appendLine(
-    "system",
+  if (response !== null && response.ok) return;
+  const why =
     response !== null && response.status === 400
       ? "that message was refused: " + (await refusal(response))
-      : "that message did not go through",
-    null,
-  );
+      : "that message did not go through";
+  // Not accepted, so no turn will take it up. Its files go back on its conversation's list, ahead
+  // of any chosen meanwhile, so the next send carries them, or a refused one can be removed first.
+  filesOf(to).unshift(...sent);
+  showAttachments();
+  if (mine !== generation) {
+    // Its line went with the screen it was drawn on, so the text goes back to be sent again.
+    giveBack(to, text);
+    return;
+  }
+  pendingTyped = pendingTyped.filter((line) => line !== typed);
+  appendLine("system", why, null);
 }
 
 // A card: what will be done, the tool, the arguments, and the two answers.
@@ -1248,8 +1284,8 @@ async function decide(card, decision, div) {
     return;
   }
   if (response.status === 202) {
-    // A note on the turn the card was asked in, which stays after that turn's request line for
-    // the tool when the turn is drawn again from the state.
+    // A note on the turn the card was asked in, which stays after the request line of its call
+    // when the turn is drawn again from the state.
     const said = decision === "approve" ? "you approved it" : "you denied it";
     const note = appendLine("system", said, card.turn);
     note.dataset.tool = card.tool;
@@ -1298,7 +1334,7 @@ function startNewChat() {
 }
 
 // Back, Forward or an edited address: the page opens the conversation the address names, with what
-// was typed for it. A change the page made itself names the conversation already open. An address
+// was typed and attached for it. A change the page made itself names the conversation already open. An address
 // that names none is put right, without a new history entry.
 window.addEventListener("hashchange", () => {
   const id = location.hash.slice(1);
@@ -1307,8 +1343,13 @@ window.addEventListener("hashchange", () => {
     history.replaceState(null, "", "#" + agentId);
     return;
   }
+  filesElsewhere.set(agentId, attachments);
   openConversation(id);
   restoreDraft();
+  attachments = filesElsewhere.get(id) ?? [];
+  filesElsewhere.delete(id);
+  sayAboutAttachments("");
+  showAttachments();
 });
 
 // The message box. Enter sends and Shift+Enter starts a new line. The box grows with what is typed,
@@ -1340,8 +1381,8 @@ function fitBox() {
 // What is typed and not sent yet is kept for this tab, per conversation, so a reload does not lose
 // it. Storage may be missing or refuse (a private window, blocked site data); the page works
 // without it, and the draft is then not kept.
-function draftKey() {
-  return "draft:" + agentId;
+function draftKey(id = agentId) {
+  return "draft:" + id;
 }
 
 function saveDraft() {
@@ -1368,6 +1409,24 @@ function restoreDraft() {
     textInput.value = "";
   }
   fitBox();
+}
+
+// Puts a message that did not go through back in the draft of its own conversation, ahead of what
+// has been typed there since.
+function giveBack(id, text) {
+  const ahead = (typed) => (typed ? text + "\n\n" + typed : text);
+  if (id === agentId) {
+    recall = null;
+    textInput.value = ahead(textInput.value);
+    fitBox();
+    saveDraft();
+    return;
+  }
+  try {
+    sessionStorage.setItem(draftKey(id), ahead(sessionStorage.getItem(draftKey(id))));
+  } catch (unavailable) {
+    // Not kept.
+  }
 }
 
 // What the person said in this conversation, newest first, as the screen shows it. Lines sent
