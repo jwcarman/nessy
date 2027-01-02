@@ -17,6 +17,7 @@ package org.jwcarman.nessy.harness;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Stringifier;
 import org.jwcarman.nessy.api.Truncator;
@@ -30,7 +31,7 @@ import org.slf4j.LoggerFactory;
  * characters; the input's simple class name when it did not, when the stringifier throws, and when
  * it returns null or a blank string (the full class name for a class with no simple name, such as
  * an anonymous one). A label never fails a turn, so a stringifier that gives no label is told as a
- * warning naming the agent type, and the turn goes on. An application that gave none has chosen the
+ * warning naming the agent, and the turn goes on. An application that gave none has chosen the
  * default, and is not warned.
  *
  * @param <I> what a caller hands in
@@ -52,8 +53,8 @@ final class InputLabels<I> {
             .map(label -> label.dropTail(LABEL_CAP));
   }
 
-  /** The label for {@code input}, never null and never blank. */
-  String of(I input) {
+  /** The label for {@code input}, which is for this agent, never null and never blank. */
+  String of(AgentId agentId, I input) {
     if (configured.isPresent()) {
       try {
         String label = configured.get().stringify(input);
@@ -61,11 +62,15 @@ final class InputLabels<I> {
           return label;
         }
         LOG.warn(
-            "[{}] the input label is null or blank; the input's class name is used",
-            agentType.value());
+            "{}/{}: the input label is null or blank; the input's class name is used",
+            agentType.value(),
+            agentId.value());
       } catch (RuntimeException e) {
         LOG.warn(
-            "[{}] the input label failed; the input's class name is used", agentType.value(), e);
+            "{}/{}: the input label failed; the input's class name is used",
+            agentType.value(),
+            agentId.value(),
+            e);
       }
     }
     return classNamed(input.getClass());

@@ -18,9 +18,14 @@ package org.jwcarman.nessy.approval.policy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -34,6 +39,7 @@ import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.api.tool.ToolName;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -268,6 +274,96 @@ class PolicyApproverTest {
       registry.put("sneaky", r -> Awaited.ready(ApprovalResult.approved()));
 
       assertThat(denialOf(gate.approve(asking()))).contains("sneaky", "not registered");
+    }
+  }
+
+  @Nested
+  @DisplayName("saying that the gate broke")
+  class Lines {
+
+    private final Logger logger = (Logger) LoggerFactory.getLogger(PolicyApprover.class);
+    private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
+
+    @BeforeEach
+    void listen() {
+      logged.start();
+      logger.addAppender(logged);
+    }
+
+    @AfterEach
+    void forget() {
+      logger.detachAppender(logged);
+    }
+
+    private void names_the_call(PolicyEngine engine, Map<String, Approver> delegates) {
+      ApprovalRequest request = asking();
+
+      new PolicyApprover(engine, delegates).approve(request);
+
+      assertThat(logged.list)
+          .singleElement()
+          .satisfies(line ->
+              assertThat(line.getFormattedMessage())
+                  .contains("watchman", request.agentId().value().toString(), "prune_images"));
+    }
+
+    @Test
+    void an_engine_that_throws() {
+      names_the_call(
+          request -> {
+            throw new IllegalStateException("down");
+          },
+          Map.of());
+    }
+
+    @Test
+    void an_engine_with_no_verdict() {
+      names_the_call(request -> null, Map.of());
+    }
+
+    @Test
+    void a_delegate_that_is_not_registered() {
+      names_the_call(request -> new Verdict.Delegate("nobody", none()), Map.of());
+    }
+
+    @Test
+    void a_delegation_that_goes_too_deep() {
+      Approver again =
+          PolicyApprover.of(policy ->
+              policy
+                  .engine(request -> new Verdict.Delegate("again", none()))
+                  .delegate("again", request -> null));
+      ApprovalRequest request = asking();
+      request.evidence(PolicyApprover.DEPTH, JsonNodeFactory.instance.numberNode(100));
+
+      again.approve(request);
+
+      assertThat(logged.list)
+          .singleElement()
+          .satisfies(line ->
+              assertThat(line.getFormattedMessage())
+                  .contains("watchman", request.agentId().value().toString(), "prune_images"));
+    }
+
+    @Test
+    void a_delegate_with_no_answer() {
+      names_the_call(
+          request -> new Verdict.Delegate("humans", none()), Map.of("humans", request -> null));
+    }
+
+    @Test
+    void a_delegate_that_throws() {
+      names_the_call(
+          request -> new Verdict.Delegate("humans", none()),
+          Map.of(
+              "humans",
+              request -> {
+                throw new IllegalStateException("down");
+              }));
+    }
+
+    private ObjectNode none() {
+      return JsonNodeFactory.instance.objectNode();
     }
   }
 }

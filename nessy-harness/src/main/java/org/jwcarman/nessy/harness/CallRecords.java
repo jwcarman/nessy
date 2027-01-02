@@ -36,6 +36,7 @@ import org.jwcarman.varve.ToolChoice;
 import org.jwcarman.varve.ToolDescriptor;
 import org.jwcarman.varve.Turn;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -115,7 +116,7 @@ final class CallRecords {
       var from = run.turns().from();
       run.instead()
           .ifPresentOrElse(
-              ref -> shown.add(new ShownPast.Shown(from, turn(documents.get(ref)), true)),
+              ref -> shown.add(new ShownPast.Shown(from, turn(from, documents.get(ref)), true)),
               () ->
                   handedOn
                       .subMap(from, true, run.turns().through(), true)
@@ -150,8 +151,18 @@ final class CallRecords {
         .toList();
   }
 
-  private static Turn turn(JsonNode document) {
-    return StoredJson.MAPPER.treeToValue(document, Turn.class);
+  private static Turn turn(TurnId id, JsonNode document) {
+    try {
+      return StoredJson.MAPPER.treeToValue(document, Turn.class);
+    } catch (JacksonException e) {
+      // Without the cause, which quotes what was stored.
+      throw new IllegalStateException(
+          "what was shown in place of turn "
+              + id.value()
+              + " cannot be read ("
+              + e.getClass().getSimpleName()
+              + ")");
+    }
   }
 
   private List<ShownTurns> runs(AgentId agentId, ShownPast past, List<TurnEvents> turns) {

@@ -28,7 +28,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jwcarman.codec.Codec;
-import org.jwcarman.codec.CodecException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.BacklogPolicy;
@@ -563,8 +562,9 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       return;
     }
     var kind = failure.getClass().getName();
-    // A codec's failure can quote what was stored, so of that only its kind is logged.
-    var thrown = failure instanceof CodecException ? null : failure;
+    var codec = Failures.codec(failure);
+    var thrown = codec.isPresent() ? null : failure;
+    var said = codec.map(e -> kind + ": " + e.getMessage()).orElse(kind);
     machine.tell(
         agentId.value().toString(),
         new AgentCommand.CompleteInference(
@@ -585,7 +585,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                     + " as failed",
                 type.value(),
                 agentId.value(),
-                kind,
+                said,
                 turn.value()));
   }
 
@@ -605,7 +605,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
 
   private Start start(AgentId agentId, TurnId turn, Backlog.Waiting front) {
     I input = codec.decode(front.input());
-    return new Start(content(input), labels.of(input), knowledge.fromInput(agentId, turn, input));
+    return new Start(
+        content(input), labels.of(agentId, input), knowledge.fromInput(agentId, turn, input));
   }
 
   private List<Block.InputContent> content(I input) {

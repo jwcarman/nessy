@@ -435,6 +435,29 @@ class AudienceTest {
         });
   }
 
+  @Test
+  void what_a_codec_says_of_an_event_it_cannot_read_for_is_logged_without_its_causes() {
+    try (var audience = started(List.of((agentId, event) -> {}))) {
+      audience.tellAfterCommit(
+          AGENT,
+          () -> {
+            throw new IllegalStateException(
+                "wrapped: a secret",
+                new InvalidPayloadException(
+                    "the key of kms-7 is gone", new IllegalStateException("a secret")));
+          });
+    }
+
+    assertThat(loud())
+        .singleElement()
+        .satisfies(event -> {
+          assertThat(event.getFormattedMessage())
+              .contains("the key of kms-7 is gone")
+              .doesNotContain("a secret");
+          assertThat(event.getThrowableProxy()).isNull();
+        });
+  }
+
   private static Audience owning(List<TurnListener> own) {
     var audience = new Audience(TYPE, List.of(), own);
     audience.start();

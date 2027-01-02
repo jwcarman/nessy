@@ -644,6 +644,30 @@ class SummarizedHistoryTest {
     }
 
     @Test
+    void what_a_codec_says_of_a_turn_it_cannot_read_is_logged_without_its_causes() {
+      var turns = new ArrayList<>(past.turns());
+      turns.set(
+          4,
+          new Pasts.Watched(
+              turns.get(4),
+              () -> {
+                throw new IllegalStateException(
+                    "wrapped: the-secret",
+                    new InvalidPayloadException(
+                        "the key of kms-7 is gone", new IllegalStateException("the-secret")));
+              }));
+
+      afterTurn(history, past.with(turns));
+
+      assertThat(logged(Level.WARN))
+          .singleElement()
+          .asString()
+          .contains("the key of kms-7 is gone")
+          .doesNotContain("the-secret");
+      assertThat(thrown()).isEmpty();
+    }
+
+    @Test
     void a_fold_that_fails_is_warned_of_as_the_fold() {
       notes.fold =
           older -> {

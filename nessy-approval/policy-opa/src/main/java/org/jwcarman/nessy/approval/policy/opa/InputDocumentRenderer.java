@@ -16,6 +16,8 @@
 package org.jwcarman.nessy.approval.policy.opa;
 
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -42,6 +44,15 @@ public interface InputDocumentRenderer {
 
   ObjectNode render(ApprovalRequest request);
 
+  private static JsonNode arguments(ObjectMapper mapper, ApprovalRequest request) {
+    try {
+      return mapper.readTree(request.arguments());
+    } catch (JacksonException _) {
+      // Without the cause, which quotes the arguments.
+      throw new IllegalArgumentException("the arguments of the call are not JSON");
+    }
+  }
+
   /** Everything a rule could reasonably judge on, flat, and no more. */
   static InputDocumentRenderer standard(ObjectMapper mapper) {
     return request -> {
@@ -54,7 +65,7 @@ public interface InputDocumentRenderer {
       input.put(ACTION_FIELD, request.action());
       input.put("askedAt", request.askedAt().toString());
       // Arguments travel as JSON text; a policy wants a document it can walk, not a string.
-      input.set("arguments", mapper.readTree(request.arguments()));
+      input.set("arguments", arguments(mapper, request));
       input.set("evidence", request.evidence());
       return input;
     };
@@ -90,7 +101,7 @@ public interface InputDocumentRenderer {
 
       ObjectNode action = input.putObject(ACTION_FIELD);
       action.put("name", "call");
-      action.putObject("properties").set("arguments", mapper.readTree(request.arguments()));
+      action.putObject("properties").set("arguments", arguments(mapper, request));
 
       ObjectNode context = input.putObject("context");
       context.put(ACTION_FIELD, request.action());

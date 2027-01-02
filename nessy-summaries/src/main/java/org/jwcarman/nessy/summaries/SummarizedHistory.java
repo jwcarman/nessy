@@ -71,6 +71,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public final class SummarizedHistory {
 
+  /** How far down the causes of a failure are looked at. */
+  private static final int CAUSES = 32;
+
   private static final Logger LOG = LoggerFactory.getLogger(SummarizedHistory.class);
 
   private static final int USUAL_LIMIT = 100_000;
@@ -264,19 +267,28 @@ public final class SummarizedHistory {
     }
   }
 
-  /** A codec's failure can quote what was stored, so of that only its kind is logged. */
+  /**
+   * The causes of a codec's failure can quote what was stored, so where one is among the causes,
+   * only what it says itself is logged.
+   */
   private static void failed(PastTurns past, String what, Exception e) {
     if (e instanceof InterruptedException) {
       Thread.currentThread().interrupt();
     }
+    var codec =
+        Stream.iterate((Throwable) e, Objects::nonNull, Throwable::getCause)
+            .limit(CAUSES)
+            .filter(CodecException.class::isInstance)
+            .findFirst();
+    var kind = e.getClass().getName();
     LOG.atWarn()
-        .setCause(e instanceof CodecException ? null : e)
+        .setCause(codec.isPresent() ? null : e)
         .log(
             "{}/{}: {}: {}",
             past.agentType().value(),
             past.agentId().value(),
             what,
-            e.getClass().getName());
+            codec.map(failed -> kind + ": " + failed.getMessage()).orElse(kind));
   }
 
   private static Writing.Text checked(Writing.Text written) {

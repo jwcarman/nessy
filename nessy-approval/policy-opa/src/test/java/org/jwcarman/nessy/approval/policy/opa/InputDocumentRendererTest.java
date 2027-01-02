@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.approval.policy.opa;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -38,6 +39,10 @@ class InputDocumentRendererTest {
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
   private static ApprovalRequest asking() {
+    return asking("{}");
+  }
+
+  private static ApprovalRequest asking(String arguments) {
     Instant asked = Instant.parse("2026-09-02T12:00:00Z");
     return new ApprovalRequest(
             new AgentType("ops"),
@@ -46,7 +51,7 @@ class InputDocumentRendererTest {
             new CallId("call-1"),
             IdempotencyKey.of(UUID.fromString("01999999-0000-7000-8000-000000000001")),
             new ToolName("prune_images"),
-            "{}",
+            arguments,
             "docker image prune -af",
             asked,
             asked.plusSeconds(3600))
@@ -65,5 +70,17 @@ class InputDocumentRendererTest {
     var input = InputDocumentRenderer.authzen(MAPPER).render(asking());
 
     assertThat(input.at("/context/evidence/risk").asString()).isEqualTo("HIGH");
+  }
+
+  @Test
+  void arguments_that_are_not_json_are_refused_without_being_quoted() {
+    var renderer = InputDocumentRenderer.authzen(MAPPER);
+    var request = asking("{\"to\":SECRET}");
+
+    assertThatThrownBy(() -> renderer.render(request))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("not JSON")
+        .hasMessageNotContaining("SECRET")
+        .hasNoCause();
   }
 }

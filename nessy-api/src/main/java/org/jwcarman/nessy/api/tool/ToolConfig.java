@@ -64,10 +64,10 @@ public interface ToolConfig<I> {
    * because a {@link Tool} already has a description and it means something else: what the tool IS,
    * written for the model. This is what one call, with these arguments, would actually do.
    *
-   * <p>Four readers, none of them the model that made the call: an approvals page, where a person
+   * <p>Three readers, none of them the model that made the call: an approvals page, where a person
    * cannot consent to {@code {"customer_id":"cus_8823","op":"purge"}} but can consent to
-   * "permanently delete Acme Corp's record"; a UI narrating tool use; a log line; and the model
-   * that summarises a chapter, which reads the line stored in the event.
+   * "permanently delete Acme Corp's record"; a UI narrating tool use; and the model that summarises
+   * a chapter, which reads the line stored in the event.
    *
    * <p>Defaults to the input's own {@code toString()}, which reads well for a record and badly for
    * anything else. It prints every component, so a field holding a credential or a customer's email

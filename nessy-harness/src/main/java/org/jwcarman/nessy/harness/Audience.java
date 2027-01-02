@@ -28,7 +28,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
-import org.jwcarman.codec.CodecException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -219,15 +218,16 @@ final class Audience implements AutoCloseable {
     try {
       voice(agentId).tell(event.get());
     } catch (RuntimeException e) {
-      // Listeners watch, and nothing depends on them. A codec's failure can quote what was
-      // stored, so of that only its kind is logged.
+      // Listeners watch, and nothing depends on them.
+      var codec = Failures.codec(e);
+      var kind = e.getClass().getName();
       LOG.atWarn()
-          .setCause(e instanceof CodecException ? null : e)
+          .setCause(codec.isPresent() ? null : e)
           .log(
               "{}/{}: an event could not be told: {}",
               type.value(),
               agentId.value(),
-              e.getClass().getName());
+              codec.map(failed -> kind + ": " + failed.getMessage()).orElse(kind));
     }
   }
 

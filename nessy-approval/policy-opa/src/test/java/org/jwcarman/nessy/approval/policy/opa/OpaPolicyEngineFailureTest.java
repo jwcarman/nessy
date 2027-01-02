@@ -18,6 +18,10 @@ package org.jwcarman.nessy.approval.policy.opa;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -37,8 +41,10 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.api.tool.ToolName;
+import org.jwcarman.nessy.approval.policy.PolicyApprover;
 import org.jwcarman.nessy.approval.policy.PolicyEngine;
 import org.jwcarman.nessy.approval.policy.Verdict;
+import org.slf4j.LoggerFactory;
 
 /**
  * Every way the wire can let this engine down.
@@ -219,5 +225,45 @@ class OpaPolicyEngineFailureTest {
     assertThatThrownBy(() -> OpaPolicyEngine.of(opa -> opa.url("http://localhost:8181")))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("needs a decision path");
+  }
+
+  private static String loggedBy(PolicyEngine engine, String arguments) {
+    var logger = (Logger) LoggerFactory.getLogger(PolicyApprover.class);
+    var logged = new ListAppender<ILoggingEvent>();
+    logged.start();
+    logger.addAppender(logged);
+    Instant asked = Instant.parse("2026-09-02T12:00:00Z");
+    var approver = PolicyApprover.of(policy -> policy.engine(engine));
+    try {
+      approver.approve(
+          new ApprovalRequest(
+              new AgentType("watchman"),
+              new AgentId(UUID.randomUUID()),
+              new TurnId(1),
+              new CallId("call-1"),
+              KEY,
+              new ToolName("prune_images"),
+              arguments,
+              "prune_images",
+              asked,
+              asked.plusSeconds(3600)));
+    } finally {
+      logger.detachAppender(logged);
+    }
+    assertThat(logged.list).isNotEmpty();
+    return logged.list.getFirst().getFormattedMessage()
+        + ThrowableProxyUtil.asString(logged.list.getFirst().getThrowableProxy());
+  }
+
+  @Test
+  void arguments_that_are_not_json_are_not_quoted_in_the_log() {
+    assertThat(loggedBy(engine(), "{\"to\":SECRET}")).doesNotContain("SECRET");
+  }
+
+  @Test
+  void a_decision_that_cannot_be_read_is_not_quoted_in_the_log() {
+    body.set("{\"result\":[\"SECRET\"]}");
+
+    assertThat(loggedBy(engine(), "{}")).doesNotContain("SECRET");
   }
 }

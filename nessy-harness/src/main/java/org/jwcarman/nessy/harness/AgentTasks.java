@@ -73,8 +73,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
- * calls, delivers outcomes, saves the rows of turns and tells the listeners. Nothing it logs at
- * INFO or above holds arguments, content, results or a vendor's words.
+ * calls, delivers outcomes, saves the rows of turns and tells the listeners.
  */
 final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
@@ -159,7 +158,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.subagents = subagents;
     this.shownContext =
         new ShownContext(config.allInstructions(), bindings.descriptors(), knowledge);
-    this.strata = new Strata(config.shared, records);
+    this.strata = new Strata(type, config.shared, records);
     this.actionLines = new ActionLines(type, bindings);
     this.report = new TurnReport(type, bindings, observations);
   }

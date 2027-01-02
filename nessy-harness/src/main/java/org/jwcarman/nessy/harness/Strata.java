@@ -30,6 +30,8 @@ import org.jwcarman.varve.Exchange;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.Section;
 import org.jwcarman.varve.Turn;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * What the application and its features add to the state, the memory and the ambient of each call,
@@ -57,12 +59,16 @@ final class Strata {
     }
   }
 
+  private static final Logger LOG = LoggerFactory.getLogger(Strata.class);
+
+  private final AgentType type;
   private final List<Source> state;
   private final List<Source> memory;
   private final List<Source> ambient;
   private final CallRecords records;
 
-  Strata(HarnessConfig settings, CallRecords records) {
+  Strata(AgentType type, HarnessConfig settings, CallRecords records) {
+    this.type = type;
     this.state = List.copyOf(settings.state);
     this.memory = List.copyOf(settings.memory);
     this.ambient = List.copyOf(settings.ambient);
@@ -98,7 +104,7 @@ final class Strata {
    * @param turn the events of the turn under way
    * @param active the turn under way, as far as it has got
    * @param shown what the harness itself would show
-   * @throws RuntimeException if a source throws, with nothing of what it said
+   * @throws RuntimeException if a source throws
    */
   InferenceContext addTo(InferenceContext shown, AgentId agentId, TurnEvents turn, Turn active) {
     var first = turn.calls().stream().findFirst().map(TurnEvents.Call::manifest);
@@ -108,12 +114,12 @@ final class Strata {
                 manifest -> records.sections(agentId, List.of(manifest.state(), manifest.memory())))
             .orElseGet(() ->
                 List.of(
-                    joined(shown.state(), ask(state, agentId, active)),
-                    joined(shown.memory(), ask(memory, agentId, active))));
+                    joined(shown.state(), ask("state", state, agentId, active)),
+                    joined(shown.memory(), ask("memory", memory, agentId, active))));
     var points = new ArrayList<>(records.sections(agentId, passed(turn)));
     var now = shown.activeTurn();
     var newest = now.exchanges().isEmpty() ? now.ambient() : now.exchanges().getLast().ambient();
-    points.add(joined(newest, ask(ambient, agentId, active)));
+    points.add(joined(newest, ask("ambient", ambient, agentId, active)));
     return shown
         .withState(known.getFirst())
         .withMemory(known.getLast())
@@ -132,10 +138,18 @@ final class Strata {
         .toList();
   }
 
-  private List<Section> ask(List<Source> sources, AgentId agentId, Turn active) {
+  private List<Section> ask(String stratum, List<Source> sources, AgentId agentId, Turn active) {
     List<Section> given = new ArrayList<>();
     for (Source source : sources) {
-      var text = source.source().apply(agentId, active);
+      String text;
+      try {
+        text = source.source().apply(agentId, active);
+      } catch (RuntimeException e) {
+        // Which source it was. What it threw is for whoever catches it to log.
+        LOG.warn(
+            "{}/{}: the {} source {} threw", type.value(), agentId.value(), stratum, source.name());
+        throw e;
+      }
       if (text != null && !text.isBlank()) {
         given.add(new Section(source.name(), text));
       }

@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.approval.policy.Verdict;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
  * Reading an answer, for both conventions this ships with.
@@ -147,5 +148,16 @@ class DecisionInterpreterTest {
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("boolean");
     }
+  }
+
+  @Test
+  void an_authzen_response_that_cannot_be_read_is_told_by_its_json_type() {
+    var interpreter = DecisionInterpreter.authzen();
+    var response = JsonNodeFactory.instance.objectNode().put("decision", "SECRET");
+
+    assertThatThrownBy(() -> interpreter.interpret(response))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("string")
+        .hasMessageNotContaining("SECRET");
   }
 }

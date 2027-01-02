@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Stringifier;
 import org.slf4j.LoggerFactory;
@@ -37,6 +38,7 @@ class InputLabelsTest {
 
   private static final AgentType TYPE = new AgentType("desk");
   private static final String SECRET = "the-secret-input";
+  private static final AgentId AGENT = AgentId.random();
 
   private final Logger logger = (Logger) LoggerFactory.getLogger(InputLabels.class);
   private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
@@ -72,7 +74,7 @@ class InputLabelsTest {
     void an_input_is_called_by_its_simple_class_name_and_nothing_is_said() {
       var labels = new InputLabels<Object>(TYPE, Optional.empty());
 
-      assertThat(labels.of("hello")).isEqualTo("String");
+      assertThat(labels.of(AGENT, "hello")).isEqualTo("String");
       assertThat(logged.list).isEmpty();
     }
 
@@ -81,7 +83,9 @@ class InputLabelsTest {
       Object anonymous = new Object() {};
       var labels = new InputLabels<Object>(TYPE, Optional.empty());
 
-      assertThat(labels.of(anonymous)).isNotBlank().isEqualTo(anonymous.getClass().getName());
+      assertThat(labels.of(AGENT, anonymous))
+          .isNotBlank()
+          .isEqualTo(anonymous.getClass().getName());
     }
   }
 
@@ -92,7 +96,7 @@ class InputLabelsTest {
     void its_text_is_the_label() {
       InputLabels<String> labels = labelled(said -> "greeting");
 
-      assertThat(labels.of("hello")).isEqualTo("greeting");
+      assertThat(labels.of(AGENT, "hello")).isEqualTo("greeting");
       assertThat(logged.list).isEmpty();
     }
 
@@ -100,14 +104,14 @@ class InputLabelsTest {
     void two_lines_become_one() {
       InputLabels<String> labels = labelled(said -> "invoice:\n  price-variance");
 
-      assertThat(labels.of("hello")).isEqualTo("invoice: price-variance");
+      assertThat(labels.of(AGENT, "hello")).isEqualTo("invoice: price-variance");
     }
 
     @Test
     void three_hundred_characters_become_the_first_253_and_dots() {
       InputLabels<String> labels = labelled(said -> "x".repeat(300));
 
-      assertThat(labels.of("hello")).isEqualTo("x".repeat(253) + "...");
+      assertThat(labels.of(AGENT, "hello")).isEqualTo("x".repeat(253) + "...");
     }
 
     @Test
@@ -117,12 +121,14 @@ class InputLabelsTest {
             throw new IllegalStateException("cannot label " + said);
           });
 
-      assertThat(labels.of(SECRET)).isEqualTo("String");
+      assertThat(labels.of(AGENT, SECRET)).isEqualTo("String");
       assertThat(logged.list)
           .singleElement()
           .satisfies(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.WARN);
-            assertThat(event.getFormattedMessage()).contains("desk").doesNotContain(SECRET);
+            assertThat(event.getFormattedMessage())
+                .contains("desk", AGENT.value().toString())
+                .doesNotContain(SECRET);
             assertThat(event.getThrowableProxy().getMessage()).isEqualTo("cannot label " + SECRET);
           });
     }
@@ -131,16 +137,16 @@ class InputLabelsTest {
     void one_that_says_null_gives_the_class_name_and_a_warning() {
       InputLabels<String> labels = labelled(said -> null);
 
-      assertThat(labels.of(SECRET)).isEqualTo("String");
-      assertThat(warning()).contains("desk").doesNotContain(SECRET);
+      assertThat(labels.of(AGENT, SECRET)).isEqualTo("String");
+      assertThat(warning()).contains("desk", AGENT.value().toString()).doesNotContain(SECRET);
     }
 
     @Test
     void one_that_says_blank_gives_the_class_name_and_a_warning() {
       InputLabels<String> labels = labelled(said -> " \n ");
 
-      assertThat(labels.of(SECRET)).isEqualTo("String");
-      assertThat(warning()).contains("desk").doesNotContain(SECRET);
+      assertThat(labels.of(AGENT, SECRET)).isEqualTo("String");
+      assertThat(warning()).contains("desk", AGENT.value().toString()).doesNotContain(SECRET);
     }
   }
 }

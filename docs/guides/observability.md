@@ -23,7 +23,8 @@ Four things say what an agent does. It helps to keep them apart:
 - What others say went wrong is reported as it is, with message, causes and stack: your tools,
   tool sources, approvers, enrichers, renderers, labels, listeners, sources of context, delivery
   handlers and backlog policies, whatever they call, and the model vendor. These may quote content.
-  One exception: if a codec's failure is among the causes, only what the codec said is reported.
+  One exception: if a codec's failure is among the causes of what a task or Nessy's own work
+  meets, only what the codec itself said is reported, and no causes.
 
 So what your code throws is read by whoever reads your logs. Throw what may be read there. A
 thrown tool is logged whole, is tried again only as its policy says, once by default, and the model

@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.approval.policy.opa;
 
+import java.util.Locale;
 import java.util.Map;
 import org.jwcarman.nessy.approval.policy.Verdict;
 import tools.jackson.databind.JsonNode;
@@ -65,7 +66,7 @@ public interface DecisionInterpreter {
     return result -> {
       if (result == null || !result.isObject()) {
         throw new IllegalArgumentException(
-            "a decision must be an object with an \"effect\", but was: " + result);
+            "a decision must be an object with an \"effect\", but was: " + jsonType(result));
       }
       String effect = result.path("effect").asString("");
       return switch (effect) {
@@ -82,6 +83,11 @@ public interface DecisionInterpreter {
             throw new IllegalArgumentException("\"" + effect + "\" is not allow, deny or delegate");
       };
     };
+  }
+
+  /** What kind of JSON was found, which is all that an error says of an answer. */
+  private static String jsonType(JsonNode node) {
+    return node == null ? "nothing" : node.getNodeType().name().toLowerCase(Locale.ROOT);
   }
 
   /** Everything the policy attached beyond the routing itself, namespaced for the delegate. */
@@ -117,7 +123,9 @@ public interface DecisionInterpreter {
           || !result.hasNonNull(DECISION_FIELD)
           || !result.get(DECISION_FIELD).isBoolean()) {
         throw new IllegalArgumentException(
-            "an AuthZEN response must carry a boolean \"decision\", but was: " + result);
+            "an AuthZEN response must carry a boolean \"decision\", but found: "
+                + jsonType(
+                    result != null && result.isObject() ? result.path(DECISION_FIELD) : result));
       }
       if (result.get(DECISION_FIELD).booleanValue()) {
         return Verdict.approve();

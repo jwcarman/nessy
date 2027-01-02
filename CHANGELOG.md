@@ -102,7 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   holds every path an agent type has taken for a label, so that the row says whether its path was
   new. A task of its own saves the row just after the turn ends.
 - **`inputLabel`** on the harness builder says what kind of work an input is. Without one, the label
-  is the simple name of the input's class. There are no trajectory span tags yet.
+  is the simple name of the input's class.
 - **Features.** A `Customizer<HarnessConfig>` gives one harness, or every one, what a module needs.
 - **`state`, `memory` and `ambient`** add named sections to what the model is shown.
 - **The model is told what the tools of a refused turn did.** The turn is still left out, and a state

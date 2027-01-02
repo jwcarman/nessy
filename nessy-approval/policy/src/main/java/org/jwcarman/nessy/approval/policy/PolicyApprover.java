@@ -148,11 +148,20 @@ public final class PolicyApprover implements Approver {
     try {
       verdict = engine.decide(request);
     } catch (RuntimeException broken) {
-      LOG.error("[policy] the engine could not decide; denying", broken);
+      LOG.error(
+          "[policy] {}/{}, tool {}: the engine could not decide; denying",
+          request.agentType().value(),
+          request.agentId().value(),
+          request.toolName().value(),
+          broken);
       return denied("the policy engine could not decide: " + broken.getMessage());
     }
     if (verdict == null) {
-      LOG.error("[policy] the engine returned no verdict at all; denying");
+      LOG.error(
+          "[policy] {}/{}, tool {}: the engine returned no verdict at all; denying",
+          request.agentType().value(),
+          request.agentId().value(),
+          request.toolName().value());
       return denied("the policy engine returned no verdict");
     }
     return switch (verdict) {
@@ -168,7 +177,11 @@ public final class PolicyApprover implements Approver {
       // Naming something that is not on the allowlist is a policy pointing at a gate that does not
       // exist. That is a broken deployment, not a decision anybody made.
       LOG.error(
-          "[policy] no approver is registered as \"{}\"; the allowlist is {}. Denying.",
+          "[policy] {}/{}, tool {}: no approver is registered as \"{}\"; the allowlist is {}."
+              + " Denying.",
+          request.agentType().value(),
+          request.agentId().value(),
+          request.toolName().value(),
           delegate.to(),
           delegates.keySet());
       return denied("the policy delegated to \"" + delegate.to() + "\", which is not registered");
@@ -176,7 +189,11 @@ public final class PolicyApprover implements Approver {
     int depth = depthOf(request) + 1;
     if (depth > maxDepth) {
       LOG.error(
-          "[policy] delegation reached depth {} (max {}) at \"{}\"; treating it as a loop. Denying.",
+          "[policy] {}/{}, tool {}: delegation reached depth {} (max {}) at \"{}\"; treating it as"
+              + " a loop. Denying.",
+          request.agentType().value(),
+          request.agentId().value(),
+          request.toolName().value(),
           depth,
           maxDepth,
           delegate.to());
@@ -188,12 +205,23 @@ public final class PolicyApprover implements Approver {
     try {
       Awaited<ApprovalResult> answer = approver.approve(request);
       if (answer == null) {
-        LOG.error("[policy] the approver named \"{}\" answered null; denying", delegate.to());
+        LOG.error(
+            "[policy] {}/{}, tool {}: the approver named \"{}\" answered null; denying",
+            request.agentType().value(),
+            request.agentId().value(),
+            request.toolName().value(),
+            delegate.to());
         return denied("the approver \"" + delegate.to() + "\" gave no answer");
       }
       return answer;
     } catch (RuntimeException broken) {
-      LOG.error("[policy] the approver named \"{}\" failed; denying", delegate.to(), broken);
+      LOG.error(
+          "[policy] {}/{}, tool {}: the approver named \"{}\" failed; denying",
+          request.agentType().value(),
+          request.agentId().value(),
+          request.toolName().value(),
+          delegate.to(),
+          broken);
       return denied("the approver \"" + delegate.to() + "\" failed: " + broken.getMessage());
     }
   }

@@ -56,7 +56,7 @@ is written to the payload store. `StoryContent.approvalEvidence(key)` reads the 
 call, whether it is waiting or decided.
 
 When the approver itself fails, by throwing, the call ends as not authorised and the failure
-keeps the evidence the approver was shown. The message the model reads is the approver's own. If the
+keeps the evidence the approver was shown. The model reads "Nobody approved it." If the
 approval policy asks again, the failure holds the evidence of the ask that was made last; if a
 retried request is not asked again before its deadline, the failure records no evidence. A failure
 that comes from an expired deferral carries none; the deferral's evidence stands.

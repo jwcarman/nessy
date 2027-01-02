@@ -17,7 +17,9 @@ package org.jwcarman.nessy.harness;
 
 import java.sql.SQLException;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
+import org.jwcarman.codec.CodecException;
 import org.jwcarman.codec.TransientCodecException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.TransactionException;
@@ -42,6 +44,18 @@ final class Failures {
             RecordFamily.UnreadableRecord.class,
             InterruptedException.class)
         .anyMatch(kind -> isA(failure, kind));
+  }
+
+  /**
+   * The failure of a codec among the failure and its causes. The causes below it can quote what was
+   * stored, so where there is one, only what it says itself is reported.
+   */
+  static Optional<CodecException> codec(Throwable failure) {
+    return Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
+        .limit(CAUSES)
+        .filter(CodecException.class::isInstance)
+        .map(CodecException.class::cast)
+        .findFirst();
   }
 
   /** Whether the failure, or one of its causes, is of this kind. */

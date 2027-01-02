@@ -119,15 +119,13 @@ new ToolResult.Failure("the host did not respond");
 
 A failure is a **result**, not an exception: the model is told the call
 failed and decides what to do about it. The turn carries on. A tool that
-throws is caught and reported the same way. On the queued door it is
-retried under the binding's policy first; the direct door never retries. So
-a failure a tool can name is better returned than thrown: a thrown
-exception is the engine's problem and, on the queued door, gets retried with
-the identical bad arguments; a failure is the model's problem, and the model is
-the one who can fix it.
+throws is logged whole, is tried again only as its policy says, once by
+default, and the model is told only that nobody knows whether it was done.
+So a failure a tool can name is better returned than thrown: a returned
+failure is the model's problem, and the model is the one who can fix it.
 
 A failure's message is cut to 1,000 characters, its middle dropped and `...` in
-the gap. That holds for a thrown exception's message too. Output the model
+the gap. Output the model
 must read in full belongs in a successful result, which is not cut.
 
 The same is true of a refusal. A denied call is a completed call whose
@@ -225,7 +223,7 @@ record RefundOrder(String orderId, int amountCents) {
 
 A record's own `toString()` prints every component, so a field that holds a
 credential or a customer's email reaches everything that reads the line: an
-approver, a log, and the summary of a chapter. Override it, or name an
+approver and the summary of a chapter. Override it, or name an
 `action`, for any such tool.
 
 A tool the application did not write, such as an imported MCP tool, has an
