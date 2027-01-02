@@ -27,10 +27,9 @@ import org.jwcarman.nessy.api.tool.Tool;
  * harness config is the application's business, and a jar on the classpath has no opinion about it.
  *
  * <p><b>One of these serves both doors.</b> A factory could keep customizers of its own door's
- * config instead -- {@code Customizer<DirectHarnessConfig<?, ?>>} stores and applies perfectly well
- * -- but then whatever equips an agent has to be written twice, once per door, and gets the whole
- * configuration surface while it is there. This is narrower on purpose: it can be applied to either
- * door's config, and it can only do the things equipping an agent means.
+ * config instead, but then whatever equips an agent has to be written twice, once per door, and
+ * gets the whole configuration surface while it is there. This is narrower on purpose: it can be
+ * applied to either door's config, and it can only do the things equipping an agent means.
  *
  * <p>The self type is what keeps chaining intact through a wildcard: each call returns the captured
  * type, which is a {@code HarnessConfig} again, so {@code x.tool(a).ambient(b)} reads as it should.

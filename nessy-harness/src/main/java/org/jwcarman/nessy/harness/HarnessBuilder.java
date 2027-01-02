@@ -18,7 +18,6 @@ package org.jwcarman.nessy.harness;
 import java.util.function.BiConsumer;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Customizer;
-import org.jwcarman.nessy.api.NarrationListener;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -210,7 +209,7 @@ public interface HarnessBuilder {
     Settings<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback);
 
     /** Something that hears what these agents do, as {@link HarnessConfig#listener} explains. */
-    Settings<I, F> listener(NarrationListener listener);
+    Settings<I, F> listener(TurnListener listener);
 
     /**
      * Agents that are asked, and answer in plain text. Each ask names who hears how it turned out,

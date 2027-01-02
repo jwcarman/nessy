@@ -379,63 +379,6 @@ class PawlCoreTest {
   }
 
   @Nested
-  class With_somebody_listening {
-
-    private static final Reports LISTENED = new Reports(true, false);
-
-    private static AgentTask narrate(long first, long last) {
-      return new AgentTask.Narrate(Seq.of(first), Seq.of(last));
-    }
-
-    private static List<AgentTask> planned(
-        TurnPolicy policy, Reports reports, AgentState state, AgentCommand command) {
-      return new PawlCore(policy, PAUSES, reports)
-          .decide(state, command, NOW).tasks().stream().map(Decision.Planned::task).toList();
-    }
-
-    private static List<AgentTask> planned(AgentState state, AgentCommand command) {
-      return planned(TurnPolicy.unbounded(), LISTENED, state, command);
-    }
-
-    @Test
-    void what_is_saved_is_told_before_the_other_work_is_done() {
-      assertThat(planned(AgentState.idle(Seq.NONE), Stories.start()))
-          .containsExactly(narrate(1, 1), INFER);
-    }
-
-    @Test
-    void the_end_of_a_turn_is_told_before_it_is_reported() {
-      assertThat(planned(inferring(), Stories.answering()))
-          .containsExactly(narrate(2, 2), DELIVER, REPORT, NEXT);
-    }
-
-    @Test
-    void the_end_of_an_asked_turn_is_told_before_its_outcome_is_delivered() {
-      assertThat(
-              planned(
-                  TurnPolicy.unbounded(),
-                  new Reports(true, false),
-                  inferring(),
-                  Stories.answering()))
-          .containsExactly(narrate(2, 2), DELIVER, REPORT, NEXT);
-    }
-
-    @Test
-    void several_events_saved_together_are_told_by_one_task() {
-      var state = after(inferring(), Stories.requested(), denied(3));
-      TurnPolicy stops = (stats, now) -> new TurnDecision.FailTurn("enough");
-
-      assertThat(planned(stops, LISTENED, state, Stories.deny(READ)))
-          .containsExactly(narrate(4, 5), DELIVER, REPORT, NEXT);
-    }
-
-    @Test
-    void a_decision_that_saves_nothing_tells_nothing() {
-      assertThat(planned(inferring(), retry(TurnId.of(9)))).isEmpty();
-    }
-  }
-
-  @Nested
   class A_turn_that_owes_an_outcome {
 
     private void delivers(TurnPolicy policy, AgentState state, AgentCommand ending) {
@@ -488,7 +431,7 @@ class PawlCoreTest {
   class A_turn_of_an_agent_with_summaries {
 
     private static final AgentTask AFTER = new AgentTask.AfterTurn();
-    private static final Reports SUMMARIZED = new Reports(false, true);
+    private static final Reports SUMMARIZED = new Reports(true);
 
     private static List<AgentTask> planned(
         TurnPolicy policy, Reports reports, AgentState state, AgentCommand command) {
@@ -543,18 +486,6 @@ class PawlCoreTest {
       state = state.applyAll(core.decide(state, Stories.deny(PAY), NOW).events());
 
       works(stopping, state, Stories.deny(READ));
-    }
-
-    @Test
-    void that_is_asked_and_listened_to_has_its_work_planned_last() {
-      assertThat(
-              planned(
-                  TurnPolicy.unbounded(),
-                  new Reports(true, true),
-                  inferring(),
-                  Stories.answering()))
-          .containsExactly(
-              new AgentTask.Narrate(Seq.of(2), Seq.of(2)), DELIVER, REPORT, NEXT, AFTER);
     }
 
     @Test

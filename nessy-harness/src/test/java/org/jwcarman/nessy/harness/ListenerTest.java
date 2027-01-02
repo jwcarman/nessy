@@ -22,12 +22,11 @@ import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import static org.jwcarman.nessy.harness.Harnesses.ask;
 import static org.jwcarman.nessy.harness.Harnesses.call;
 import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
-import static org.jwcarman.nessy.harness.Harnesses.running;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -36,19 +35,22 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
-import org.jwcarman.nessy.api.Narrated;
-import org.jwcarman.nessy.api.Narration;
-import org.jwcarman.nessy.api.NarrationListener;
+import org.jwcarman.nessy.api.TurnDecision;
+import org.jwcarman.nessy.api.TurnPolicy;
+import org.jwcarman.nessy.api.tool.ApprovalRequest;
+import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
-import org.jwcarman.nessy.engine.core.StoryEvents;
+import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.harness.Harnesses.Outcomes;
 import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
-import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceResult;
+import org.jwcarman.varve.InferenceResult.Failure.Kind;
+import org.jwcarman.varve.ToolResult;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** What listeners hear of what an agent does. */
@@ -58,9 +60,15 @@ class ListenerTest {
 
   private static final Block.ToolCall PAY = call("a", "pay");
 
+  private static final TurnEvent STARTED = new TurnEvent.TurnStarted();
+  private static final TurnEvent MODEL_CALLED = new TurnEvent.ModelCalled();
+  private static final TurnEvent ANSWERED = new TurnEvent.TurnEnded();
+
+  private record Heard(AgentId agentId, TurnEvent event) {}
+
   private final AgentType type = Harnesses.freshType();
   private final AgentId agent = AgentId.random();
-  private final List<Narrated> heard = new CopyOnWriteArrayList<>();
+  private final List<Heard> heard = new CopyOnWriteArrayList<>();
   private final Turns turns = new Turns();
   private final CountDownLatch gate = new CountDownLatch(1);
 
@@ -76,6 +84,30 @@ class ListenerTest {
     if (server != null) {
       server.close();
     }
+  }
+
+  private static TurnEvent requested(Block.ToolCall call) {
+    return new TurnEvent.ToolCallRequested(CallId.of(call.id()), ToolName.of(call.tool()));
+  }
+
+  private static TurnEvent waitingOn(Block.ToolCall call) {
+    return new TurnEvent.ApprovalRequested(CallId.of(call.id()), ToolName.of(call.tool()));
+  }
+
+  private static TurnEvent succeeded(Block.ToolCall call) {
+    return new TurnEvent.ToolCallCompleted(CallId.of(call.id()), ToolName.of(call.tool()), false);
+  }
+
+  private static TurnEvent failed(Block.ToolCall call) {
+    return new TurnEvent.ToolCallCompleted(CallId.of(call.id()), ToolName.of(call.tool()), true);
+  }
+
+  private static TurnEvent inside(Block.ToolCall call, TurnEvent event) {
+    return new TurnEvent.SubagentEvent(CallId.of(call.id()), event);
+  }
+
+  private static TurnListener hearing(List<Heard> into) {
+    return (agentId, event) -> into.add(new Heard(agentId, event));
   }
 
   private static ScriptedModel answering() {
@@ -95,70 +127,365 @@ class ListenerTest {
             .input(String.class)
             .instructions("You pay bills.")
             .inference(model, OPTIONS)
-            .whenTurnEnds(turns)
-            .tool(Harnesses.echo("pay"), Approver.allow());
+            .whenTurnEnds(turns);
     more.customize(settings);
     return settings.build();
   }
 
+  private static Customizer<HarnessBuilder.Settings<String, Void>> withPay(
+      TurnListener... listeners) {
+    return config -> {
+      config.tool(Harnesses.echo("pay"), Approver.allow());
+      for (TurnListener listener : listeners) {
+        config.listener(listener);
+      }
+    };
+  }
+
   private TellHarness<String> listened(ScriptedModel model) {
-    return told(model, config -> config.listener(heard::add));
+    return told(model, withPay(hearing(heard)));
   }
 
-  private static List<String> kinds(List<Narrated> narrated) {
-    return narrated.stream().map(one -> one.event().getClass().getSimpleName()).toList();
+  private static List<TurnEvent> events(List<Heard> from) {
+    return from.stream().map(Heard::event).toList();
   }
 
-  private List<Narrated> story() {
-    return heard.stream()
-        .filter(narrated -> narrated.position().isPresent())
-        .sorted(Comparator.comparing(narrated -> narrated.position().orElseThrow().seq()))
-        .toList();
+  private List<TurnEvent> events() {
+    return events(heard);
   }
 
-  private void awaitStory(int events) {
-    await().atMost(LIMIT).until(() -> story().size() >= events);
+  private void awaitEnded(List<Heard> from) {
+    await()
+        .atMost(LIMIT)
+        .until(() -> events(from).stream().anyMatch(TurnEvent.TurnEnded.class::isInstance));
+  }
+
+  /** Makes a tool subagent of a model, which has no listener unless one is given. */
+  private Subagent subagent(
+      String name, ScriptedModel model, TurnListener listener, Subagent under) {
+    var settings =
+        factory
+            .harness(Harnesses.freshType().value())
+            .input(Check.class)
+            .instructions("You check.")
+            .inference(model, OPTIONS);
+    if (listener != null) {
+      settings.listener(listener);
+    }
+    if (under != null) {
+      settings.tool(under, Approver.allow());
+    }
+    return settings.answer(String.class).subagent(name, "Checks an order.").build();
+  }
+
+  record Check(String order) {}
+
+  private static void pass(CountDownLatch gate) {
+    try {
+      gate.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static Block.ToolCall check(String tool) {
+    return new Block.ToolCall("s", tool, "{\"order\":\"A1\"}");
+  }
+
+  private static ScriptedModel writing(ScriptedModel model, String word) {
+    return model.writing(narrator -> narrator.text(word));
+  }
+
+  @Nested
+  class A_turn {
+
+    @Test
+    void a_listener_hears_a_turn_with_a_tool_call_in_order() {
+      var model =
+          paying()
+              .writing(narrator -> {
+                narrator.thinking("hm");
+                narrator.text("ok");
+              });
+
+      listened(model).tell(agent, "pay it");
+
+      var thought = new TurnEvent.ThinkingDelta("hm");
+      var text = new TurnEvent.TextDelta("ok");
+      var requested = requested(PAY);
+      var completed = succeeded(PAY);
+      await().atMost(LIMIT).until(() -> events().size() >= 10);
+      assertThat(events())
+          .containsExactlyInAnyOrder(
+              STARTED,
+              MODEL_CALLED,
+              thought,
+              text,
+              requested,
+              completed,
+              MODEL_CALLED,
+              thought,
+              text,
+              ANSWERED);
+      // One call's words, and what is saved one after another, are heard in their order.
+      assertThat(events()).containsSubsequence(STARTED, requested, completed, ANSWERED);
+      assertThat(events())
+          .containsSubsequence(MODEL_CALLED, thought, text, MODEL_CALLED, thought, text, ANSWERED);
+      assertThat(heard).extracting(Heard::agentId).containsOnly(agent);
+    }
+
+    @Test
+    void a_call_made_again_is_a_new_model_called() {
+      var calls = new AtomicInteger();
+      var model =
+          writing(
+              new ScriptedModel(_ ->
+                  calls.incrementAndGet() == 1
+                      ? Samples.failure(Kind.TRANSIENT)
+                      : Samples.answer("done")),
+              "do");
+
+      listened(model).tell(agent, "pay it");
+
+      awaitEnded(heard);
+      var text = new TurnEvent.TextDelta("do");
+      assertThat(events())
+          .containsSubsequence(MODEL_CALLED, text, MODEL_CALLED, text, ANSWERED)
+          .containsOnlyOnce(STARTED)
+          .containsOnlyOnce(ANSWERED);
+    }
+
+    @Test
+    void a_call_that_waits_for_a_person_is_approval_requested() {
+      List<ApprovalRequest> inbox = new CopyOnWriteArrayList<>();
+      Approver person =
+          request -> {
+            inbox.add(request);
+            return Awaited.deferred();
+          };
+      var harness =
+          told(
+              paying(),
+              config -> config.tool(Harnesses.echo("pay"), person).listener(hearing(heard)));
+
+      harness.tell(agent, "pay it");
+
+      var waiting = waitingOn(PAY);
+      await().atMost(LIMIT).until(() -> events().contains(waiting));
+      assertThat(events())
+          .containsSubsequence(requested(PAY), waiting)
+          .doesNotContain(ANSWERED)
+          .noneMatch(TurnEvent.ToolCallCompleted.class::isInstance);
+
+      // A denial that comes later completes the call.
+      factory
+          .replies()
+          .approve(type, agent, inbox.getFirst().idempotencyKey(), ApprovalResult.denied("no"));
+
+      await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
+      assertThat(events()).containsSubsequence(waiting, failed(PAY), ANSWERED);
+    }
+
+    @Test
+    void a_denied_call_and_a_failed_one_are_completed() {
+      var denied = call("d", "erase");
+      var broken = call("b", "pay");
+      Approver no = _ -> Awaited.ready(ApprovalResult.denied("never"));
+      var harness =
+          told(
+              new ScriptedModel(callingThenAnswering(denied, broken)),
+              config ->
+                  config
+                      .tool(Harnesses.echo("erase"), no)
+                      .tool(
+                          Harnesses.tool("pay", one -> ToolResult.failed(one, "no funds")),
+                          Approver.allow())
+                      .listener(hearing(heard)));
+
+      harness.tell(agent, "pay it");
+
+      awaitEnded(heard);
+      assertThat(events())
+          .contains(failed(denied), failed(broken))
+          .noneMatch(TurnEvent.ApprovalRequested.class::isInstance);
+    }
+
+    @Test
+    void every_ending_is_told() {
+      factory = Harnesses.factory();
+      TurnPolicy stops = (stats, now) -> new TurnDecision.FailTurn("enough");
+      var usual = TurnPolicy.calls(20, 25);
+
+      // Answered, refused, failed, cut off and stopped.
+      assertThat(endingsOf(answering(), usual)).isEqualTo(1);
+      assertThat(endingsOf(new ScriptedModel(_ -> Samples.refusal()), usual)).isEqualTo(1);
+      assertThat(endingsOf(new ScriptedModel(_ -> Samples.failure(Kind.PERMANENT)), usual))
+          .isEqualTo(1);
+      assertThat(
+              endingsOf(
+                  new ScriptedModel(_ ->
+                      new InferenceResult.Truncated(
+                          List.of(new Block.Text("so f")), Samples.USAGE)),
+                  usual))
+          .isEqualTo(1);
+      assertThat(endingsOf(paying(), stops)).isEqualTo(1);
+    }
+
+    private long endingsOf(ScriptedModel model, TurnPolicy policy) {
+      List<Heard> its = new CopyOnWriteArrayList<>();
+      factory
+          .harness(Harnesses.freshType().value())
+          .input(String.class)
+          .instructions("You pay bills.")
+          .inference(model, OPTIONS)
+          .tool(Harnesses.echo("pay"), Approver.allow())
+          .turnPolicy(policy)
+          .listener(hearing(its))
+          .build()
+          .tell(AgentId.random(), "pay it");
+      awaitEnded(its);
+      return events(its).stream().filter(ANSWERED::equals).count();
+    }
+  }
+
+  @Nested
+  class A_subagent {
+
+    @Test
+    void a_subagents_events_reach_the_parents_listener_within_the_call() {
+      factory = Harnesses.factory();
+      List<Heard> childs = new CopyOnWriteArrayList<>();
+      var child = subagent("check_fraud", writing(answering(), "clean"), hearing(childs), null);
+      var asks = check("check_fraud");
+      var parent =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You decide.")
+              .inference(new ScriptedModel(callingThenAnswering(asks)), OPTIONS)
+              .tool(child, Approver.allow())
+              .listener(hearing(heard))
+              .build();
+
+      parent.tell(agent, "refund it");
+
+      var completed = succeeded(asks);
+      await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
+      var word = new TurnEvent.TextDelta("clean");
+      assertThat(events())
+          .containsSubsequence(
+              requested(asks), inside(asks, STARTED), inside(asks, ANSWERED), completed, ANSWERED)
+          .containsSubsequence(
+              inside(asks, MODEL_CALLED), inside(asks, word), inside(asks, ANSWERED), completed);
+      assertThat(heard).extracting(Heard::agentId).containsOnly(agent);
+      await().atMost(LIMIT).until(() -> childs.size() >= 4);
+      assertThat(events(childs)).containsExactlyInAnyOrder(STARTED, MODEL_CALLED, word, ANSWERED);
+    }
+
+    @Test
+    void an_event_two_agents_down_is_wrapped_twice_and_reaches_the_outermost_listener() {
+      factory = Harnesses.factory();
+      // Nobody listens to either subagent, and the outermost listener hears them both.
+      var innermost = subagent("check_card", writing(answering(), "deep"), null, null);
+      var inner = check("check_card");
+      var middle =
+          subagent("check_fraud", new ScriptedModel(callingThenAnswering(inner)), null, innermost);
+      var outer = check("check_fraud");
+      var parent =
+          factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You decide.")
+              .inference(new ScriptedModel(callingThenAnswering(outer)), OPTIONS)
+              .tool(middle, Approver.allow())
+              .listener(hearing(heard))
+              .build();
+
+      parent.tell(agent, "refund it");
+
+      await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
+      assertThat(events())
+          .containsSubsequence(
+              twice(outer, inner, MODEL_CALLED),
+              twice(outer, inner, new TurnEvent.TextDelta("deep")),
+              twice(outer, inner, ANSWERED),
+              inside(outer, ANSWERED),
+              ANSWERED)
+          .contains(inside(outer, requested(inner)), twice(outer, inner, STARTED));
+      assertThat(heard).extracting(Heard::agentId).containsOnly(agent);
+    }
+
+    private TurnEvent twice(Block.ToolCall outer, Block.ToolCall inner, TurnEvent event) {
+      return inside(outer, inside(inner, event));
+    }
+
+    @Test
+    void listeners_of_every_harness_and_of_this_one_both_hear() {
+      factory = Harnesses.factory();
+      var child = subagent("check_fraud", answering(), null, null);
+      var asks = check("check_fraud");
+      List<Heard> everyones = new CopyOnWriteArrayList<>();
+      var chosen =
+          new BuilderSteps.Chosen<String, Void>()
+              .instructions("You decide.")
+              .inference(new ScriptedModel(callingThenAnswering(asks)), OPTIONS)
+              .tool(child, Approver.allow(), Customizer.withDefaults())
+              .listener(hearing(heard));
+      chosen.shared.listener(hearing(everyones));
+
+      factory.tellHarness(type, String.class, null, chosen).tell(agent, "refund it");
+
+      awaitEnded(heard);
+      await()
+          .atMost(LIMIT)
+          .until(() -> everyones.stream().anyMatch(one -> one.event().equals(ANSWERED)));
+      assertThat(events()).contains(STARTED, ANSWERED, inside(asks, STARTED));
+      // Those of every harness hear the subagent itself, so nothing is wrapped for them.
+      assertThat(events(everyones))
+          .contains(STARTED, ANSWERED)
+          .noneMatch(TurnEvent.SubagentEvent.class::isInstance);
+    }
   }
 
   @Nested
   class What_is_saved {
 
     @Test
-    void a_turn_is_told_from_start_to_end() {
-      listened(paying()).tell(agent, "pay it");
-
-      awaitStory(5);
-      assertThat(kinds(story()))
-          .containsExactly(
-              "TurnStarted", "ActionsRequested", "CallApproved", "CallFinished", "Answered");
-      assertThat(story())
-          .extracting(narrated -> narrated.position().orElseThrow().seq().value())
-          .containsExactly(1L, 2L, 3L, 4L, 5L);
-      assertThat(story())
-          .allSatisfy(narrated -> {
-            assertThat(narrated.agentType()).isEqualTo(type);
-            assertThat(narrated.agentId()).isEqualTo(agent);
+    void a_turn_is_told_to_have_ended_once_that_is_saved() {
+      var database = JdbcClient.create(Harnesses.anotherDataSource());
+      List<Integer> savedWhenHeard = new CopyOnWriteArrayList<>();
+      TurnListener looking =
+          TurnListener.of(l ->
+              l.onTurnEnded((agentId, _) ->
+                  savedWhenHeard.add(
+                      database
+                          .sql(
+                              "SELECT count(*) FROM pawl_event WHERE instance_id = ?"
+                                  + " AND convert_from(body, 'UTF8') LIKE '%inference-answered%'")
+                          .param(agentId.value().toString())
+                          .query(Integer.class)
+                          .single())));
+      var held = new AtomicInteger();
+      var second = new CountDownLatch(1);
+      var model =
+          new ScriptedModel(_ -> {
+            if (held.incrementAndGet() == 1) {
+              pass(second);
+            }
+            return Samples.answer("done");
           });
-    }
+      var harness = told(model, withPay(looking, hearing(heard)));
 
-    @Test
-    void a_saved_event_carries_the_number_and_the_time_it_was_saved_with() {
-      var harness = listened(paying());
+      harness.tell(agent, "one");
+      harness.tell(agent, "two");
+      second.countDown();
 
-      harness.tell(agent, "pay it");
-
-      awaitStory(5);
-      var saved =
-          running(harness).history(agent).stream()
-              .map(recorded ->
-                  Narrated.story(
-                      type,
-                      agent,
-                      StoryEvents.of(recorded.event()),
-                      recorded.event().seq(),
-                      recorded.at()))
-              .toList();
-      assertThat(story()).isEqualTo(saved);
+      await().atMost(LIMIT).until(() -> savedWhenHeard.size() == 2);
+      assertThat(savedWhenHeard).containsExactly(1, 2);
+      // The end of one turn is heard before the next one starts.
+      await().atMost(LIMIT).until(() -> events().size() >= 6);
+      assertThat(events())
+          .containsExactly(STARTED, MODEL_CALLED, ANSWERED, STARTED, MODEL_CALLED, ANSWERED);
     }
 
     @Test
@@ -174,56 +501,8 @@ class ListenerTest {
 
       turns.atLeast(1);
       await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
-      awaitStory(2);
-      assertThat(kinds(story())).containsExactly("TurnStarted", "Answered");
-    }
-  }
-
-  @Nested
-  class What_happens_on_the_way {
-
-    @Test
-    void the_model_is_heard_while_it_writes() {
-      var model =
-          answering()
-              .writing(narrator -> {
-                narrator.thinking("hm");
-                narrator.text("do");
-                narrator.text("ne");
-              });
-
-      listened(model).tell(agent, "pay it");
-
-      await().atMost(LIMIT).until(() -> kinds(heard).contains("Answered"));
-      assertThat(heard)
-          .extracting(Narrated::event)
-          .filteredOn(event -> !(event instanceof Narration.TurnStarted))
-          .filteredOn(event -> !(event instanceof Narration.Answered))
-          .containsExactly(
-              new Narration.Thinking(),
-              new Narration.ThinkingDelta("hm"),
-              new Narration.ContentDelta("do"),
-              new Narration.ContentDelta("ne"));
-      assertThat(kinds(heard)).endsWith("ContentDelta", "Answered");
-    }
-
-    @Test
-    void commentary_and_a_question_to_an_approver_are_told() {
-      var model =
-          new ScriptedModel((InferenceContext context) ->
-              context.activeTurn().exchanges().isEmpty()
-                  ? new InferenceResult.ToolCalls(
-                      List.of(new Block.Commentary("Let me pay."), PAY), Samples.USAGE)
-                  : Samples.answer("done"));
-
-      listened(model).tell(agent, "pay it");
-
-      awaitStory(5);
-      assertThat(heard)
-          .extracting(Narrated::event)
-          .contains(
-              new Narration.Commentary("Let me pay."),
-              new Narration.ApprovalSought(CallId.of("a"), "pay({})"));
+      awaitEnded(heard);
+      assertThat(events()).containsExactlyInAnyOrder(STARTED, MODEL_CALLED, ANSWERED);
     }
   }
 
@@ -231,33 +510,24 @@ class ListenerTest {
   class A_listener {
 
     @Test
-    void that_throws_disturbs_nothing() {
-      NarrationListener broken =
-          narrated -> {
+    void a_listener_that_throws_fails_no_turn_and_the_others_hear() {
+      TurnListener broken =
+          (_, _) -> {
             throw new IllegalStateException("broken");
           };
-      var harness = told(answering(), config -> config.listener(broken).listener(heard::add));
+      var harness = told(answering(), withPay(broken, hearing(heard)));
 
       harness.tell(agent, "pay it");
 
       assertThat(turns.atLeast(1)).hasSize(1);
       await().atMost(LIMIT).until(() -> heard.size() >= 3);
-      assertThat(kinds(heard)).containsExactlyInAnyOrder("TurnStarted", "Thinking", "Answered");
+      assertThat(events()).containsExactlyInAnyOrder(STARTED, MODEL_CALLED, ANSWERED);
     }
 
     @Test
     void that_is_slow_does_not_hold_up_the_agent() {
       var held = new CountDownLatch(1);
-      NarrationListener slow =
-          narrated -> {
-            held.countDown();
-            try {
-              gate.await();
-            } catch (InterruptedException e) {
-              Thread.currentThread().interrupt();
-            }
-          };
-      var harness = told(answering(), config -> config.listener(slow));
+      var harness = told(answering(), withPay(stuck(held)));
 
       for (int i = 0; i < 20; i++) {
         harness.tell(AgentId.random(), "pay it");
@@ -266,6 +536,33 @@ class ListenerTest {
       assertThat(turns.atLeast(20)).hasSize(20);
       assertThat(held.getCount()).isZero();
       assertThat(gate.getCount()).isOne();
+    }
+
+    @Test
+    void a_listener_with_a_thread_of_its_own_holds_nobody_up() {
+      var held = new CountDownLatch(20);
+      var harness = told(answering(), withPay(stuck(held).async(), hearing(heard)));
+
+      for (int i = 0; i < 20; i++) {
+        harness.tell(AgentId.random(), "pay it");
+      }
+
+      assertThat(turns.atLeast(20)).hasSize(20);
+      // The listener behind it hears everything, and it is called again while it is still held.
+      await().atMost(LIMIT).until(() -> events().stream().filter(ANSWERED::equals).count() == 20);
+      assertThat(held.getCount()).isZero();
+      assertThat(gate.getCount()).isOne();
+    }
+
+    private TurnListener stuck(CountDownLatch held) {
+      return (_, _) -> {
+        held.countDown();
+        try {
+          gate.await();
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      };
     }
   }
 
@@ -288,20 +585,10 @@ class ListenerTest {
     }
 
     @Test
-    void no_task_to_tell_is_saved() {
-      var harness = told(answering(), _ -> {});
-
-      assertThat(savedByTelling(harness)).hasSize(1).noneMatch(task -> task.contains("narrate"));
-    }
-
-    @Test
-    void a_task_to_tell_is_saved_when_somebody_listens() {
+    void no_task_is_saved_to_tell_a_listener() {
       var harness = listened(answering());
 
-      var saved = savedByTelling(harness);
-
-      assertThat(saved).hasSize(2);
-      assertThat(saved.getFirst()).contains("narrate");
+      assertThat(savedByTelling(harness)).singleElement().asString().contains("perform");
     }
 
     @Test
@@ -324,7 +611,7 @@ class ListenerTest {
     @Test
     void adding_a_narrator_does_not_change_what_the_provider_is_given() {
       var model = answering();
-      var silent = told(model, _ -> {});
+      var silent = told(model, withPay());
       var narratedSettings =
           factory
               .harness(Harnesses.freshType().value())
@@ -333,7 +620,7 @@ class ListenerTest {
               .inference(model, OPTIONS)
               .whenTurnEnds(turns)
               .tool(Harnesses.echo("pay"), Approver.allow());
-      narratedSettings.listener(heard::add);
+      narratedSettings.listener(hearing(heard));
       var narrated = narratedSettings.build();
 
       silent.tell(agent, "pay it");
@@ -362,7 +649,7 @@ class ListenerTest {
               .input(String.class)
               .instructions("You answer.")
               .inference(answering(), OPTIONS)
-              .listener(heard::add)
+              .listener(hearing(heard))
               .deliver(Ref.class, outcomes)
               .build();
 
@@ -370,7 +657,7 @@ class ListenerTest {
 
       assertThat(outcomes.of(recipient)).isInstanceOf(AskOutcome.Answered.class);
       await().atMost(LIMIT).until(() -> heard.size() >= 3);
-      assertThat(kinds(heard)).containsExactlyInAnyOrder("TurnStarted", "Thinking", "Answered");
+      assertThat(events()).containsExactlyInAnyOrder(STARTED, MODEL_CALLED, ANSWERED);
     }
   }
 }

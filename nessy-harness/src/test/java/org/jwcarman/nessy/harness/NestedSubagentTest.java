@@ -33,8 +33,6 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
-import org.jwcarman.nessy.api.Narrated;
-import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -60,12 +58,14 @@ class NestedSubagentTest {
 
   record Verdict(boolean fraud) {}
 
+  private record Heard(AgentId agentId, TurnEvent event) {}
+
   private final AgentType desk = Harnesses.freshType();
   private final AgentType quotes = Harnesses.freshType();
   private final AgentType fraud = Harnesses.freshType();
   private final AgentId agent = AgentId.random();
   private final List<Server> servers = new ArrayList<>();
-  private final List<Narrated> heard = new CopyOnWriteArrayList<>();
+  private final List<Heard> heard = new CopyOnWriteArrayList<>();
   private final List<ApprovalRequest> inbox = new CopyOnWriteArrayList<>();
   private final Outcomes<Decision> told = new Outcomes<>();
   private final AtomicInteger lookups = new AtomicInteger();
@@ -115,7 +115,7 @@ class NestedSubagentTest {
             .instructions("You check for fraud.")
             .inference(callingThen("look_up", "{}", "{\"fraud\":false}"), OPTIONS)
             .tool(lookUp, person)
-            .listener(heard::add)
+            .listener((id, event) -> heard.add(new Heard(id, event)))
             .answer(Verdict.class)
             .subagent("check_fraud", "Checks.")
             .build();
@@ -128,7 +128,7 @@ class NestedSubagentTest {
             .inference(
                 callingThen("check_fraud", "{\"order\":\"A1\"}", "{\"cents\":1250}"), OPTIONS)
             .tool(innermost, Approver.allow())
-            .listener(heard::add)
+            .listener((id, event) -> heard.add(new Heard(id, event)))
             .answer(Quote.class)
             .subagent("get_quote", "Quotes.")
             .build();
@@ -139,7 +139,7 @@ class NestedSubagentTest {
         .instructions("You decide.")
         .inference(callingThen("get_quote", "{\"order\":\"A1\"}", "{\"refund\":true}"), OPTIONS)
         .tool(middle, Approver.allow())
-        .listener(heard::add)
+        .listener((id, event) -> heard.add(new Heard(id, event)))
         .answer(Decision.class)
         .deliver(Ref.class, told)
         .build();
@@ -191,12 +191,13 @@ class NestedSubagentTest {
     await()
         .atMost(LIMIT)
         .until(() ->
-            heard.stream().filter(one -> one.event() instanceof Narration.Answered).count() == 3);
-    var numbers =
+            heard.stream().filter(one -> one.event() instanceof TurnEvent.TurnEnded).count() == 3);
+    // What was saved is heard once, whichever server heard it.
+    var saved =
         heard.stream()
-            .filter(one -> one.position().isPresent())
-            .map(one -> one.agentType() + "/" + one.position().orElseThrow().seq())
+            .filter(one -> !(one.event() instanceof TurnEvent.ModelCalled))
+            .filter(one -> !(one.event() instanceof TurnEvent.SubagentEvent))
             .toList();
-    assertThat(numbers).isNotEmpty().doesNotHaveDuplicates();
+    assertThat(saved).isNotEmpty().doesNotHaveDuplicates();
   }
 }

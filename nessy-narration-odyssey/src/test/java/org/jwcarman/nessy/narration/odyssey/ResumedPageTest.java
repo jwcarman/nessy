@@ -23,14 +23,11 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.OffsetDateTime;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -41,13 +38,12 @@ import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.jwcarman.nessy.api.Narrated;
-import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.Approver;
-import org.jwcarman.nessy.backend.event.AgentEvent;
-import org.jwcarman.nessy.engine.core.StoryEvents;
+import org.jwcarman.nessy.api.tool.CallId;
+import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.TellHarness;
+import org.jwcarman.nessy.harness.TurnEvent;
 import org.jwcarman.odyssey.autoconfigure.OdysseyProperties;
 import org.jwcarman.odyssey.autoconfigure.SseProperties;
 import org.jwcarman.odyssey.core.TtlPolicy;
@@ -70,7 +66,6 @@ import org.jwcarman.varve.ToolDescriptor;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Usage;
 import org.jwcarman.varve.tool.Tool;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -247,35 +242,12 @@ class ResumedPageTest {
         .orElseThrow();
   }
 
-  private List<Narrated> story(List<Frame> frames) {
-    return frames.stream()
-        .map(frame -> mapper.readValue(frame.data(), Narrated.class))
-        .filter(narrated -> narrated.position().isPresent())
-        .sorted(Comparator.comparing(narrated -> narrated.position().orElseThrow().seq()))
-        .toList();
-  }
-
-  /** The agent's history as the database holds it. */
-  private List<Narrated> saved() {
-    return JdbcClient.create(database)
-        .sql(
-            "SELECT at, convert_from(body, 'UTF8') AS body FROM pawl_event"
-                + " WHERE instance_id = ? ORDER BY seq")
-        .param(agent.value().toString())
-        .query((row, number) -> {
-          AgentEvent event = mapper.readValue(row.getString("body"), AgentEvent.class);
-          return Narrated.story(
-              type,
-              agent,
-              StoryEvents.of(event),
-              event.seq(),
-              row.getObject("at", OffsetDateTime.class).toInstant());
-        })
-        .list();
+  private List<TurnEvent> events(List<Frame> frames) {
+    return frames.stream().map(frame -> mapper.readValue(frame.data(), TurnEvent.class)).toList();
   }
 
   @Test
-  void a_page_that_resumes_gets_exactly_what_came_after_the_last_event_it_saw() throws Exception {
+  void a_page_that_comes_back_hears_what_it_missed() throws Exception {
     factory.start();
     TellHarness<String> harness =
         factory
@@ -284,7 +256,7 @@ class ResumedPageTest {
             .instructions("You pay bills.")
             .inference(model, InferenceOptions.of("script"))
             .tool(new Pay(), Approver.allow())
-            .listener(new OdysseyNarrator(streams))
+            .listener(new OdysseyTurnListener(streams, type))
             .build();
     MvcResult page = open(null);
 
@@ -297,13 +269,8 @@ class ResumedPageTest {
     String lastSeen = seen.getLast().id();
 
     model.release.countDown();
-    await()
-        .atMost(LIMIT)
-        .until(() -> {
-          List<Narrated> history = saved();
-          return history.stream().anyMatch(one -> one.event() instanceof Narration.Answered)
-              && story(frames(page)).size() == history.size();
-        });
+    var ended = new TurnEvent.TurnEnded();
+    await().atMost(LIMIT).until(() -> events(frames(page)).contains(ended));
     MvcResult resumed = open(lastSeen);
     // Ends both connections once each has been sent all there is.
     streams.stream(type, agent).complete();
@@ -315,12 +282,16 @@ class ResumedPageTest {
     assertThat(after).isNotEmpty();
     assertThat(frames(resumed)).extracting(Frame::id).containsExactlyElementsOf(after);
 
-    List<Narrated> history = saved();
-    assertThat(story(Stream.concat(seen.stream(), frames(resumed).stream()).toList()))
-        .containsExactlyElementsOf(history);
-    assertThat(history)
-        .extracting(narrated -> narrated.position().orElseThrow().seq().value())
-        .containsExactlyElementsOf(LongStream.rangeClosed(1, history.size()).boxed().toList())
-        .hasSize(5);
+    var call = CallId.of("a");
+    var pay = ToolName.of("pay");
+    assertThat(events(Stream.concat(seen.stream(), frames(resumed).stream()).toList()))
+        .contains(
+            new TurnEvent.TurnStarted(),
+            new TurnEvent.ToolCallRequested(call, pay),
+            new TurnEvent.ToolCallCompleted(call, pay, false),
+            new TurnEvent.TextDelta("do"),
+            new TurnEvent.TextDelta("ne"),
+            ended)
+        .containsExactlyElementsOf(events(frames(page)));
   }
 }

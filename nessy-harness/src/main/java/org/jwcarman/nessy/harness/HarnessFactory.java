@@ -324,6 +324,9 @@ public final class HarnessFactory implements AutoCloseable {
             events -> outcomes.apply(to -> new OutcomeDelivery(type, owed, contents, events, to)),
             started);
     harnesses.put(type, harness);
+    // What a subagent does is heard by those who listen to the agents that call it.
+    var parent = new Audience.Parent(harness.audience(), harness::callerOf);
+    config.subagents.forEach(subagent -> subagent.running().agents().audience().under(parent));
     if (started) {
       harness.start();
     }

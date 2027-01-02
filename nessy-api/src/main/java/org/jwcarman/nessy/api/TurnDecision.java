@@ -44,7 +44,8 @@ public sealed interface TurnDecision {
    * End the turn, with this reason.
    *
    * <p>Named for what it produces: the fact is an {@code AgentEvent.TurnStopped}, a watcher hears
-   * {@link Narration.TurnStopped}, and a caller receives {@link AskOutcome.Failed}.
+   * that the turn ended as {@link TurnOutcome#STOPPED}, and a caller receives {@link
+   * AskOutcome.Failed}.
    *
    * <p>Distinct from {@link RetryDecision.GiveUp}, which is about one call rather than a whole
    * turn, and carries no reason because a caller of that one never sees it.

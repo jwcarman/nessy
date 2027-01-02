@@ -18,8 +18,8 @@ package org.jwcarman.nessy.api;
 /**
  * Why a call did not produce a result, when nobody refused it.
  *
- * <p>A refusal is its own event, {@link Narration.CallDenied}. This says which of three other
- * things happened, so a reader can count them without matching text.
+ * <p>A refusal is recorded as its own event. This says which of three other things happened, so a
+ * reader can count them without matching text.
  */
 public enum CallFailure {
   /** The tool ran and failed, or could not be run at all. */

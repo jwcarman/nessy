@@ -51,7 +51,6 @@ import org.jwcarman.nessy.inference.Failure;
 import org.jwcarman.pawl.AbandonedTask;
 import org.jwcarman.pawl.TaskContext;
 import org.jwcarman.pawl.TaskOutcome;
-import org.jwcarman.pawl.TaskPolicy;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -175,15 +174,6 @@ class AgentTasksTest {
                 Stories.TURN, Stories.REQUEST, Stories.PAY, ToolName.of("pay"), Stories.PAY_KEY));
 
     assertThat(tasks.perform(early, context())).isEqualTo(TaskOutcome.done());
-  }
-
-  @Test
-  void listeners_are_told_once_or_not_at_all() {
-    var tasks = tasksOf(awaiting());
-
-    var policy = tasks.policyFor(new AgentTask.Narrate(Seq.of(1), Seq.of(2)));
-
-    assertThat(policy).isEqualTo(TaskPolicy.once(Harnesses.QUICK.attempt()));
   }
 
   @Test

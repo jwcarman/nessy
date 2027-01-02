@@ -206,7 +206,6 @@ class StoredJsonTest {
     tasks.add(new AgentTask.ReportTurn(TURN));
     tasks.add(new AgentTask.TakeNext());
     tasks.add(new AgentTask.DeliverOutcome(TURN));
-    tasks.add(new AgentTask.Narrate(Seq.of(3), Seq.of(4)));
     tasks.add(new AgentTask.AfterTurn());
     return tasks;
   }

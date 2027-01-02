@@ -38,7 +38,6 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
-import org.jwcarman.nessy.api.Narrated;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -107,7 +106,7 @@ class StartingTest {
 
   @Test
   void nothing_is_done_before_the_start_and_what_was_told_is_done_after_it() {
-    List<Narrated> heard = new CopyOnWriteArrayList<>();
+    List<TurnEvent> heard = new CopyOnWriteArrayList<>();
     var factory = unstarted();
     var harness =
         factory
@@ -115,7 +114,7 @@ class StartingTest {
             .input(String.class)
             .instructions("You answer.")
             .inference(model, OPTIONS)
-            .listener(heard::add)
+            .listener((agentId, event) -> heard.add(event))
             .whenTurnEnds(turns)
             .build();
 

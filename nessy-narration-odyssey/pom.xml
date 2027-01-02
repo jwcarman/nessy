@@ -29,7 +29,7 @@
 
   <artifactId>nessy-narration-odyssey</artifactId>
   <name>Nessy Narration Odyssey</name>
-  <description>A Narrator that journals every agent's events to an Odyssey stream, so a page can subscribe, resume and replay them as Server-Sent Events.</description>
+  <description>A TurnListener that puts each event of a turn on the agent's Odyssey stream, so a page can subscribe, resume and replay them as Server-Sent Events.</description>
 
   <dependencyManagement>
     <dependencies>
@@ -78,6 +78,12 @@
       <artifactId>nessy-api</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <!-- TurnListener and the events a turn is told as. -->
+    <dependency>
+      <groupId>org.jwcarman.nessy</groupId>
+      <artifactId>nessy-harness</artifactId>
+      <version>${project.version}</version>
+    </dependency>
     <dependency>
       <groupId>org.jwcarman.odyssey</groupId>
       <artifactId>odyssey</artifactId>
@@ -114,12 +120,6 @@
       <scope>test</scope>
     </dependency>
     <!-- A real harness, on a real database, with its stream served over MVC. -->
-    <dependency>
-      <groupId>org.jwcarman.nessy</groupId>
-      <artifactId>nessy-harness</artifactId>
-      <version>${project.version}</version>
-      <scope>test</scope>
-    </dependency>
     <dependency>
       <groupId>org.jwcarman.substrate</groupId>
       <artifactId>substrate-core</artifactId>

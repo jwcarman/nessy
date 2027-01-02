@@ -43,7 +43,6 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
-import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -287,8 +286,8 @@ class AnthropicModelTest {
               .instructions("You look up what is owed on an invoice.")
               .inference(recording(direct), InferenceOptions.of(MODEL).withMaxOutputTokens(8000))
               .toolMethods(office, Approver.allow())
-              .listener(narrated -> {
-                if (narrated.event() instanceof Narration.ContentDelta) {
+              .listener((agentId, event) -> {
+                if (event instanceof TurnEvent.TextDelta) {
                   pieces.incrementAndGet();
                 }
               })

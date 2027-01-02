@@ -32,7 +32,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Awaited;
-import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -187,8 +186,8 @@ class LocalModelTest {
               .instructions("You look up what is owed on an invoice.")
               .inference(recording(provider), InferenceOptions.of(model).withMaxOutputTokens(4000))
               .tool(read, Approver.allow())
-              .listener(narrated -> {
-                if (narrated.event() instanceof Narration.ContentDelta) {
+              .listener((agentId, event) -> {
+                if (event instanceof TurnEvent.TextDelta) {
                   pieces.incrementAndGet();
                 }
               })

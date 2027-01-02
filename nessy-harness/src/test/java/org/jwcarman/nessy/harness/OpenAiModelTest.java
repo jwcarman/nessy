@@ -32,7 +32,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.Customizer;
-import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.harness.AnthropicModelTest.InvoiceFact;
 import org.jwcarman.nessy.harness.AnthropicModelTest.InvoiceFact.InvoiceRead;
@@ -88,8 +87,8 @@ class OpenAiModelTest {
               .instructions("You look up what is owed on an invoice.")
               .inference(recording(provider), InferenceOptions.of(MODEL).withMaxOutputTokens(8000))
               .toolMethods(new Office(), Approver.allow())
-              .listener(narrated -> {
-                if (narrated.event() instanceof Narration.ContentDelta) {
+              .listener((agentId, event) -> {
+                if (event instanceof TurnEvent.TextDelta) {
                   pieces.incrementAndGet();
                 }
               })

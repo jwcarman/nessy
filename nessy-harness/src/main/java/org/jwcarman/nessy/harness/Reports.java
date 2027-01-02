@@ -16,12 +16,11 @@
 package org.jwcarman.nessy.harness;
 
 /**
- * What an agent's rules plan besides the core's own work.
+ * What a harness has the core plan beyond the turn's own work.
  *
- * @param story whether saved events are told to listeners
- * @param summaries whether a summaries contributor is given work after a turn ends
+ * @param summaries whether the end of a turn is said to the work after turns
  */
-record Reports(boolean story, boolean summaries) {
+record Reports(boolean summaries) {
 
-  static final Reports NONE = new Reports(false, false);
+  static final Reports NONE = new Reports(false);
 }

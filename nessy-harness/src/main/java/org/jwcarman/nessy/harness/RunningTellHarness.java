@@ -37,8 +37,10 @@ import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
+import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.api.tool.ToolConfig;
+import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.agent.OutstandingAction;
 import org.jwcarman.nessy.engine.core.AgentCommand;
@@ -112,7 +114,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     // Work may be found at once, before the machine is assigned.
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.subagentCalls = subagents.apply(id -> started.join().state(id));
-    this.audience = new Audience(type, config.shared.listeners);
+    this.audience = new Audience(type, config.shared.listeners, config.listeners);
     this.owed = tables.owed();
     var deliverOutcome = outcomes.apply(id -> started.join().events(id));
     if (begun) {
@@ -170,7 +172,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                 new PawlCore(
                     config.shared.turnPolicy,
                     timing.retryPauses(),
-                    new Reports(audience.listening(), config.shared.summaries != null)))
+                    new Reports(config.shared.summaries != null)))
             .build();
     started.complete(this);
   }
@@ -316,6 +318,9 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         open.requestSeq(),
         open.callId(),
         OutstandingAction.Phase.RUNNING)) {
+      // Read while the call is still outstanding.
+      var toolName =
+          ((AgentState.AwaitingActions) state(agentId)).outstanding().get(open.callId()).toolName();
       var command =
           new AgentCommand.CompleteToolCall(
               open.turn(),
@@ -327,6 +332,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         // Rolls back, which takes back the content of a result that nothing points to.
         throw new OutcomeDelivery.NotTaken();
       }
+      tellCompleted(agentId, open.callId(), toolName, !(outcome instanceof AskOutcome.Answered<?>));
     }
     subagentCalls.remove(key);
   }
@@ -351,11 +357,24 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         Truncator.dropMiddle().truncate(written, ToolConfig.DEFAULT_LINE_LIMIT));
   }
 
+  /** Tells that a call is over, once that has committed. */
+  private void tellCompleted(AgentId agentId, CallId callId, ToolName toolName, boolean failed) {
+    audience.tellAfterCommit(
+        agentId, () -> new TurnEvent.ToolCallCompleted(callId, toolName, failed));
+  }
+
   private static AgentCommand.ToolOutcome failedCall(CallFailure kind, String message) {
     return new AgentCommand.ToolOutcome.Failed(
         kind,
         Truncator.dropMiddle().truncate(message, ToolConfig.LINE_CAP),
         JsonNodeFactory.instance.objectNode());
+  }
+
+  /** The call of one of these agents that waits for this subagent, if one does. */
+  Optional<Audience.Caller> callerOf(AgentId subagent) {
+    return subagentCalls
+        .waiting(IdempotencyKey.of(subagent.value()))
+        .map(open -> new Audience.Caller(open.agentId(), open.callId()));
   }
 
   SubagentCalls subagentCalls() {
@@ -398,6 +417,9 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         return false;
       }
       approvals.remove(agentId, key);
+      if (result instanceof ApprovalResult.Denied) {
+        tellCompleted(agentId, call.get().callId(), call.get().toolName(), true);
+      }
       return true;
     });
   }
@@ -462,6 +484,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     if (front.recipient() != null) {
       owed.add(agentId, turn, front.id(), front.recipient());
     }
+    audience.tellAfterCommit(agentId, TurnEvent.TurnStarted::new);
     return Optional.of(recorded.getFirst().event().seq());
   }
 

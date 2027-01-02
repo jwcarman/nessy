@@ -19,8 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import org.jwcarman.nessy.api.Narration;
-import org.jwcarman.nessy.api.NarrationListener;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -47,7 +45,7 @@ public final class HarnessConfig {
   final List<Tools> tools = new ArrayList<>();
   final List<ToolMethods> methods = new ArrayList<>();
   final List<ApprovalEnricher> enrichers = new ArrayList<>();
-  final List<NarrationListener> listeners = new ArrayList<>();
+  final List<TurnListener> listeners = new ArrayList<>();
   HistoryContributor history;
   SummariesContributor summaries;
 
@@ -214,32 +212,33 @@ public final class HarnessConfig {
   }
 
   /**
-   * Something that hears what these agents do. Every one given hears.
+   * Something that hears what agents do, as it happens. Every one given hears, and an agent's own
+   * listeners are added to those given here. Listeners watch, and nothing depends on them: an event
+   * may be lost, or told twice. The reply goes to the recipient, and asking for an approval is the
+   * approver's work.
    *
-   * <p>What is saved, such as a turn starting or a call finishing, is told after it commits, with
-   * its number in the agent's history. Those may arrive out of order, and the numbers put them in
-   * order. A saved event is told at most once, and nothing saved is told again to a listener that
-   * was not there. Signals such as the pieces of what the model writes are heard as they happen and
-   * are not saved, and one can be told again when a model call or an approval is tried again. A
-   * live signal can arrive before the event that says its turn started. Where several servers run
-   * these agents, a saved event is told by one of them, whichever it is, and a live signal by the
-   * server at work. So give every server the same listeners. Where a reader has to see what every
-   * server does, use a listener that writes to a store all the servers share, such as Odyssey's
-   * journal.
+   * <p>The code that does a thing tells it: the task that calls the model, asks the approver or
+   * runs the tool. No task is saved to tell a listener, so a page may hear of a call just before it
+   * is saved. {@link TurnEvent.TurnStarted} and {@link TurnEvent.TurnEnded} are told once the
+   * turn's start and end are saved, so whoever hears that a turn ended can read it. Words are told
+   * as the model writes them and are not saved, and a call made again starts with a new {@link
+   * TurnEvent.ModelCalled}. Events are told by the server where they happen, whichever that is, so
+   * give every server the same listeners. Where a reader has to see what every server does, use a
+   * listener that writes to a store all the servers share, such as an Odyssey stream.
    *
-   * <p>What a subagent does is told to the listeners of the subagent, not to those of the agent
-   * that asked it. The subagent's id is the {@code idempotencyKey} of that agent's call, which
-   * {@link Narration.ActionsRequested} carries, so a page can follow it.
+   * <p>What a subagent does is also heard by the listeners of the agent that called it, wrapped in
+   * a {@link TurnEvent.SubagentEvent}. Only the listeners given on that agent's own builder hear it
+   * that way, because those given here hear the subagent itself.
    *
    * <p>A harness tells its listeners on a thread of its own, one event after another, so a slow
-   * listener delays those behind it and never an agent. {@link NarrationListener#async()} gives a
+   * listener delays those behind it and never an agent. {@link TurnListener#async()} gives a
    * listener a thread for each event instead, in no order. Whatever a listener throws is logged. A
    * harness keeps {@value Audience#CAPACITY} events waiting to be told, and each async listener may
    * have that many calls at work. What does not fit is dropped, and the harness warns of that once.
    * Closing the factory interrupts the listeners that are at work, and what is still waiting may be
    * dropped.
    */
-  public HarnessConfig listener(NarrationListener listener) {
+  public HarnessConfig listener(TurnListener listener) {
     listeners.add(Objects.requireNonNull(listener, "listener"));
     return this;
   }

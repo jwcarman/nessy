@@ -25,10 +25,9 @@ package org.jwcarman.nessy.api;
  * because it is forbidden but because nothing in this world can produce it: the caller is the only
  * thing that can start a turn, and it is standing right there holding the answer.
  *
- * <p><b>The answer's shape is a property of the harness, not of the call.</b> A {@link
- * DirectHarnessFactory} settles it when the harness is made, the same way {@link
- * QueuedHarnessFactory} settles what an agent takes: two harnesses of the same agent type may
- * answer in different shapes, but one harness always answers in one.
+ * <p><b>The answer's shape is a property of the harness, not of the call.</b> It is settled when
+ * the harness is made: two harnesses of the same agent type may answer in different shapes, but one
+ * harness always answers in one.
  *
  * <p><b>Whether it remembers is the store's business.</b> The same harness backed by memory forgets
  * and backed by a durable store resumes; neither changes a line of this interface.

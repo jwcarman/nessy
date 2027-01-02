@@ -19,8 +19,8 @@ package org.jwcarman.nessy.api;
  * Fills in a configuration before whatever it describes is built.
  *
  * <p>One type for every configurable thing in Nessy, rather than a named interface per config. What
- * is being configured is the type argument, so {@code Customizer<DirectHarnessConfig<String>>} says
- * what it does without a name having to.
+ * is being configured is the type argument, so {@code Customizer<ToolConfig<String>>} says what it
+ * does without a name having to.
  *
  * <p><b>Ours rather than {@link java.util.function.Consumer}, and that is the whole reason it
  * exists.</b> A consumer of a config is indistinguishable from any other consumer of the same type,

@@ -24,7 +24,6 @@ import java.util.stream.Stream;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
-import org.jwcarman.nessy.api.NarrationListener;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -60,6 +59,7 @@ final class BuilderSteps {
     final List<ToolMethods> methods = new ArrayList<>();
     final List<Subagent> subagents = new ArrayList<>();
     final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
+    final List<TurnListener> listeners = new ArrayList<>();
     BiConsumer<I, InputContext<F>> factsFromInput;
     KnowledgeRenderer<F> knowledgeRenderer;
 
@@ -84,6 +84,7 @@ final class BuilderSteps {
       copy.methods.addAll(methods);
       copy.subagents.addAll(subagents);
       copy.enrichers.addAll(enrichers);
+      copy.listeners.addAll(listeners);
       copy.factsFromInput = factsFromInput;
       copy.knowledgeRenderer = knowledgeRenderer;
       return copy;
@@ -207,8 +208,8 @@ final class BuilderSteps {
       return this;
     }
 
-    Chosen<I, F> listener(NarrationListener listener) {
-      shared.listener(listener);
+    Chosen<I, F> listener(TurnListener listener) {
+      listeners.add(Objects.requireNonNull(listener, "listener"));
       return this;
     }
 
@@ -360,7 +361,7 @@ final class BuilderSteps {
     }
 
     @Override
-    public HarnessBuilder.Settings<I, F> listener(NarrationListener listener) {
+    public HarnessBuilder.Settings<I, F> listener(TurnListener listener) {
       chosen.listener(listener);
       return this;
     }

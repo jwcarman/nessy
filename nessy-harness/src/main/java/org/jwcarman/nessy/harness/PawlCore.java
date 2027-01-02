@@ -40,8 +40,7 @@ import org.jwcarman.pawl.Decision;
  * Nessy's core as the rules of a Pawl state machine. A command means what {@link
  * AgentState#execute} says, an event leads where {@link AgentState#apply} says, and each effect of
  * the core is a task. A turn that ends is also reported, and the next input taken, and what it came
- * to is delivered to whoever is owed it, if anyone is. Where somebody listens, what a decision
- * saves is also told, by a task that comes before the others.
+ * to is delivered to whoever is owed it, if anyone is.
  */
 final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, AgentTask> {
 
@@ -85,12 +84,6 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
     }
     var decided = state.execute(command, policy, now);
     List<Decision.Planned<AgentTask>> tasks = new ArrayList<>();
-    if (reports.story() && !decided.events().isEmpty()) {
-      tasks.add(
-          immediately(
-              new AgentTask.Narrate(
-                  decided.events().getFirst().seq(), decided.events().getLast().seq())));
-    }
     for (AgentEffect effect : decided.effects()) {
       tasks.add(
           new Decision.Planned<>(new AgentTask.Perform(effect), whenToPerform(state, command)));

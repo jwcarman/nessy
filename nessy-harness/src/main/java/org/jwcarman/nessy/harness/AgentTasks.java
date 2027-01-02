@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -31,7 +32,6 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.CallFailure;
-import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.Truncator;
@@ -156,7 +156,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   public TaskPolicy policyFor(AgentTask task) {
     return switch (task) {
       case AgentTask.Perform(var effect) -> policyFor(effect);
-      case AgentTask.Narrate _ -> TaskPolicy.once(timing.attempt());
       case AgentTask.ReportTurn _,
           AgentTask.TakeNext _,
           AgentTask.DeliverOutcome _,
@@ -241,15 +240,14 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         yield TaskOutcome.done();
       }
       case AgentTask.TakeNext() -> {
+        // Before the next turn is started, so that the end of this one is heard first.
+        tellEnd(agentId);
         takeNext.accept(agentId);
         yield TaskOutcome.done();
       }
       case AgentTask.DeliverOutcome(var turn) -> {
+        tellEndAbove(agentId);
         deliverOutcome.accept(agentId, turn);
-        yield TaskOutcome.done();
-      }
-      case AgentTask.Narrate(var first, var last) -> {
-        tell(agentId, first, last);
         yield TaskOutcome.done();
       }
       case AgentTask.AfterTurn() -> {
@@ -263,22 +261,54 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return history.apply(agentId).stream().map(Recorded::event).toList();
   }
 
-  /** Tells the listeners of the saved events with these numbers. */
-  private void tell(AgentId agentId, Seq first, Seq last) {
-    // A task may be left from a time when somebody listened.
-    if (!audience.listening()) {
-      return;
+  /**
+   * Tells this harness's listeners that a turn is over, which is saved by now. A subagent's parents
+   * hear it from {@link #tellEndAbove}.
+   */
+  private void tellEnd(AgentId agentId) {
+    audience.tell(agentId, new TurnEvent.TurnEnded());
+  }
+
+  /**
+   * Tells the parents that a subagent's turn is over, before its outcome is delivered: the parent's
+   * call still waits for it then, so the end is heard within the call.
+   */
+  private void tellEndAbove(AgentId agentId) {
+    if (audience.heardAbove()) {
+      audience.voice(agentId).above(new TurnEvent.TurnEnded());
     }
-    history.apply(agentId).stream()
-        .filter(recorded -> recorded.event().seq().value() >= first.value())
-        .filter(recorded -> recorded.event().seq().value() <= last.value())
-        .forEach(recorded -> audience.story(agentId, recorded.event(), recorded.at()));
+  }
+
+  /** Tells that a call is over, if anybody listens. */
+  private void tellCompleted(AgentId agentId, CallId callId, ToolName toolName, boolean failed) {
+    audience.tellAfterCommit(
+        agentId, () -> new TurnEvent.ToolCallCompleted(callId, toolName, failed));
   }
 
   @Override
   public Optional<AgentCommand> onAbandoned(
       AbandonedTask<AgentTask> abandoned, TaskContext context) {
     var agentId = agent(context);
+    var command = whatBecomesOf(agentId, abandoned, context);
+    // A call given up ends without a result.
+    if (command.filter(AgentCommand.CompleteToolCall.class::isInstance).isPresent()
+        && abandoned instanceof AbandonedTask.Known<AgentTask> known
+        && known.task() instanceof AgentTask.Perform(var performed)) {
+      switch (performed) {
+        case AgentEffect.CallTool call ->
+            tellCompleted(agentId, call.callId(), call.toolName(), true);
+        case AgentEffect.Approve approval ->
+            tellCompleted(agentId, approval.callId(), approval.toolName(), true);
+        default -> {
+          // No other effect is about a call.
+        }
+      }
+    }
+    return command;
+  }
+
+  private Optional<AgentCommand> whatBecomesOf(
+      AgentId agentId, AbandonedTask<AgentTask> abandoned, TaskContext context) {
     return switch (abandoned) {
       case AbandonedTask.Known<AgentTask> known ->
           switch (known.task()) {
@@ -294,14 +324,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             case AgentTask.TakeNext() -> {
               LOG.error(
                   "{}/{}: gave up starting the next input; the next one told will try again: {}",
-                  type.value(),
-                  agentId.value(),
-                  why(abandoned));
-              yield Optional.empty();
-            }
-            case AgentTask.Narrate _ -> {
-              LOG.debug(
-                  "{}/{}: gave up telling the listeners: {}",
                   type.value(),
                   agentId.value(),
                   why(abandoned));
@@ -521,9 +543,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             : config.shared.options;
     // Before the model is asked, so that nothing is spent on a call that cannot be recorded.
     var record = Optional.of(records.write(agentId, shown, options, shownPast, turns));
-    audience.live(agentId, new Narration.Thinking());
+    var voice = audience.voice(agentId);
+    voice.tell(new TurnEvent.ModelCalled());
     // Always with a narrator, so that whether anybody listens never changes how the model is asked.
-    var result = config.shared.provider.infer(shown, options, narratorFor(agentId));
+    var result = config.shared.provider.infer(shown, options, narratorFor(voice));
     var spent = usage(result);
     return TaskOutcome.tell(
         switch (result) {
@@ -558,32 +581,29 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                   spent,
                   record);
             }
-            tellCommentary(agentId, wanted);
+            wanted
+                .calls()
+                .forEach(call ->
+                    voice.tell(
+                        new TurnEvent.ToolCallRequested(
+                            CallId.of(call.id()), ToolName.of(call.tool()))));
             yield completed(turn, requested(agentId, wanted, spent, record));
           }
         });
   }
 
-  private InferenceNarrator narratorFor(AgentId agentId) {
+  private static InferenceNarrator narratorFor(Audience.Voice voice) {
     return new InferenceNarrator() {
       @Override
       public void text(String delta) {
-        audience.live(agentId, new Narration.ContentDelta(delta));
+        voice.tell(new TurnEvent.TextDelta(delta));
       }
 
       @Override
       public void thinking(String delta) {
-        audience.live(agentId, new Narration.ThinkingDelta(delta));
+        voice.tell(new TurnEvent.ThinkingDelta(delta));
       }
     };
-  }
-
-  /** What the model said while it asked for calls, told while the words are at hand. */
-  private void tellCommentary(AgentId agentId, InferenceResult.ToolCalls wanted) {
-    wanted.content().stream()
-        .filter(Block.Commentary.class::isInstance)
-        .map(Block.Commentary.class::cast)
-        .forEach(said -> audience.live(agentId, new Narration.Commentary(said.text())));
   }
 
   private AgentCommand.InferenceOutcome answered(
@@ -651,13 +671,15 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     if (binding.isEmpty()) {
       // There is a row if an earlier attempt asked while there was such a tool.
       approvals.remove(agentId, key);
-      return TaskOutcome.tell(
+      var missing =
           failedCall(
               effect.turn(),
               effect.requestSeq(),
               effect.callId(),
               CallFailure.FAILED,
-              "there is no tool named '" + effect.toolName().value() + "'"));
+              "there is no tool named '" + effect.toolName().value() + "'");
+      tellCompleted(agentId, effect.callId(), effect.toolName(), true);
+      return TaskOutcome.tell(missing);
     }
     var asked = find(agentId, effect.requestSeq(), effect.callId());
     Function<ObjectNode, ApprovalRequest> requestWith =
@@ -694,8 +716,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       approvals.remove(agentId, key);
       return TaskOutcome.done();
     }
-    // Before the approver, so that a question it never comes back from has still been heard.
-    audience.live(agentId, new Narration.ApprovalSought(effect.callId(), asked.action()));
     var answer =
         Objects.requireNonNull(
             binding.get().approver().approve(requestWith.apply(ClosedEvidence.of(evidence))),
@@ -703,18 +723,20 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return switch (answer) {
       case Awaited.Ready<ApprovalResult>(var result) -> {
         approvals.remove(agentId, key);
+        if (result instanceof ApprovalResult.Denied) {
+          tellCompleted(agentId, effect.callId(), effect.toolName(), true);
+        }
         yield TaskOutcome.tell(
             decided(effect.turn(), effect.requestSeq(), effect.callId(), result, evidence));
       }
       // If it was answered while the approver was at work, Pawl has dropped the task and this.
-      case Awaited.Deferred<ApprovalResult>() ->
-          TaskOutcome.tellAndAwaitReply(
-              new AgentCommand.DeferApproval(
-                  effect.turn(),
-                  effect.requestSeq(),
-                  effect.callId(),
-                  context.deadline(),
-                  evidence));
+      case Awaited.Deferred<ApprovalResult>() -> {
+        audience.tellAfterCommit(
+            agentId, () -> new TurnEvent.ApprovalRequested(effect.callId(), effect.toolName()));
+        yield TaskOutcome.tellAndAwaitReply(
+            new AgentCommand.DeferApproval(
+                effect.turn(), effect.requestSeq(), effect.callId(), context.deadline(), evidence));
+      }
     };
   }
 
@@ -773,7 +795,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               effect.callId(),
               new AgentCommand.ToolOutcome.Failed(
                   CallFailure.FAILED, message, whole, JsonNodeFactory.instance.objectNode())),
-          _ -> {});
+          _ -> {},
+          effect.toolName());
     }
     var outcome =
         new AgentCommand.ToolOutcome.Succeeded(contents.put(agentId, result.content()), line(text));
@@ -781,7 +804,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         agentId,
         new AgentCommand.CompleteToolCall(
             effect.turn(), effect.requestSeq(), effect.callId(), outcome),
-        run::saveAt);
+        run::saveAt,
+        effect.toolName());
   }
 
   /**
@@ -804,7 +828,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           agentId,
           failedCall(
               effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, message),
-          _ -> {});
+          _ -> {},
+          effect.toolName());
     }
     var key = effect.idempotencyKey().value();
     var recipient = new CallRecipient(type.value(), key).stored();
@@ -830,23 +855,32 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         agentId.value(),
         effect.toolName().value(),
         cause);
+    var said = context.attempt() > 1 ? UNKNOWN : NOT_RUN;
     return save(
         agentId,
-        failedCall(
-            effect.turn(),
-            effect.requestSeq(),
-            effect.callId(),
-            CallFailure.FAILED,
-            context.attempt() > 1 ? UNKNOWN : NOT_RUN),
-        _ -> {});
+        failedCall(effect.turn(), effect.requestSeq(), effect.callId(), CallFailure.FAILED, said),
+        _ -> {},
+        effect.toolName());
   }
 
   /**
-   * Saves the result here, with whatever goes with it, so that there is nothing to hand to Pawl.
+   * Saves the result here, with whatever goes with it, so that there is nothing to hand to Pawl. A
+   * result that was recorded is then told.
    */
   private TaskOutcome<AgentCommand> save(
-      AgentId agentId, AgentCommand.CompleteToolCall command, Consumer<Seq> ifRecorded) {
-    completion.complete(agentId, command, ifRecorded);
+      AgentId agentId,
+      AgentCommand.CompleteToolCall command,
+      Consumer<Seq> ifRecorded,
+      ToolName toolName) {
+    var recorded = new AtomicBoolean();
+    completion.complete(agentId, command, ifRecorded.andThen(_ -> recorded.set(true)));
+    if (recorded.get()) {
+      tellCompleted(
+          agentId,
+          command.callId(),
+          toolName,
+          command.outcome() instanceof AgentCommand.ToolOutcome.Failed);
+    }
     return TaskOutcome.done();
   }
 

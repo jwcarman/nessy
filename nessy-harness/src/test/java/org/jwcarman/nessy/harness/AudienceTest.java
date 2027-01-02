@@ -26,6 +26,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
@@ -40,9 +41,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.jwcarman.nessy.api.Narrated;
-import org.jwcarman.nessy.api.Narration;
-import org.jwcarman.nessy.api.NarrationListener;
+import org.jwcarman.nessy.api.tool.CallId;
 import org.slf4j.LoggerFactory;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -88,7 +87,7 @@ class AudienceTest {
     }
   }
 
-  private static Audience started(List<NarrationListener> listeners) {
+  private static Audience started(List<TurnListener> listeners) {
     var audience = new Audience(TYPE, listeners);
     audience.start();
     return audience;
@@ -96,20 +95,20 @@ class AudienceTest {
 
   private static void tell(Audience audience, int events) {
     for (int i = 0; i < events; i++) {
-      audience.live(AGENT, new Narration.ContentDelta(Integer.toString(i)));
+      audience.tell(AGENT, new TurnEvent.TextDelta(Integer.toString(i)));
     }
   }
 
   @Test
   void events_are_told_in_the_order_they_were_given() {
-    List<Narrated> heard = new CopyOnWriteArrayList<>();
-    try (var audience = started(List.of(heard::add))) {
+    List<TurnEvent> heard = new CopyOnWriteArrayList<>();
+    try (var audience = started(List.of((agentId, event) -> heard.add(event)))) {
       tell(audience, 100);
 
       await().atMost(LIMIT).until(() -> heard.size() == 100);
     }
     assertThat(heard)
-        .extracting(narrated -> ((Narration.ContentDelta) narrated.event()).text())
+        .extracting(event -> ((TurnEvent.TextDelta) event).text())
         .containsExactlyElementsOf(IntStream.range(0, 100).mapToObj(Integer::toString).toList());
   }
 
@@ -118,12 +117,12 @@ class AudienceTest {
     var heard = new AtomicInteger();
     var started = new CountDownLatch(1);
     var last = new CountDownLatch(1);
-    NarrationListener stuck =
-        narrated -> {
+    TurnListener stuck =
+        (agentId, event) -> {
           started.countDown();
           stick();
           heard.incrementAndGet();
-          if (narrated.event().equals(new Narration.ContentDelta("last"))) {
+          if (event.equals(new TurnEvent.TextDelta("last"))) {
             last.countDown();
           }
         };
@@ -135,7 +134,7 @@ class AudienceTest {
       gate.countDown();
 
       await().atMost(LIMIT).until(() -> heard.get() == Audience.CAPACITY + 1);
-      audience.live(AGENT, new Narration.ContentDelta("last"));
+      audience.tell(AGENT, new TurnEvent.TextDelta("last"));
       await().atMost(LIMIT).until(() -> last.getCount() == 0);
     }
     assertThat(heard).hasValue(Audience.CAPACITY + 2);
@@ -145,8 +144,8 @@ class AudienceTest {
   @Test
   void an_async_listener_that_is_stuck_has_no_more_than_its_bound_at_once() {
     var running = new Semaphore(0);
-    NarrationListener stuck =
-        narrated -> {
+    TurnListener stuck =
+        (agentId, event) -> {
           running.release();
           stick();
         };
@@ -165,7 +164,7 @@ class AudienceTest {
     var started = new CountDownLatch(1);
     var audience =
         started(
-            List.of(narrated -> {
+            List.of((agentId, event) -> {
               started.countDown();
               stick();
             }));
@@ -184,7 +183,7 @@ class AudienceTest {
     var ended = new CountDownLatch(1);
     var audience =
         started(
-            List.of(narrated -> {
+            List.of((agentId, event) -> {
               started.countDown();
               try {
                 gate.await();
@@ -204,12 +203,13 @@ class AudienceTest {
 
   @Test
   void a_listener_that_throws_is_named_by_the_kind_of_failure_only() {
-    List<Narrated> heard = new CopyOnWriteArrayList<>();
-    NarrationListener broken =
-        narrated -> {
+    List<TurnEvent> heard = new CopyOnWriteArrayList<>();
+    TurnListener broken =
+        (agentId, event) -> {
           throw new AssertionError("a secret");
         };
-    try (var audience = started(List.of(broken, broken.async(), heard::add))) {
+    try (var audience =
+        started(List.of(broken, broken.async(), (agentId, event) -> heard.add(event)))) {
       tell(audience, 1);
 
       await().atMost(LIMIT).until(() -> heard.size() == 1 && loud().size() == 2);
@@ -227,8 +227,8 @@ class AudienceTest {
   void review_after_closing_no_further_listener_is_called() throws InterruptedException {
     var teller = new AtomicReference<Thread>();
     var started = new CountDownLatch(1);
-    NarrationListener waiting =
-        narrated -> {
+    TurnListener waiting =
+        (agentId, event) -> {
           teller.set(Thread.currentThread());
           started.countDown();
           try {
@@ -237,7 +237,7 @@ class AudienceTest {
             Thread.currentThread().interrupt();
           }
         };
-    NarrationListener next = narrated -> stick();
+    TurnListener next = (agentId, event) -> stick();
     var audience = started(List.of(waiting, next));
     tell(audience, 1);
     await().atMost(LIMIT).until(() -> started.getCount() == 0);
@@ -251,15 +251,15 @@ class AudienceTest {
 
   @Test
   void review_a_listener_that_throws_an_error_does_not_end_the_telling() {
-    List<Narrated> heard = new CopyOnWriteArrayList<>();
+    List<TurnEvent> heard = new CopyOnWriteArrayList<>();
     var first = new AtomicBoolean(true);
-    NarrationListener broken =
-        narrated -> {
+    TurnListener broken =
+        (agentId, event) -> {
           if (first.getAndSet(false)) {
             throw new Error("boom");
           }
         };
-    try (var audience = started(List.of(broken, heard::add))) {
+    try (var audience = started(List.of(broken, (agentId, event) -> heard.add(event)))) {
       tell(audience, 2);
 
       await().atMost(Duration.ofSeconds(5)).until(() -> heard.size() == 2);
@@ -270,8 +270,8 @@ class AudienceTest {
   void review_closing_interrupts_an_async_listener_that_is_waiting() {
     var started = new CountDownLatch(1);
     var thread = new AtomicReference<Thread>();
-    NarrationListener waiting =
-        narrated -> {
+    TurnListener waiting =
+        (agentId, event) -> {
           thread.set(Thread.currentThread());
           started.countDown();
           try {
@@ -292,8 +292,8 @@ class AudienceTest {
   @Test
   void review_a_stuck_async_listener_does_not_starve_another() {
     var healthy = new AtomicInteger();
-    NarrationListener stuck = narrated -> stick();
-    NarrationListener fine = narrated -> healthy.incrementAndGet();
+    TurnListener stuck = (agentId, event) -> stick();
+    TurnListener fine = (agentId, event) -> healthy.incrementAndGet();
     try (var audience = started(List.of(stuck.async(), fine.async()))) {
       for (int i = 0; i < Audience.CAPACITY; i++) {
         tell(audience, 1);
@@ -305,5 +305,83 @@ class AudienceTest {
       tell(audience, 1);
       await().atMost(Duration.ofSeconds(5)).until(() -> healthy.get() == Audience.CAPACITY + 1);
     }
+  }
+
+  @Test
+  void an_agent_nobody_listens_to_is_not_looked_for() {
+    var lookups = new AtomicInteger();
+    try (var parent = started(List.of());
+        var child = started(List.of())) {
+      child.under(
+          new Audience.Parent(
+              parent,
+              id -> {
+                lookups.incrementAndGet();
+                return Optional.empty();
+              }));
+
+      child.voice(AGENT).tell(new TurnEvent.TurnStarted());
+
+      assertThat(child.listening()).isFalse();
+    }
+    assertThat(lookups).hasValue(0);
+  }
+
+  @Test
+  void the_call_that_waits_is_found_once_however_much_is_told() {
+    var lookups = new AtomicInteger();
+    var call = CallId.of("s");
+    var asker = AgentId.random();
+    List<TurnEvent> heard = new CopyOnWriteArrayList<>();
+    try (var parent = owning(List.of((agentId, event) -> heard.add(event)));
+        var child = started(List.of())) {
+      child.under(
+          new Audience.Parent(
+              parent,
+              id -> {
+                lookups.incrementAndGet();
+                return Optional.of(new Audience.Caller(asker, call));
+              }));
+
+      var voice = child.voice(AGENT);
+      IntStream.range(0, 100)
+          .forEach(i -> voice.tell(new TurnEvent.TextDelta(Integer.toString(i))));
+
+      await().atMost(LIMIT).until(() -> heard.size() == 100);
+    }
+    assertThat(heard).isNotEmpty().allMatch(TurnEvent.SubagentEvent.class::isInstance);
+    assertThat(lookups).hasValue(1);
+  }
+
+  @Test
+  void a_call_that_cannot_be_looked_for_is_logged_and_the_agents_own_listeners_hear() {
+    List<TurnEvent> heard = new CopyOnWriteArrayList<>();
+    try (var parent = owning(List.of((agentId, event) -> {}));
+        var child = started(List.of((agentId, event) -> heard.add(event)))) {
+      child.under(
+          new Audience.Parent(
+              parent,
+              id -> {
+                throw new IllegalStateException("a secret");
+              }));
+
+      child.voice(AGENT).tell(new TurnEvent.TurnStarted());
+
+      await().atMost(LIMIT).until(() -> heard.size() == 1);
+    }
+    assertThat(loud())
+        .singleElement()
+        .satisfies(event -> {
+          assertThat(event.getFormattedMessage())
+              .contains(IllegalStateException.class.getName())
+              .doesNotContain("a secret");
+          assertThat(event.getThrowableProxy()).isNull();
+        });
+  }
+
+  private static Audience owning(List<TurnListener> own) {
+    var audience = new Audience(TYPE, List.of(), own);
+    audience.start();
+    return audience;
   }
 }

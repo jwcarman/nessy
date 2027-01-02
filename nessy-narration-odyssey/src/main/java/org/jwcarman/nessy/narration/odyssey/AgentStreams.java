@@ -18,20 +18,20 @@ package org.jwcarman.nessy.narration.odyssey;
 import java.util.Objects;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.jwcarman.nessy.api.Narrated;
+import org.jwcarman.nessy.harness.TurnEvent;
 import org.jwcarman.odyssey.core.Odyssey;
 import org.jwcarman.odyssey.core.OdysseyStream;
 import org.jwcarman.odyssey.core.TtlPolicy;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * One Odyssey stream of {@link Narrated} events per agent instance, named {@code
+ * One Odyssey stream of {@link TurnEvent} events per agent instance, named {@code
  * nessy/<type>/<id>}.
  *
- * <p>The narrator publishes through it and a page subscribes or resumes through it. It carries an
- * agent's events, whichever harness runs it, and nothing else: an application with things of its
- * own to say about an agent says them on a stream of its own, typed for what they are, rather than
- * smuggling them in here as something they are not.
+ * <p>{@link OdysseyTurnListener} publishes through it and a page subscribes or resumes through it.
+ * It carries an agent's events, whichever server runs it, and nothing else: an application with
+ * things of its own to say about an agent says them on a stream of its own, typed for what they
+ * are, rather than smuggling them in here as something they are not.
  */
 public class AgentStreams {
 
@@ -48,8 +48,8 @@ public class AgentStreams {
     return "nessy/" + agentType.value() + "/" + agentId.value();
   }
 
-  public OdysseyStream<Narrated> stream(AgentType agentType, AgentId agentId) {
-    return odyssey.stream(nameOf(agentType, agentId), Narrated.class, ttl);
+  public OdysseyStream<TurnEvent> stream(AgentType agentType, AgentId agentId) {
+    return odyssey.stream(nameOf(agentType, agentId), TurnEvent.class, ttl);
   }
 
   /** From now on. */
@@ -62,7 +62,7 @@ public class AgentStreams {
    * reconnects; from now on when it has seen nothing.
    */
   public SseEmitter resume(AgentType agentType, AgentId agentId, String lastEventId) {
-    OdysseyStream<Narrated> stream = stream(agentType, agentId);
+    OdysseyStream<TurnEvent> stream = stream(agentType, agentId);
     return lastEventId == null || lastEventId.isBlank()
         ? stream.subscribe()
         : stream.resume(lastEventId);

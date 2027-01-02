@@ -23,10 +23,8 @@ package org.jwcarman.nessy.api;
  * no properties, and the model sends an empty object.
  *
  * <p><b>For a harness,</b> the model still has to be told something, and a harness's default input
- * renderer would send this record's {@code toString}. So a harness of {@code EmptyInput} sets
- * {@code inputRenderer} to say what the nudge means (see {@link InputRenderer}, and {@code
- * inputRenderer} on {@link DirectHarnessConfig} and {@link QueuedHarnessConfig}). It may also set
- * {@code inputLabel}, so the story says what started each turn.
+ * renderer would send this record's {@code toString}. So a harness of {@code EmptyInput} sets its
+ * own input renderer to say what the nudge means (see {@link InputRenderer}).
  */
 public record EmptyInput() {
 
