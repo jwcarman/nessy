@@ -487,3 +487,30 @@ The first commit only has the words always streamed. The rest, done after Task 4
 ## At the end
 
 An Opus review of the whole branch since `ca97f0191`, one round of fixes, and the whole build again. Then the starter's spec and plan are changed to match "What this does to the starter".
+
+---
+
+### Task 11: What a chat page reads
+
+After Task 10. As on main: read `EventAgentWork`, `TurnHistories` and `ChatController` there first (`git show main:<path>`).
+
+**Files:** modify `HarnessFactory.java`; create the implementation of `AgentWork` in `nessy-harness`, package-private.
+
+**Interfaces:** `List<Turn> HarnessFactory.turns(AgentType, AgentId)`, oldest first, the one under way included with no result yet, and empty for an agent nobody told. `AgentWork HarnessFactory.work()`. An unknown type is refused, as `knowledge(..)` refuses it.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```java
+@Test void the_turns_of_an_agent_are_read_back_oldest_first()                  // text, a call with its outcome, every ending
+@Test void the_turn_under_way_is_read_too()
+@Test void an_agent_nobody_told_has_no_turns_and_is_idle()
+@Test void an_approval_waiting_for_a_person_is_listed_with_its_action()        // also after a restart
+@Test void an_approval_that_was_answered_or_ran_out_is_no_longer_listed()
+@Test void an_approval_of_a_subagent_is_listed_under_the_subagent_and_answered_there()
+@Test void what_waits_behind_a_turn_is_counted()
+@Test void a_type_without_a_harness_is_refused()
+```
+
+- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat: an agent's turns and what it waits for can be read`
+
+---

@@ -312,8 +312,25 @@ To reach a browser, which may be connected to another server and may come back a
 streams.resume(CHAT, agentId, lastEventId)     // in the page's endpoint, a SseEmitter
 ```
 
-A chat is then an agent that is asked, with this listener. Its page shows the events as a draft, and its
-recipient is told the outcome, which takes the draft's place.
+## A chat
+
+A chat works as `chat-web` on main does. It is an agent that is told, with `OdysseyTurnListener`, and its page
+needs these:
+
+| The page | |
+|---|---|
+| sends a message | `chat.tell(id, message)` |
+| watches | `streams.resume(CHAT, id, lastEventId)` |
+| reads what was said | `factory.turns(CHAT, id)`, every turn, the one under way included |
+| reads what the agent is doing, and what waits for a person | `factory.work().status(CHAT, id)` |
+| answers an approval | `factory.replies().approve(CHAT, id, key, result)` |
+
+The page draws itself from what it reads, and reads again when a turn ends or an approval is asked for. The
+stream only shows words and progress sooner, so nothing is lost when an event is. The approver puts its answer
+off and keeps nothing, because Nessy keeps what waits.
+
+`AgentWork` and `AgentStatus` are the types main has. A subagent's waiting approval is listed under the
+subagent's own type and id, by `work().waitingApprovals()`, and is answered there.
 
 ## How things are saved
 
@@ -427,6 +444,7 @@ James has said yes to all of these.
    builder and on `HarnessConfig`.
 10. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
+11. `HarnessFactory.turns(AgentType, AgentId)` and `HarnessFactory.work()`.
 
 ## What this does to the starter
 
@@ -511,7 +529,6 @@ Against real Postgres with a scripted model, as the harness's tests are.
 - Parameter resolvers of the application's own on `toolMethods`, for an object that also takes a `ToolContext`.
 - Cancelling a waiting ask. It would be delivered an outcome of its own.
 - Several recipients for one ask, each with its own delivery.
-- Reading a saved history. A chat page needs it to show a conversation again after a reload.
 - The ready-made policy approver of the released version.
 - A test that changes the model partway through a history.
 
