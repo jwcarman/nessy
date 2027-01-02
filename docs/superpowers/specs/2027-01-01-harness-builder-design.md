@@ -300,8 +300,8 @@ any other:
 | `Summary` | the summary's id |
 | `Event`, `Snapshot`, `Task` | which of the agent's state machines, and the version or the task's id |
 
-- `toBytes()` is different for any two things saved, and never changes, because what was encrypted with it is
-  only read with it. A value moved to another row is refused.
+- `toBytes()` is different for any two things saved, and what was encrypted with it is only read with it. So a
+  value moved to another row is refused.
 - The last three stand for what Pawl keeps. Pawl's own `Saved` is turned into them and never shown, and one
   `Pawl` serves every agent, each with its own encryption.
 - It is a setting like the others, so it can be given to one agent or, with the settings for every harness, to

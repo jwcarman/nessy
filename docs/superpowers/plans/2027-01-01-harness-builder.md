@@ -404,7 +404,7 @@ public sealed interface Saved { String agentType(); UUID agentId(); default byte
 
 - Codecs are no longer static fields. Each agent type has the root and its own encryption.
 - One `Pawl` for the factory, with an `encryption(..)` that finds the agent type by the state machine's name, those for deliveries and for work after turns included, and turns Pawl's `Saved` into ours. An agent type without encryption is written as it is.
-- `toBytes()` joins its parts each after its length, beginning with a fixed name for the record, as Pawl's does. Its bytes are pinned by a test.
+- `toBytes()` joins its parts each after its length, beginning with a fixed name for the record, as Pawl's does.
 - What a parent saves in its subagent's rows, the input and the call to answer, is written with the subagent's.
 - `Contents` hashes the root's bytes and stores the encrypted ones, as `main`'s `JdbcDirectBackend` and `StorageCodecs` do with a transform. Whatever compares facts by their bytes compares the root's.
 - A `TransientCodecException` is never "unusable" or "unreadable": the work is tried again, as for a database that is down.
