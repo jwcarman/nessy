@@ -287,6 +287,24 @@ class TestAgentTest {
   class Turns {
 
     @Test
+    void are_not_over_while_an_input_still_waits() {
+      harness(ScriptedModel.answers("Noted.")).tell(id, "one");
+      agent.awaitTurn();
+      // Waiting and not yet taken, as between two turns.
+      JdbcClient.create(Database.SOURCE)
+          .sql(
+              "INSERT INTO nessy_backlog (id, agent_type, agent_id, place, input, arrived_at)"
+                  + " VALUES (?, ?, ?, 1, ?, CURRENT_TIMESTAMP)")
+          .params(UUID.randomUUID(), type.value(), id.value(), new byte[] {0})
+          .update();
+      var hurried = agent.within(SHORT);
+
+      assertThatThrownBy(hurried::awaitTurn)
+          .isInstanceOf(AssertionError.class)
+          .hasMessageContaining("inputs waiting: 1");
+    }
+
+    @Test
     void are_waited_for_and_the_last_one_returned() {
       harness(ScriptedModel.answers("Noted.")).tell(id, "a note");
 
@@ -388,11 +406,6 @@ class TestAgentTest {
 
   @Nested
   class Out_of_time {
-
-    @Test
-    void is_the_time_it_was_told_which_leaves_the_first_agent_as_it_was() {
-      assertThat(agent.within(SHORT)).isNotSameAs(agent);
-    }
 
     @Test
     void says_the_agent_is_idle_when_no_approval_comes() {

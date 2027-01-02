@@ -146,6 +146,13 @@ class ScriptedModelTest {
   @Nested
   class Calls {
 
+    @Test
+    void gives_the_ending_to_a_turn_with_more_exchanges_than_steps() {
+      var script = ScriptedModel.calls(PAY).thenAnswers("Paid.");
+
+      assertThat(infer(script, after(3))).isEqualTo(answer("Paid."));
+    }
+
     private final ScriptedModel model =
         ScriptedModel.calls("pay", "{\"amount\":1}").thenCalls("tell", "{}").thenAnswers("Paid.");
 
