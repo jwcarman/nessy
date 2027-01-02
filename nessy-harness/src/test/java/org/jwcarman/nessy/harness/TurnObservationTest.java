@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
@@ -41,6 +42,7 @@ import io.micrometer.tracing.test.simple.SimpleSpan;
 import io.micrometer.tracing.test.simple.SimpleTracer;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.ContextPropagators;
@@ -57,7 +59,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -71,19 +75,26 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TurnDecision;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.api.tool.CallId;
+import org.jwcarman.nessy.api.tool.IdempotencyKey;
+import org.jwcarman.nessy.api.tool.ToolName;
+import org.jwcarman.nessy.backend.event.ActionRequest;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.harness.observation.NessyMetrics;
 import org.jwcarman.nessy.harness.observation.NessyTracing;
 import org.jwcarman.pawl.PawlTracing;
 import org.jwcarman.pawl.Recorded;
 import org.jwcarman.pawl.TaskContext;
+import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceResult;
+import org.jwcarman.varve.Usage;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -139,6 +150,11 @@ class TurnObservationTest {
         .turnPolicy(policy)
         .listener(turns.of(made, type))
         .build();
+  }
+
+  private static Usage spent(int input, int output) {
+    var none = OptionalInt.empty();
+    return new Usage("some-model", OptionalInt.of(input), OptionalInt.of(output), none, none, none);
   }
 
   private static ScriptedModel looking() {
@@ -229,8 +245,8 @@ class TurnObservationTest {
       var tools = summary(TOOL_CALLS);
       assertThat(inferences.totalAmount()).isEqualTo(2);
       assertThat(tools.totalAmount()).isEqualTo(1);
-      assertThat(inferences.getId().getBaseUnit()).isEqualTo("{inference_call}");
-      assertThat(tools.getId().getBaseUnit()).isEqualTo("{tool_call}");
+      assertThat(inferences.getId().getBaseUnit()).isNull();
+      assertThat(tools.getId().getBaseUnit()).isNull();
       assertThat(
               Arrays.stream(tools.takeSnapshot().histogramCounts())
                   .map(CountAtBucket::bucket)
@@ -241,6 +257,21 @@ class TurnObservationTest {
       assertThat(tags(inferences)).containsExactlyInAnyOrderEntriesOf(expected);
       assertThat(tags(tools)).containsExactlyInAnyOrderEntriesOf(expected);
       assertThat(meters.find(APPROVAL).meters()).isEmpty();
+    }
+
+    @Test
+    void has_no_usage_on_any_metric() {
+      takeATurn(
+          new ScriptedModel(
+              _ -> new InferenceResult.Answer(List.of(new Block.Text("done")), spent(100, 10))),
+          Approver.allow(),
+          TurnPolicy.calls(20, 25));
+
+      assertThat(meters.getMeters())
+          .isNotEmpty()
+          .noneMatch(meter -> meter.getId().getName().contains("usage"))
+          .allSatisfy(
+              meter -> assertThat(tags(meter).keySet()).noneMatch(key -> key.contains("usage")));
     }
 
     @Test
@@ -481,6 +512,165 @@ class TurnObservationTest {
   }
 
   @Nested
+  class Several_approvals_in_one_turn {
+
+    private Recorded<AgentEvent> at(long seconds, AgentEvent event) {
+      return new Recorded<>(
+          Math.toIntExact(event.seq().value()), Stories.NOW.plusSeconds(seconds), event);
+    }
+
+    @Test
+    void are_each_timed_from_when_first_put_off() {
+      var first = CallId.of("call-0");
+      var second = CallId.of("call-1");
+      var unknown = CallId.of("call-2");
+      var turn = Stories.TURN;
+      var keys =
+          List.of(
+              IdempotencyKey.of(new UUID(1, 1)),
+              IdempotencyKey.of(new UUID(1, 2)),
+              IdempotencyKey.of(new UUID(1, 3)),
+              IdempotencyKey.of(new UUID(1, 4)));
+      List<ActionRequest> asked =
+          List.of(
+              new ActionRequest.ToolCall(first, ToolName.of("lookup"), "Look", keys.get(0)),
+              new ActionRequest.ToolCall(second, ToolName.of("lookup"), "Look", keys.get(1)),
+              new ActionRequest.ToolCall(unknown, ToolName.of("made_up"), "Make", keys.get(2)));
+      var until = Stories.NOW.plusSeconds(1000);
+      var none = Optional.<String>empty();
+      var history =
+          List.of(
+              at(0, Stories.started()),
+              at(
+                  1,
+                  new AgentEvent.ActionsRequested(
+                      Seq.of(2), turn, Stories.ANSWER, asked, Stories.USAGE, Optional.empty())),
+              at(
+                  10,
+                  new AgentEvent.ApprovalDeferred(
+                      Seq.of(3), turn, first, until, Stories.evidence(), keys.get(0))),
+              at(
+                  11,
+                  new AgentEvent.ApprovalDeferred(
+                      Seq.of(4), turn, second, until, Stories.evidence(), keys.get(1))),
+              at(
+                  12,
+                  new AgentEvent.ApprovalDeferred(
+                      Seq.of(5), turn, unknown, until, Stories.evidence(), keys.get(2))),
+              // Asked again.
+              at(
+                  20,
+                  new AgentEvent.ApprovalDeferred(
+                      Seq.of(6), turn, first, until, Stories.evidence(), keys.get(0))),
+              at(
+                  40,
+                  new AgentEvent.ToolApproved(
+                      Seq.of(7), turn, first, none, Stories.evidence(), keys.get(0))),
+              at(
+                  61,
+                  new AgentEvent.ToolDenied(
+                      Seq.of(8), turn, second, "no", none, Stories.evidence(), keys.get(1))),
+              at(
+                  70,
+                  new AgentEvent.ToolFailed(
+                      Seq.of(9),
+                      turn,
+                      unknown,
+                      CallFailure.PAST_DEADLINE,
+                      "late",
+                      Optional.empty(),
+                      Stories.evidence(),
+                      keys.get(2))),
+              at(
+                  75,
+                  new AgentEvent.ToolSucceeded(
+                      Seq.of(10), turn, first, Stories.ANSWER, "ok", keys.get(0))),
+              // A later request may use a call id again.
+              at(
+                  76,
+                  new AgentEvent.ActionsRequested(
+                      Seq.of(11),
+                      turn,
+                      Stories.ANSWER,
+                      List.of(
+                          new ActionRequest.ToolCall(
+                              first, ToolName.of("lookup"), "Look", keys.get(3))),
+                      Stories.USAGE,
+                      Optional.empty())),
+              at(
+                  80,
+                  new AgentEvent.ApprovalDeferred(
+                      Seq.of(12), turn, first, until, Stories.evidence(), keys.get(3))),
+              at(
+                  380,
+                  new AgentEvent.ToolFailed(
+                      Seq.of(13),
+                      turn,
+                      first,
+                      CallFailure.NOT_AUTHORISED,
+                      "late",
+                      Optional.empty(),
+                      Stories.evidence(),
+                      keys.get(3))),
+              at(
+                  400,
+                  new AgentEvent.InferenceAnswered(
+                      Seq.of(14), turn, Stories.ANSWER, false, Stories.USAGE, Optional.empty())));
+
+      tasksWith(history)
+          .perform(
+              new AgentTask.RecordTurn(turn),
+              new TaskContext(
+                  agent.value().toString(), UUID.randomUUID().toString(), 1, Instant.MAX));
+
+      assertThat(meters.find(APPROVAL).timers())
+          .extracting(
+              t -> t.getId().getTag("gen_ai.tool.name"),
+              t -> t.getId().getTag("nessy.approval.answer"),
+              Timer::count,
+              t -> t.totalTime(TimeUnit.SECONDS))
+          .containsExactlyInAnyOrder(
+              tuple("lookup", "approved", 1L, 30.0),
+              tuple("lookup", "denied", 1L, 50.0),
+              tuple("lookup", "failed", 1L, 300.0));
+    }
+
+    private AgentTasks tasksWith(List<Recorded<AgentEvent>> history) {
+      var config =
+          new BuilderSteps.Chosen<String, Void>().instructions("Hi.").inference(looking(), OPTIONS);
+      config.tool(Harnesses.echo("lookup"), Approver.allow());
+      var bindings = Bindings.of(config.offers());
+      var jdbc = new JdbcTemplate(Harnesses.dataSource());
+      var transactions = Harnesses.transactions();
+      var codecs = Codecs.plain(type);
+      var backlog = new Backlog(jdbc, codecs);
+      return new AgentTasks(
+          type,
+          config,
+          bindings,
+          QUICK,
+          new Tables(
+              backlog,
+              new Contents(jdbc, codecs, transactions),
+              new ApprovalTasks(jdbc, codecs, transactions),
+              new Owed(jdbc, codecs),
+              new TurnRows(jdbc, type, transactions)),
+          AgentKnowledge.of(config, null, bindings, jdbc, codecs),
+          new SubagentCalls(jdbc, type, transactions, backlog, Map.of(), id -> null),
+          new Agents(
+              id -> null,
+              id -> history,
+              id -> {},
+              (id, command, ifRecorded) -> {},
+              id -> {},
+              (id, turn) -> {}),
+          new Audience(type, List.of()),
+          transactions,
+          nessys());
+    }
+  }
+
+  @Nested
   class Without_Nessys_handlers {
 
     @Test
@@ -558,6 +748,84 @@ class TurnObservationTest {
 
     private SpanData named(String name) {
       return ended.stream().filter(span -> span.getName().equals(name)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void has_the_status_of_an_error_when_the_turn_did_not_answer() {
+      try (var provider = SdkTracerProvider.builder().addSpanProcessor(new Ended(ended)).build()) {
+        factory.observations(openTelemetry(provider));
+        harness(factory, new ScriptedModel(_ -> Samples.refusal()), Approver.allow())
+            .tell(agent, "go");
+        var name = "invoke_agent " + type.value();
+        await()
+            .atMost(LIMIT)
+            .until(() -> ended.stream().anyMatch(span -> span.getName().equals(name)));
+
+        assertThat(named(name).getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+      }
+    }
+
+    private List<SpanData> turnsOf(ScriptedModel model, int turns) {
+      var harness = harness(factory, model, Approver.allow());
+      var name = "invoke_agent " + type.value();
+      for (var turn = 1; turn <= turns; turn++) {
+        harness.tell(agent, "go");
+        var wanted = turn;
+        await()
+            .atMost(LIMIT)
+            .until(
+                () -> ended.stream().filter(span -> span.getName().equals(name)).count() >= wanted);
+      }
+      return ended.stream().filter(span -> span.getName().equals(name)).toList();
+    }
+
+    @Test
+    void has_the_usage_of_its_own_calls_the_failed_ones_too() {
+      var none = OptionalInt.empty();
+      var results =
+          new ConcurrentLinkedQueue<InferenceResult>(
+              List.of(
+                  new InferenceResult.Failure(
+                      InferenceResult.Failure.Kind.TRANSIENT, "down", spent(100, 10)),
+                  new InferenceResult.ToolCalls(List.of(call("1", "lookup")), spent(200, 20)),
+                  // Says how much it read and not how much it wrote.
+                  new InferenceResult.Answer(
+                      List.of(new Block.Text("done")),
+                      new Usage("some-model", OptionalInt.of(5), none, none, none, none)),
+                  new InferenceResult.Answer(List.of(new Block.Text("done")), spent(7, 3)),
+                  Samples.answer("done")));
+      try (var provider = SdkTracerProvider.builder().addSpanProcessor(new Ended(ended)).build()) {
+        factory.observations(openTelemetry(provider));
+
+        var turns = turnsOf(new ScriptedModel(_ -> results.remove()), 3);
+
+        var input = AttributeKey.longKey("gen_ai.usage.input_tokens");
+        var output = AttributeKey.longKey("gen_ai.usage.output_tokens");
+        assertThat(turns)
+            .extracting(
+                turn -> turn.getAttributes().get(input), turn -> turn.getAttributes().get(output))
+            .containsExactly(tuple(305L, 30L), tuple(7L, 3L), tuple(null, null));
+        assertThat(turns.getLast().getAttributes().asMap().keySet())
+            .isNotEmpty()
+            .noneMatch(key -> key.getKey().startsWith("gen_ai.usage."));
+        assertThat(turns.getFirst().getStatus().getStatusCode()).isEqualTo(StatusCode.UNSET);
+      }
+    }
+
+    @Test
+    void says_nothing_of_why_in_the_status_of_an_error() {
+      try (var provider = SdkTracerProvider.builder().addSpanProcessor(new Ended(ended)).build()) {
+        factory.observations(openTelemetry(provider));
+
+        var turn = turnsOf(new ScriptedModel(_ -> Samples.refusal()), 1).getFirst();
+
+        assertThat(turn.getStatus().getDescription()).isEmpty();
+        assertThat(turn.getEvents())
+            .singleElement()
+            .satisfies(event ->
+                assertThat(event.getAttributes().get(AttributeKey.stringKey("exception.message")))
+                    .isNull());
+      }
     }
 
     @Test

@@ -70,6 +70,10 @@ public final class NessyTracing implements TracingObservationHandler<Observation
     Span span = getRequiredSpan(context);
     span.name(getSpanName(context));
     tagSpan(context, span);
+    // Micrometer sets the status of an error only when it is given a throwable.
+    if (context.getLowCardinalityKeyValue("error.type") != null) {
+      span.error(new UnansweredTurnException());
+    }
     endSpan(context, span);
   }
 
@@ -88,6 +92,16 @@ public final class NessyTracing implements TracingObservationHandler<Observation
   @Override
   public void endSpan(Observation.Context context, Span span) {
     span.end(nanos(TurnContext.ended(context)), TimeUnit.NANOSECONDS);
+  }
+
+  /** Marks the span of a turn that did not answer. It says nothing, and is never thrown. */
+  private static final class UnansweredTurnException extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    UnansweredTurnException() {
+      super(null, null, false, false);
+    }
   }
 
   private static long nanos(Instant at) {

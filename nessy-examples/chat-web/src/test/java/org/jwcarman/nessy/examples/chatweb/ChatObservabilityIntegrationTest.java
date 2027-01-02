@@ -20,9 +20,16 @@ import static org.awaitility.Awaitility.await;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.trace.export.SpanExporter;
 import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
@@ -46,14 +53,55 @@ class ChatObservabilityIntegrationTest {
   @TestConfiguration(proxyBeanMethods = false)
   static class ScriptedModelConfiguration {
     @Bean
+    SpanExporter exported() {
+      return new Exported();
+    }
+
+    @Bean
     InferenceProvider scriptedModels() {
       return ScriptedProvider.holding(Map.of(), "Noted.");
     }
   }
 
+  static final class Exported implements SpanExporter {
+    final List<SpanData> spans = new CopyOnWriteArrayList<>();
+
+    @Override
+    public CompletableResultCode export(Collection<SpanData> batch) {
+      spans.addAll(batch);
+      return CompletableResultCode.ofSuccess();
+    }
+
+    @Override
+    public CompletableResultCode flush() {
+      return CompletableResultCode.ofSuccess();
+    }
+
+    @Override
+    public CompletableResultCode shutdown() {
+      return CompletableResultCode.ofSuccess();
+    }
+  }
+
+  @Autowired private Exported exported;
   @LocalServerPort private int port;
   @Autowired private MeterRegistry meters;
   @Autowired private ObservationRegistry observations;
+
+  @Test
+  void the_span_of_a_turn_is_written_by_Nessys_handler_ahead_of_Boots() throws Exception {
+    assertThat(new ChatClient(port).say(UUID.randomUUID().toString(), "hello")).isEqualTo(202);
+
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() -> {
+          var turns =
+              exported.spans.stream().filter(s -> s.getName().equals("invoke_agent chat")).toList();
+          assertThat(turns).isNotEmpty();
+          assertThat(turns.getFirst().getAttributes().get(AttributeKey.longKey("nessy.turn.id")))
+              .isNotNull();
+        });
+  }
 
   @Test
   void a_turn_of_the_chat_is_timed_and_its_calls_counted() throws Exception {

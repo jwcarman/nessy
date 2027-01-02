@@ -94,7 +94,8 @@ registry
 ```
 
 `NessyMetrics` and `NessyTracing` are in `org.jwcarman.nessy.harness.observation`. Without them,
-a turn's metrics and span say only when the turn was reported. `nessy-harness` does not bring
+a turn's timer and span still have its tags, but they have the times of the report and not of the
+turn, and not the names and types of the conventions. `nessy-harness` does not bring
 `micrometer-core` or `micrometer-tracing`: add the ones whose handler you use.
 
 In Spring Boot, add `spring-boot-starter-actuator` and `spring-boot-starter-opentelemetry`, and
@@ -112,10 +113,15 @@ NessyMetrics nessyMetrics(MeterRegistry meters) {
 NessyTracing nessyTracing(Tracer tracer) {
   return new NessyTracing(tracer);
 }
+
+@Bean
+@Order(500)
+PawlTracing pawlTracing(Tracer tracer, Propagator propagator) {
+  return new PawlTracing(tracer, propagator);
+}
 ```
 
-The starters of [Varve](https://jwcarman.org/varve/guides/observability/) and
-[Pawl](https://jwcarman.org/pawl/guides/observability/) register their own. The
+The starter of [Varve](https://jwcarman.org/varve/guides/observability/) registers its own. The
 [chat example](https://github.com/jwcarman/nessy/tree/main/nessy-examples/chat-web) shows all of
 it.
 
@@ -159,7 +165,7 @@ failed. An approver that decides at once is not in `nessy.approval`.
 |---|---|
 | `refused` | the model refused |
 | `stopped` | the turn policy stopped it |
-| `permanent` | a model call failed in a way that trying again cannot help |
+| `permanent` | a model call failed in a way that trying again cannot help, or the input could not be used |
 | `transient` | a model call kept failing in a way that might have passed |
 | `unknown` | nobody knows what became of a model call, or the turn could not go on |
 
@@ -177,6 +183,8 @@ ended.
 | `gen_ai.agent.name` | the agent type |
 | `gen_ai.conversation.id` | the agent id |
 | `error.type` | as on the metric |
+| `gen_ai.usage.input_tokens` | the tokens the turn's model calls read, those of a cache too |
+| `gen_ai.usage.output_tokens` | the tokens the turn's model calls wrote, reasoning too |
 | `nessy.turn.id` | the turn |
 | `nessy.turn.label` | the label of the input that started it |
 | `nessy.turn.outcome` | `ANSWERED`, `TRUNCATED`, `REFUSED`, `FAILED` or `STOPPED` |
@@ -184,6 +192,14 @@ ended.
 | `nessy.trajectory.hash` | the fingerprint of the path it took |
 | `nessy.trajectory.version` | the version of the fingerprint |
 | `nessy.trajectory.novel` | whether no turn before it took this path |
+
+The two counts of tokens are sums over the turn's own model calls, the failed and the retried ones
+too, and not those of its subagents. A call that reported no count adds nothing, and an attribute is
+left out if no call reported it.
+
+The span of a turn that did not answer has the status `Error`, with no description. Micrometer sets
+that status only with a throwable, so the span also has an exception event that names
+`UnansweredTurnException`. Nothing threw it, and it has no message and no stack.
 
 The span is in the trace where the turn ended. A turn that waited for an answer from outside, such
 as a person's approval, goes on in the trace of that answer, which Pawl links to the trace that

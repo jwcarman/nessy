@@ -25,9 +25,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.function.Function;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Tokens;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.backend.event.ActionRequest;
@@ -95,6 +99,11 @@ final class TurnReport {
         "nessy.trajectory.version",
         (long) trajectory.fingerprint().version());
     typed(observation, context, "nessy.trajectory.novel", novel);
+    var usage = usage(turn.turn(), history);
+    sum(usage, Usage::inputTokens)
+        .ifPresent(tokens -> typed(observation, context, "gen_ai.usage.input_tokens", tokens));
+    sum(usage, Usage::outputTokens)
+        .ifPresent(tokens -> typed(observation, context, "gen_ai.usage.output_tokens", tokens));
     observation.start().stop();
   }
 
@@ -103,6 +112,36 @@ final class TurnReport {
       Observation observation, Observation.Context context, String name, Object value) {
     context.put(name, value);
     observation.highCardinalityKeyValue(name, String.valueOf(value));
+  }
+
+  /** What each of the turn's own model calls used, the failed and the retried ones too. */
+  private static List<Usage> usage(TurnId turn, List<Recorded<AgentEvent>> history) {
+    return history.stream()
+        .map(Recorded::event)
+        .<Usage>mapMulti((event, used) -> {
+          switch (event) {
+            case AgentEvent.InferenceAnswered e when e.turn().equals(turn) ->
+                used.accept(e.usage());
+            case AgentEvent.InferenceRefused e when e.turn().equals(turn) -> used.accept(e.usage());
+            case AgentEvent.InferenceFailed e when e.turn().equals(turn) -> used.accept(e.usage());
+            case AgentEvent.InferenceAttempted e when e.turn().equals(turn) ->
+                used.accept(e.usage());
+            case AgentEvent.ActionsRequested e when e.turn().equals(turn) -> used.accept(e.usage());
+            default -> {
+              // No model call of this turn.
+            }
+          }
+        })
+        .toList();
+  }
+
+  /** The sum of the counts that were reported, and none if no call reported one. */
+  private static OptionalLong sum(List<Usage> usage, Function<Usage, Tokens> which) {
+    return usage.stream()
+        .map(which)
+        .filter(Tokens::counted)
+        .mapToLong(Tokens::orZero)
+        .reduce(Long::sum);
   }
 
   /** A few words for why a turn did not answer, and none if it did. */

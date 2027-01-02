@@ -167,8 +167,9 @@ public final class HarnessFactory implements AutoCloseable {
    * and every turn that is over, for metrics and traces. Nowhere, unless told otherwise. A call of
    * a subagent is reported by that agent's commands and tasks, not as a tool call.
    *
-   * <p>Register {@link NessyMetrics} and {@link NessyTracing} with the registry for the turns:
-   * without them a turn's metrics and span say only when it was reported.
+   * <p>Register {@link NessyMetrics} and {@link NessyTracing} with the registry for the turns.
+   * Without them a turn's timer and span still have its tags, but they have the times of the report
+   * and not of the turn, and not the names and types of OpenTelemetry's conventions.
    *
    * <p>Model calls are not among them: give the registry to the Varve provider you build too, with
    * {@code config.observations(registry)}.

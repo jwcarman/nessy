@@ -350,11 +350,13 @@ and strata go is under
 [Where each stratum goes](../guides/providers.md#where-each-stratum-goes).
 
 Each model call reports the tokens it read from the cache and wrote to it.
-The hit ratio, per agent type:
+The hit ratio, per model asked for, from
+[Varve's metrics](https://jwcarman.org/varve/guides/observability/), which do
+not say which agent a call was for:
 
 ```promql
-sum by (gen_ai_agent_name) (rate(gen_ai_client_token_usage_sum{gen_ai_token_type="cache_read"}[15m]))
-  / sum by (gen_ai_agent_name) (rate(gen_ai_client_token_usage_sum{gen_ai_token_type="input"}[15m]))
+sum by (gen_ai_request_model) (rate(gen_ai_client_inference_usage_cache_read_input_tokens_total[15m]))
+  / sum by (gen_ai_request_model) (rate(gen_ai_client_inference_usage_input_tokens_total[15m]))
 ```
 
 Three things lower it:

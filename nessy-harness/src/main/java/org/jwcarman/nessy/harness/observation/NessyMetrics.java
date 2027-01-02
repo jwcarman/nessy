@@ -89,9 +89,8 @@ public final class NessyMetrics implements MeterObservationHandler<Observation.C
         tags(
             context.getLowCardinalityKeyValues().stream()
                 .filter(it -> !it.getKey().equals("error.type")));
-    count(
-        AGENT + "inference_calls", "{inference_call}", TurnContext.inferenceCalls(context), calls);
-    count(AGENT + "tool_calls", "{tool_call}", TurnContext.toolCalls(context), calls);
+    count(AGENT + "inference_calls", TurnContext.inferenceCalls(context), calls);
+    count(AGENT + "tool_calls", TurnContext.toolCalls(context), calls);
     TurnContext.approvals(context)
         .forEach(it -> time("nessy.approval", tags(it.getKey().stream()), it.getValue()));
   }
@@ -104,9 +103,12 @@ public final class NessyMetrics implements MeterObservationHandler<Observation.C
     Timer.builder(name).serviceLevelObjectives(TIMES).tags(tags).register(meters).record(took);
   }
 
-  private void count(String name, String unit, long calls, Tags tags) {
+  /**
+   * With no base unit: the conventions' {@code {inference_call}} and {@code {tool_call}} annotate a
+   * plain count, and as a base unit they would be part of the name that a Prometheus scrape shows.
+   */
+  private void count(String name, long calls, Tags tags) {
     DistributionSummary.builder(name)
-        .baseUnit(unit)
         .serviceLevelObjectives(CALLS)
         .tags(tags)
         .register(meters)
