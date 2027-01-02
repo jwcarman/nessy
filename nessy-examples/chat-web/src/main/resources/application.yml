@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: chat-web
+  # This application's own tables, which it has none of. Nessy's are not listed there: migratory
+  # runs the changelog of each Nessy module first.
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # `spring-boot:run` starts the compose file beside the pom and takes the database from it; these
+    # are for running the jar against a database somebody else started.
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/nessy}
+    username: ${SPRING_DATASOURCE_USERNAME:nessy}
+    password: ${SPRING_DATASOURCE_PASSWORD:nessy}
+
+server:
+  shutdown: graceful
+
+# Where the models are. LM Studio on this computer asks for no key.
+varve:
+  providers:
+    lmstudio:
+      enabled: true
+      base-url: ${CHAT_MODEL_URL:http://localhost:1234/v1}
+
+chat:
+  # Which of varve.providers answers.
+  provider: ${CHAT_PROVIDER:lmstudio}
+  model: ${CHAT_MODEL_ID:qwen/qwen4-35b-a3b}
+  instructions: |
+    You are a helpful assistant in a chat window. Keep answers short unless asked for more.
+    Answer the user once, in full, and do not repeat an answer you already gave.
+    When a question turns on today's date or on counting days, use the days_until tool rather
+    than working it out yourself.
+    You can also send email, but every send is shown to a person for approval before it
+    happens. So say what you are about to send, send it, and expect the result to arrive
+    later -- possibly much later. Never claim an email has been sent until the tool says so.

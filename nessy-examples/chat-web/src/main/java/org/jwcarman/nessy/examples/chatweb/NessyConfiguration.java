@@ -1,0 +1,108 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.examples.chatweb;
+
+import java.time.Duration;
+import javax.sql.DataSource;
+import org.jwcarman.codec.CodecFactory;
+import org.jwcarman.codec.jackson.JacksonCodecFactory;
+import org.jwcarman.nessy.harness.HarnessFactory;
+import org.jwcarman.nessy.narration.odyssey.AgentStreams;
+import org.jwcarman.odyssey.core.Odyssey;
+import org.jwcarman.odyssey.core.TtlPolicy;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.json.JsonMapper;
+
+/** What a Nessy Spring Boot starter would supply: the harness factory and the agents' streams. */
+@Configuration(proxyBeanMethods = false)
+class NessyConfiguration {
+
+  /**
+   * A stream is kept for a day after its last event, so that a conversation can be picked up the
+   * next morning.
+   */
+  private static final TtlPolicy KEPT =
+      new TtlPolicy(Duration.ofDays(1), Duration.ofDays(1), Duration.ofHours(1));
+
+  /** What Substrate writes the streams with. */
+  @Bean
+  CodecFactory substrateCodecs(JsonMapper mapper) {
+    return new JacksonCodecFactory(mapper);
+  }
+
+  @Bean
+  HarnessFactory harnessFactory(DataSource dataSource, PlatformTransactionManager transactions) {
+    return HarnessFactory.of(dataSource, transactions);
+  }
+
+  /**
+   * Starts the agents' work once every harness is built and before the web server takes requests,
+   * and stops it after the web server has stopped.
+   */
+  @Bean
+  SmartLifecycle harnessFactoryLifecycle(HarnessFactory factory) {
+    return new FactoryLifecycle(factory);
+  }
+
+  @Bean
+  AgentStreams agentStreams(Odyssey odyssey) {
+    return new AgentStreams(odyssey, KEPT);
+  }
+
+  private static final class FactoryLifecycle implements SmartLifecycle {
+
+    /** Below the web server's phases, so that it starts before them and stops after them. */
+    private static final int PHASE = 0;
+
+    private final HarnessFactory factory;
+    private volatile boolean running;
+
+    private FactoryLifecycle(HarnessFactory factory) {
+      this.factory = factory;
+    }
+
+    @Override
+    public void start() {
+      factory.start();
+      running = true;
+    }
+
+    @Override
+    public void stop() {
+      running = false;
+      factory.close();
+    }
+
+    @Override
+    public boolean isRunning() {
+      return running;
+    }
+
+    @Override
+    public int getPhase() {
+      return PHASE;
+    }
+
+    /** A closed factory cannot start again, so a context that pauses leaves it running. */
+    @Override
+    public boolean isPauseable() {
+      return false;
+    }
+  }
+}

@@ -44,6 +44,7 @@
 
   <modules>
     <module>policy</module>
+    <module>chat-web</module>
   </modules>
   <dependencies>
     <!-- Every example is an application, and an application picks its own SLF4J provider. The root
