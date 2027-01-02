@@ -101,6 +101,9 @@ tab goes from the other.
 This example puts no login in front of the page's endpoint, so an application
 that copies it must guard it.
 
+The example has no sign-in, so whoever has a conversation's link can read it,
+write in it and approve its emails.
+
 `send_email` sends nothing. It is the right *shape* — outward-facing and
 irreversible — without being something you could point at a stranger.
 

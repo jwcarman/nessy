@@ -116,7 +116,12 @@ const EVENT_NAMES = [
   "turn-ended",
 ];
 
-let agentId = location.hash.slice(1) || localStorage.getItem("agentId") || crypto.randomUUID();
+// The id goes into the addresses the page calls, and it comes from the address bar or from what the
+// browser kept: anything but a UUID is not taken.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let agentId =
+  [location.hash.slice(1), localStorage.getItem("agentId")].find((id) => UUID.test(id)) ??
+  crypto.randomUUID();
 let events = null;
 // Every draw runs on this one chain, in the order the events arrived, so a slow read for one
 // turn's answer cannot land after the next turn's first words.
