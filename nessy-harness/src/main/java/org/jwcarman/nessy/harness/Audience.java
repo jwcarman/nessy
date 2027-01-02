@@ -30,6 +30,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,8 +42,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * subagents of theirs. Once started, a thread of its own tells the listeners, one event after
  * another, so that whoever hands an event over goes straight on. What is handed over before then
  * waits. What the listeners cannot keep up with is dropped beyond {@link #CAPACITY}, with one
- * warning. Nothing here throws to whoever hands an event over, and nothing a listener throws goes
- * further than the log.
+ * warning. Nothing here throws to whoever hands an event over. What a listener throws is logged by
+ * its class, and at DEBUG with its stack too, never with its message, which may quote what it
+ * heard.
  */
 final class Audience implements AutoCloseable {
 
@@ -54,7 +56,7 @@ final class Audience implements AutoCloseable {
   private static final Logger LOG = LoggerFactory.getLogger(Audience.class);
 
   /** The call of a parent agent that waits for a subagent. */
-  record Caller(AgentId agentId, CallId callId) {}
+  record Caller(AgentId agentId, TurnId turnId, CallId callId) {}
 
   /**
    * A harness that has this one's agents as a tool.
@@ -66,7 +68,7 @@ final class Audience implements AutoCloseable {
   record Parent(Audience audience, Function<AgentId, Optional<Caller>> waitingFor) {}
 
   /** A parent that hears an agent below it, and the call through which it does. */
-  private record Hop(Audience audience, AgentId agentId, CallId callId) {}
+  private record Hop(Audience audience, Caller caller) {}
 
   /** Something waiting to be told, and to whom. */
   private record Told(AgentId agentId, TurnEvent event, List<Listening> to) {}
@@ -147,7 +149,11 @@ final class Audience implements AutoCloseable {
           type.value(),
           agentId.value(),
           e.getClass().getName());
-      LOG.debug("{}/{}: the call was not found", type.value(), agentId.value(), e);
+      LOG.debug(
+          "{}/{}: the call was not found",
+          type.value(),
+          agentId.value(),
+          new AgentTasks.Unquoted(e));
     }
     return new Voice(agentId, above);
   }
@@ -158,7 +164,7 @@ final class Audience implements AutoCloseable {
         var caller = parent.waitingFor().apply(agentId);
         if (caller.isPresent()) {
           var above = caller.get().agentId();
-          found.add(new Hop(parent.audience(), above, caller.get().callId()));
+          found.add(new Hop(parent.audience(), caller.get()));
           parent.audience().climb(above, found);
           return;
         }
@@ -186,8 +192,9 @@ final class Audience implements AutoCloseable {
     void above(TurnEvent event) {
       TurnEvent wrapped = event;
       for (Hop hop : above) {
-        wrapped = new TurnEvent.SubagentEvent(hop.callId(), wrapped);
-        hop.audience().hand(hop.agentId(), wrapped, hop.audience().own);
+        wrapped =
+            new TurnEvent.SubagentEvent(hop.caller().turnId(), hop.caller().callId(), wrapped);
+        hop.audience().hand(hop.caller().agentId(), wrapped, hop.audience().own);
       }
     }
   }
@@ -223,7 +230,11 @@ final class Audience implements AutoCloseable {
           type.value(),
           agentId.value(),
           e.getClass().getName());
-      LOG.debug("{}/{}: an event could not be told", type.value(), agentId.value(), e);
+      LOG.debug(
+          "{}/{}: an event could not be told",
+          type.value(),
+          agentId.value(),
+          new AgentTasks.Unquoted(e));
     }
   }
 
@@ -340,6 +351,11 @@ final class Audience implements AutoCloseable {
           e.getClass().getName(),
           told.event().getClass().getSimpleName());
     }
-    LOG.debug("{}/{}: a listener threw", type.value(), told.agentId().value(), e);
+    // A listener's message may quote what it heard, so only the class and the stack are logged.
+    LOG.debug(
+        "{}/{}: a listener threw",
+        type.value(),
+        told.agentId().value(),
+        new AgentTasks.Unquoted(e));
   }
 }

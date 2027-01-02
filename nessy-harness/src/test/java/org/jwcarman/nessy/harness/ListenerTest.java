@@ -23,6 +23,7 @@ import static org.jwcarman.nessy.harness.Harnesses.ask;
 import static org.jwcarman.nessy.harness.Harnesses.call;
 import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -38,6 +39,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnDecision;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
@@ -60,9 +62,12 @@ class ListenerTest {
 
   private static final Block.ToolCall PAY = call("a", "pay");
 
-  private static final TurnEvent STARTED = new TurnEvent.TurnStarted();
-  private static final TurnEvent MODEL_CALLED = new TurnEvent.ModelCalled();
-  private static final TurnEvent ANSWERED = new TurnEvent.TurnEnded();
+  /** The id of an agent's first turn. */
+  private static final TurnId FIRST = TurnId.of(1);
+
+  private static final TurnEvent STARTED = new TurnEvent.TurnStarted(FIRST);
+  private static final TurnEvent MODEL_CALLED = new TurnEvent.ModelCalled(FIRST);
+  private static final TurnEvent ANSWERED = new TurnEvent.TurnEnded(FIRST);
 
   private record Heard(AgentId agentId, TurnEvent event) {}
 
@@ -75,9 +80,13 @@ class ListenerTest {
   private HarnessFactory factory;
   private Harnesses.Server server;
 
+  private final JdbcClient database = JdbcClient.create(Harnesses.anotherDataSource());
+  private final String trigger = "listener_" + agent.value().toString().replace('-', '_');
+
   @AfterEach
   void close() {
     gate.countDown();
+    database.sql("DROP FUNCTION IF EXISTS " + trigger + " CASCADE").update();
     if (factory != null) {
       factory.close();
     }
@@ -86,24 +95,42 @@ class ListenerTest {
     }
   }
 
+  /** Runs a statement as a row of this agent's that says this is inserted. */
+  private void trigger(String when, String table, String text, String body) {
+    database
+        .sql(
+            "CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN %s RETURN NEW; END $$"
+                .formatted(trigger, body))
+        .update();
+    database
+        .sql(
+            ("CREATE TRIGGER %1$s %2$s INSERT ON %3$s FOR EACH ROW WHEN (NEW.instance_id = '%4$s'"
+                    + " AND convert_from(NEW.body, 'UTF8') LIKE '%%%5$s%%')"
+                    + " EXECUTE FUNCTION %1$s()")
+                .formatted(trigger, when, table, agent.value(), text))
+        .update();
+  }
+
   private static TurnEvent requested(Block.ToolCall call) {
-    return new TurnEvent.ToolCallRequested(CallId.of(call.id()), ToolName.of(call.tool()));
+    return new TurnEvent.ToolCallRequested(FIRST, CallId.of(call.id()), ToolName.of(call.tool()));
   }
 
   private static TurnEvent waitingOn(Block.ToolCall call) {
-    return new TurnEvent.ApprovalRequested(CallId.of(call.id()), ToolName.of(call.tool()));
+    return new TurnEvent.ApprovalRequested(FIRST, CallId.of(call.id()), ToolName.of(call.tool()));
   }
 
   private static TurnEvent succeeded(Block.ToolCall call) {
-    return new TurnEvent.ToolCallCompleted(CallId.of(call.id()), ToolName.of(call.tool()), false);
+    return new TurnEvent.ToolCallCompleted(
+        FIRST, CallId.of(call.id()), ToolName.of(call.tool()), false);
   }
 
   private static TurnEvent failed(Block.ToolCall call) {
-    return new TurnEvent.ToolCallCompleted(CallId.of(call.id()), ToolName.of(call.tool()), true);
+    return new TurnEvent.ToolCallCompleted(
+        FIRST, CallId.of(call.id()), ToolName.of(call.tool()), true);
   }
 
   private static TurnEvent inside(Block.ToolCall call, TurnEvent event) {
-    return new TurnEvent.SubagentEvent(CallId.of(call.id()), event);
+    return new TurnEvent.SubagentEvent(FIRST, CallId.of(call.id()), event);
   }
 
   private static TurnListener hearing(List<Heard> into) {
@@ -210,8 +237,8 @@ class ListenerTest {
 
       listened(model).tell(agent, "pay it");
 
-      var thought = new TurnEvent.ThinkingDelta("hm");
-      var text = new TurnEvent.TextDelta("ok");
+      var thought = new TurnEvent.ThinkingDelta(FIRST, "hm");
+      var text = new TurnEvent.TextDelta(FIRST, "ok");
       var requested = requested(PAY);
       var completed = succeeded(PAY);
       await().atMost(LIMIT).until(() -> events().size() >= 10);
@@ -248,7 +275,7 @@ class ListenerTest {
       listened(model).tell(agent, "pay it");
 
       awaitEnded(heard);
-      var text = new TurnEvent.TextDelta("do");
+      var text = new TurnEvent.TextDelta(FIRST, "do");
       assertThat(events())
           .containsSubsequence(MODEL_CALLED, text, MODEL_CALLED, text, ANSWERED)
           .containsOnlyOnce(STARTED)
@@ -311,6 +338,51 @@ class ListenerTest {
     }
 
     @Test
+    void a_call_answered_while_its_approver_was_at_work_is_not_then_said_to_wait() {
+      Approver bot =
+          request -> {
+            factory
+                .replies()
+                .approve(type, agent, request.idempotencyKey(), ApprovalResult.denied("no"));
+            return Awaited.deferred();
+          };
+      var harness =
+          told(
+              paying(), config -> config.tool(Harnesses.echo("pay"), bot).listener(hearing(heard)));
+
+      harness.tell(agent, "pay it");
+
+      awaitEnded(heard);
+      await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
+      await().pollDelay(Duration.ofSeconds(1)).atMost(LIMIT).until(() -> true);
+      assertThat(events())
+          .contains(failed(PAY))
+          .noneMatch(TurnEvent.ApprovalRequested.class::isInstance);
+    }
+
+    @Test
+    void a_call_that_is_given_up_on_is_completed() {
+      var harness =
+          told(
+              paying(),
+              config ->
+                  config
+                      .tool(
+                          Harnesses.tool(
+                              "pay",
+                              _ -> {
+                                throw new IllegalStateException("broke");
+                              }),
+                          Approver.allow())
+                      .listener(hearing(heard)));
+
+      harness.tell(agent, "pay it");
+
+      awaitEnded(heard);
+      assertThat(events()).containsOnlyOnce(failed(PAY));
+    }
+
+    @Test
     void every_ending_is_told() {
       factory = Harnesses.factory();
       TurnPolicy stops = (stats, now) -> new TurnDecision.FailTurn("enough");
@@ -352,6 +424,26 @@ class ListenerTest {
   class A_subagent {
 
     @Test
+    void a_call_whose_subagent_fails_is_completed_as_failed() {
+      factory = Harnesses.factory();
+      var child =
+          subagent("pay", new ScriptedModel(_ -> Samples.failure(Kind.PERMANENT)), null, null);
+      var asks = check("pay");
+      factory
+          .harness(type.value())
+          .input(String.class)
+          .instructions("You decide.")
+          .inference(new ScriptedModel(callingThenAnswering(asks)), OPTIONS)
+          .tool(child, Approver.allow())
+          .listener((agentId, event) -> heard.add(new Heard(agentId, event)))
+          .build()
+          .tell(agent, "refund it");
+
+      await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
+      assertThat(events()).containsOnlyOnce(failed(asks));
+    }
+
+    @Test
     void a_subagents_events_reach_the_parents_listener_within_the_call() {
       factory = Harnesses.factory();
       List<Heard> childs = new CopyOnWriteArrayList<>();
@@ -371,7 +463,7 @@ class ListenerTest {
 
       var completed = succeeded(asks);
       await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
-      var word = new TurnEvent.TextDelta("clean");
+      var word = new TurnEvent.TextDelta(FIRST, "clean");
       assertThat(events())
           .containsSubsequence(
               requested(asks), inside(asks, STARTED), inside(asks, ANSWERED), completed, ANSWERED)
@@ -407,7 +499,7 @@ class ListenerTest {
       assertThat(events())
           .containsSubsequence(
               twice(outer, inner, MODEL_CALLED),
-              twice(outer, inner, new TurnEvent.TextDelta("deep")),
+              twice(outer, inner, new TurnEvent.TextDelta(FIRST, "deep")),
               twice(outer, inner, ANSWERED),
               inside(outer, ANSWERED),
               ANSWERED)
@@ -452,12 +544,11 @@ class ListenerTest {
 
     @Test
     void a_turn_is_told_to_have_ended_once_that_is_saved() {
-      var database = JdbcClient.create(Harnesses.anotherDataSource());
-      List<Integer> savedWhenHeard = new CopyOnWriteArrayList<>();
+      List<Integer> saved = new CopyOnWriteArrayList<>();
       TurnListener looking =
           TurnListener.of(l ->
               l.onTurnEnded((agentId, _) ->
-                  savedWhenHeard.add(
+                  saved.add(
                       database
                           .sql(
                               "SELECT count(*) FROM pawl_event WHERE instance_id = ?"
@@ -465,27 +556,55 @@ class ListenerTest {
                           .param(agentId.value().toString())
                           .query(Integer.class)
                           .single())));
-      var held = new AtomicInteger();
-      var second = new CountDownLatch(1);
-      var model =
-          new ScriptedModel(_ -> {
-            if (held.incrementAndGet() == 1) {
-              pass(second);
-            }
-            return Samples.answer("done");
-          });
-      var harness = told(model, withPay(looking, hearing(heard)));
+      var harness = told(answering(), withPay(looking));
+      // Holds the transaction open after the end is written.
+      trigger("AFTER", "pawl_event", "inference-answered", "PERFORM pg_sleep(1);");
+
+      harness.tell(agent, "one");
+
+      await().atMost(LIMIT).until(() -> !saved.isEmpty());
+      assertThat(saved).containsExactly(1);
+    }
+
+    @Test
+    void every_event_names_its_turn_and_every_turns_end_is_heard() {
+      var harness = listened(answering());
 
       harness.tell(agent, "one");
       harness.tell(agent, "two");
-      second.countDown();
 
-      await().atMost(LIMIT).until(() -> savedWhenHeard.size() == 2);
-      assertThat(savedWhenHeard).containsExactly(1, 2);
-      // The end of one turn is heard before the next one starts.
-      await().atMost(LIMIT).until(() -> events().size() >= 6);
-      assertThat(events())
-          .containsExactly(STARTED, MODEL_CALLED, ANSWERED, STARTED, MODEL_CALLED, ANSWERED);
+      await()
+          .atMost(LIMIT)
+          .until(
+              () -> events().stream().filter(TurnEvent.TurnEnded.class::isInstance).count() == 2);
+      var named = events().stream().map(TurnEvent::turnId).distinct().sorted().toList();
+      assertThat(named).hasSize(2).first().isEqualTo(FIRST);
+      for (TurnId turn : named) {
+        assertThat(events().stream().filter(event -> event.turnId().equals(turn)).toList())
+            .containsExactlyInAnyOrder(
+                new TurnEvent.TurnStarted(turn),
+                new TurnEvent.ModelCalled(turn),
+                new TurnEvent.TurnEnded(turn))
+            .containsSubsequence(new TurnEvent.TurnStarted(turn), new TurnEvent.ModelCalled(turn));
+      }
+    }
+
+    @Test
+    void a_turn_that_ends_without_a_model_call_tells_its_start_before_its_end() {
+      var harness =
+          told(
+              answering(),
+              config ->
+                  config
+                      .history(_ -> {
+                        throw new IllegalStateException("no history");
+                      })
+                      .listener(hearing(heard)));
+
+      harness.tell(agent, "one");
+
+      awaitEnded(heard);
+      assertThat(events()).containsExactly(STARTED, ANSWERED);
     }
 
     @Test

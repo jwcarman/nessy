@@ -72,7 +72,8 @@
   </changeSet>
 
   <!--
-    Which Pawl task is asking about a call, so that an answer that comes later can be given to it.
+    Which Pawl task is asking about a call, so that an answer that comes later can be given to it,
+    and whether its approver has put the answer off.
     A row goes when its call is answered or given up on.
   -->
   <changeSet id="nessy-harness-create-nessy_approval_task" author="nessy">
@@ -87,6 +88,9 @@
         <constraints primaryKey="true" primaryKeyName="pk_nessy_approval_task" nullable="false"/>
       </column>
       <column name="task_id" type="UUID">
+        <constraints nullable="false"/>
+      </column>
+      <column name="put_off" type="BOOLEAN" defaultValueBoolean="false">
         <constraints nullable="false"/>
       </column>
     </createTable>

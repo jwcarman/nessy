@@ -220,11 +220,12 @@ public final class HarnessConfig {
    * <p>The code that does a thing tells it: the task that calls the model, asks the approver or
    * runs the tool. No task is saved to tell a listener, so a page may hear of a call just before it
    * is saved. {@link TurnEvent.TurnStarted} and {@link TurnEvent.TurnEnded} are told once the
-   * turn's start and end are saved, so whoever hears that a turn ended can read it. Words are told
-   * as the model writes them and are not saved, and a call made again starts with a new {@link
-   * TurnEvent.ModelCalled}. Events are told by the server where they happen, whichever that is, so
-   * give every server the same listeners. Where a reader has to see what every server does, use a
-   * listener that writes to a store all the servers share, such as an Odyssey stream.
+   * turn's start and end are saved, so whoever hears that a turn ended can read it. One turn's end
+   * may be heard after the next one's start, and {@link TurnEvent#turnId()} tells them apart. Words
+   * are told as the model writes them and are not saved, and a call made again starts with a new
+   * {@link TurnEvent.ModelCalled}. Events are told by the server where they happen, whichever that
+   * is, so give every server the same listeners. Where a reader has to see what every server does,
+   * use a listener that writes to a store all the servers share, such as an Odyssey stream.
    *
    * <p>What a subagent does is also heard by the listeners of the agent that called it, wrapped in
    * a {@link TurnEvent.SubagentEvent}. Only the listeners given on that agent's own builder hear it

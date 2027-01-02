@@ -41,11 +41,14 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.slf4j.LoggerFactory;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AudienceTest {
+
+  private static final TurnId TURN = TurnId.of(1);
 
   private static final AgentType TYPE = new AgentType("clerk");
   private static final AgentId AGENT = AgentId.random();
@@ -95,7 +98,7 @@ class AudienceTest {
 
   private static void tell(Audience audience, int events) {
     for (int i = 0; i < events; i++) {
-      audience.tell(AGENT, new TurnEvent.TextDelta(Integer.toString(i)));
+      audience.tell(AGENT, new TurnEvent.TextDelta(TURN, Integer.toString(i)));
     }
   }
 
@@ -122,7 +125,7 @@ class AudienceTest {
           started.countDown();
           stick();
           heard.incrementAndGet();
-          if (event.equals(new TurnEvent.TextDelta("last"))) {
+          if (event.equals(new TurnEvent.TextDelta(TURN, "last"))) {
             last.countDown();
           }
         };
@@ -134,7 +137,7 @@ class AudienceTest {
       gate.countDown();
 
       await().atMost(LIMIT).until(() -> heard.get() == Audience.CAPACITY + 1);
-      audience.tell(AGENT, new TurnEvent.TextDelta("last"));
+      audience.tell(AGENT, new TurnEvent.TextDelta(TURN, "last"));
       await().atMost(LIMIT).until(() -> last.getCount() == 0);
     }
     assertThat(heard).hasValue(Audience.CAPACITY + 2);
@@ -320,7 +323,7 @@ class AudienceTest {
                 return Optional.empty();
               }));
 
-      child.voice(AGENT).tell(new TurnEvent.TurnStarted());
+      child.voice(AGENT).tell(new TurnEvent.TurnStarted(TURN));
 
       assertThat(child.listening()).isFalse();
     }
@@ -340,16 +343,22 @@ class AudienceTest {
               parent,
               id -> {
                 lookups.incrementAndGet();
-                return Optional.of(new Audience.Caller(asker, call));
+                return Optional.of(new Audience.Caller(asker, TurnId.of(7), call));
               }));
 
       var voice = child.voice(AGENT);
       IntStream.range(0, 100)
-          .forEach(i -> voice.tell(new TurnEvent.TextDelta(Integer.toString(i))));
+          .forEach(i -> voice.tell(new TurnEvent.TextDelta(TURN, Integer.toString(i))));
 
       await().atMost(LIMIT).until(() -> heard.size() == 100);
     }
-    assertThat(heard).isNotEmpty().allMatch(TurnEvent.SubagentEvent.class::isInstance);
+    // The wrapper names the parent's turn, and what is inside the subagent's.
+    assertThat(heard)
+        .isNotEmpty()
+        .allMatch(event ->
+            event instanceof TurnEvent.SubagentEvent(var turn, _, var inside)
+                && turn.equals(TurnId.of(7))
+                && inside.turnId().equals(TURN));
     assertThat(lookups).hasValue(1);
   }
 
@@ -365,7 +374,7 @@ class AudienceTest {
                 throw new IllegalStateException("a secret");
               }));
 
-      child.voice(AGENT).tell(new TurnEvent.TurnStarted());
+      child.voice(AGENT).tell(new TurnEvent.TurnStarted(TURN));
 
       await().atMost(LIMIT).until(() -> heard.size() == 1);
     }
@@ -377,6 +386,34 @@ class AudienceTest {
               .doesNotContain("a secret");
           assertThat(event.getThrowableProxy()).isNull();
         });
+  }
+
+  @Test
+  void no_log_line_at_any_level_quotes_what_was_heard() {
+    var logger = (Logger) LoggerFactory.getLogger(Audience.class);
+    var level = logger.getLevel();
+    var lines = new ListAppender<ILoggingEvent>();
+    lines.start();
+    logger.addAppender(lines);
+    logger.setLevel(Level.DEBUG);
+    try (var audience =
+        started(
+            List.of((_, event) -> {
+              throw new IllegalStateException("could not write " + event);
+            }))) {
+      audience.tell(AGENT, new TurnEvent.TextDelta(TURN, "the secret words"));
+
+      await().atMost(LIMIT).until(() -> lines.list.size() >= 2);
+      assertThat(List.copyOf(lines.list))
+          .isNotEmpty()
+          .noneMatch(line ->
+              line.getFormattedMessage().contains("secret")
+                  || (line.getThrowableProxy() != null
+                      && line.getThrowableProxy().getMessage().contains("secret")));
+    } finally {
+      logger.setLevel(level);
+      logger.detachAppender(lines);
+    }
   }
 
   private static Audience owning(List<TurnListener> own) {

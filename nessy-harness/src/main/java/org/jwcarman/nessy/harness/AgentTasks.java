@@ -240,13 +240,13 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         yield TaskOutcome.done();
       }
       case AgentTask.TakeNext() -> {
-        // Before the next turn is started, so that the end of this one is heard first.
-        tellEnd(agentId);
         takeNext.accept(agentId);
         yield TaskOutcome.done();
       }
       case AgentTask.DeliverOutcome(var turn) -> {
-        tellEndAbove(agentId);
+        // Before the delivery, while a parent's call still waits for a subagent: so the end is
+        // heard within the call.
+        audience.voice(agentId).tell(new TurnEvent.TurnEnded(turn));
         deliverOutcome.accept(agentId, turn);
         yield TaskOutcome.done();
       }
@@ -261,28 +261,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     return history.apply(agentId).stream().map(Recorded::event).toList();
   }
 
-  /**
-   * Tells this harness's listeners that a turn is over, which is saved by now. A subagent's parents
-   * hear it from {@link #tellEndAbove}.
-   */
-  private void tellEnd(AgentId agentId) {
-    audience.tell(agentId, new TurnEvent.TurnEnded());
-  }
-
-  /**
-   * Tells the parents that a subagent's turn is over, before its outcome is delivered: the parent's
-   * call still waits for it then, so the end is heard within the call.
-   */
-  private void tellEndAbove(AgentId agentId) {
-    if (audience.heardAbove()) {
-      audience.voice(agentId).above(new TurnEvent.TurnEnded());
-    }
-  }
-
   /** Tells that a call is over, if anybody listens. */
-  private void tellCompleted(AgentId agentId, CallId callId, ToolName toolName, boolean failed) {
+  private void tellCompleted(
+      AgentId agentId, TurnId turn, CallId callId, ToolName toolName, boolean failed) {
     audience.tellAfterCommit(
-        agentId, () -> new TurnEvent.ToolCallCompleted(callId, toolName, failed));
+        agentId, () -> new TurnEvent.ToolCallCompleted(turn, callId, toolName, failed));
   }
 
   @Override
@@ -290,21 +273,31 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       AbandonedTask<AgentTask> abandoned, TaskContext context) {
     var agentId = agent(context);
     var command = whatBecomesOf(agentId, abandoned, context);
-    // A call given up ends without a result.
-    if (command.filter(AgentCommand.CompleteToolCall.class::isInstance).isPresent()
-        && abandoned instanceof AbandonedTask.Known<AgentTask> known
-        && known.task() instanceof AgentTask.Perform(var performed)) {
-      switch (performed) {
-        case AgentEffect.CallTool call ->
-            tellCompleted(agentId, call.callId(), call.toolName(), true);
-        case AgentEffect.Approve approval ->
-            tellCompleted(agentId, approval.callId(), approval.toolName(), true);
-        default -> {
-          // No other effect is about a call.
-        }
-      }
-    }
+    command.ifPresent(becomes -> tellGivenUp(agentId, becomes));
     return command;
+  }
+
+  /**
+   * Tells what giving up on a task ends: a call, which then has no result, or a turn that no model
+   * was ever asked about, whose start nothing has told. Read before the command is applied.
+   */
+  private void tellGivenUp(AgentId agentId, AgentCommand command) {
+    if (!audience.listening()) {
+      return;
+    }
+    if (command instanceof AgentCommand.CompleteToolCall done
+        && states.apply(agentId) instanceof AgentState.AwaitingActions awaiting
+        && awaiting.outstanding().get(done.callId()) instanceof OutstandingAction call) {
+      tellCompleted(agentId, done.turn(), done.callId(), call.toolName(), true);
+    } else if (command instanceof AgentCommand.CompleteInference done
+        && isBeforeItsFirstModelCall(done.turn(), TurnEvents.split(events(agentId)))) {
+      audience.voice(agentId).tell(new TurnEvent.TurnStarted(done.turn()));
+    }
+  }
+
+  /** Whether nothing is saved of a turn but its start, as until its first model call is over. */
+  private static boolean isBeforeItsFirstModelCall(TurnId turn, List<TurnEvents> turns) {
+    return turns.stream().anyMatch(each -> each.id().equals(turn) && each.events().size() == 1);
   }
 
   private Optional<AgentCommand> whatBecomesOf(
@@ -544,9 +537,12 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     // Before the model is asked, so that nothing is spent on a call that cannot be recorded.
     var record = Optional.of(records.write(agentId, shown, options, shownPast, turns));
     var voice = audience.voice(agentId);
-    voice.tell(new TurnEvent.ModelCalled());
+    if (isBeforeItsFirstModelCall(turn, turns)) {
+      voice.tell(new TurnEvent.TurnStarted(turn));
+    }
+    voice.tell(new TurnEvent.ModelCalled(turn));
     // Always with a narrator, so that whether anybody listens never changes how the model is asked.
-    var result = config.shared.provider.infer(shown, options, narratorFor(voice));
+    var result = config.shared.provider.infer(shown, options, narratorFor(voice, turn));
     var spent = usage(result);
     return TaskOutcome.tell(
         switch (result) {
@@ -586,22 +582,22 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                 .forEach(call ->
                     voice.tell(
                         new TurnEvent.ToolCallRequested(
-                            CallId.of(call.id()), ToolName.of(call.tool()))));
+                            turn, CallId.of(call.id()), ToolName.of(call.tool()))));
             yield completed(turn, requested(agentId, wanted, spent, record));
           }
         });
   }
 
-  private static InferenceNarrator narratorFor(Audience.Voice voice) {
+  private static InferenceNarrator narratorFor(Audience.Voice voice, TurnId turn) {
     return new InferenceNarrator() {
       @Override
       public void text(String delta) {
-        voice.tell(new TurnEvent.TextDelta(delta));
+        voice.tell(new TurnEvent.TextDelta(turn, delta));
       }
 
       @Override
       public void thinking(String delta) {
-        voice.tell(new TurnEvent.ThinkingDelta(delta));
+        voice.tell(new TurnEvent.ThinkingDelta(turn, delta));
       }
     };
   }
@@ -678,7 +674,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
               effect.callId(),
               CallFailure.FAILED,
               "there is no tool named '" + effect.toolName().value() + "'");
-      tellCompleted(agentId, effect.callId(), effect.toolName(), true);
+      tellCompleted(agentId, effect.turn(), effect.callId(), effect.toolName(), true);
       return TaskOutcome.tell(missing);
     }
     var asked = find(agentId, effect.requestSeq(), effect.callId());
@@ -724,15 +720,21 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       case Awaited.Ready<ApprovalResult>(var result) -> {
         approvals.remove(agentId, key);
         if (result instanceof ApprovalResult.Denied) {
-          tellCompleted(agentId, effect.callId(), effect.toolName(), true);
+          tellCompleted(agentId, effect.turn(), effect.callId(), effect.toolName(), true);
         }
         yield TaskOutcome.tell(
             decided(effect.turn(), effect.requestSeq(), effect.callId(), result, evidence));
       }
       // If it was answered while the approver was at work, Pawl has dropped the task and this.
       case Awaited.Deferred<ApprovalResult>() -> {
-        audience.tellAfterCommit(
-            agentId, () -> new TurnEvent.ApprovalRequested(effect.callId(), effect.toolName()));
+        // A call answered while its approver was at work has no row, and is not said to wait.
+        if (approvals.putOff(agentId, key)) {
+          audience.tellAfterCommit(
+              agentId,
+              () ->
+                  new TurnEvent.ApprovalRequested(
+                      effect.turn(), effect.callId(), effect.toolName()));
+        }
         yield TaskOutcome.tellAndAwaitReply(
             new AgentCommand.DeferApproval(
                 effect.turn(), effect.requestSeq(), effect.callId(), context.deadline(), evidence));
@@ -877,6 +879,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     if (recorded.get()) {
       tellCompleted(
           agentId,
+          command.turn(),
           command.callId(),
           toolName,
           command.outcome() instanceof AgentCommand.ToolOutcome.Failed);

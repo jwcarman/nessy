@@ -1735,11 +1735,23 @@ class DeliveryTest {
         .build();
 
     outcomes.of(recipients.get(1));
-    // Of the first turn, which began before this server, and then of the one that failed.
+    // Of the first turn, which began before this server, and of the one that failed, whose end
+    // may be told twice.
     await()
         .atMost(LIMIT)
-        .until(() -> heard.stream().filter(TurnEvent.TurnEnded.class::isInstance).count() == 2);
-    assertThat(heard).containsSubsequence(new TurnEvent.TurnStarted(), new TurnEvent.TurnEnded());
-    assertThat(heard).filteredOn(TurnEvent.ModelCalled.class::isInstance).hasSize(1);
+        .until(() ->
+            heard.stream()
+                    .filter(TurnEvent.TurnEnded.class::isInstance)
+                    .map(TurnEvent::turnId)
+                    .distinct()
+                    .count()
+                == 2);
+    var called = heard.stream().filter(TurnEvent.ModelCalled.class::isInstance).toList();
+    assertThat(called).hasSize(1);
+    var unusable =
+        heard.stream().filter(event -> !event.turnId().equals(called.getFirst().turnId())).toList();
+    assertThat(unusable).isNotEmpty();
+    var turn = unusable.getFirst().turnId();
+    assertThat(unusable).startsWith(new TurnEvent.TurnStarted(turn), new TurnEvent.TurnEnded(turn));
   }
 }

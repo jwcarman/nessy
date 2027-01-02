@@ -26,11 +26,14 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class TurnListenerTest {
+
+  private static final TurnId TURN = TurnId.of(1);
 
   private static final AgentId ONE = AgentId.random();
   private static final CallId CALL = CallId.of("a");
@@ -38,15 +41,15 @@ class TurnListenerTest {
 
   private static final List<TurnEvent> EVERY_KIND =
       List.of(
-          new TurnEvent.TurnStarted(),
-          new TurnEvent.ModelCalled(),
-          new TurnEvent.TextDelta("text"),
-          new TurnEvent.ThinkingDelta("thought"),
-          new TurnEvent.ToolCallRequested(CALL, PAY),
-          new TurnEvent.ApprovalRequested(CALL, PAY),
-          new TurnEvent.ToolCallCompleted(CALL, PAY, false),
-          new TurnEvent.SubagentEvent(CALL, new TurnEvent.TurnStarted()),
-          new TurnEvent.TurnEnded());
+          new TurnEvent.TurnStarted(TURN),
+          new TurnEvent.ModelCalled(TURN),
+          new TurnEvent.TextDelta(TURN, "text"),
+          new TurnEvent.ThinkingDelta(TURN, "thought"),
+          new TurnEvent.ToolCallRequested(TURN, CALL, PAY),
+          new TurnEvent.ApprovalRequested(TURN, CALL, PAY),
+          new TurnEvent.ToolCallCompleted(TURN, CALL, PAY, false),
+          new TurnEvent.SubagentEvent(TURN, CALL, new TurnEvent.TurnStarted(TURN)),
+          new TurnEvent.TurnEnded(TURN));
 
   @Test
   void every_kind_has_a_method_of_its_own_and_each_hears_only_its_kind() {
@@ -86,8 +89,8 @@ class TurnListenerTest {
             on.onTurnStarted((agentId, _) -> heard.add("first " + agentId.value()))
                 .onTurnStarted((_, _) -> heard.add("second")));
 
-    listener.on(ONE, new TurnEvent.TurnStarted());
-    listener.on(ONE, new TurnEvent.ModelCalled());
+    listener.on(ONE, new TurnEvent.TurnStarted(TURN));
+    listener.on(ONE, new TurnEvent.ModelCalled(TURN));
 
     assertThat(heard).containsExactly("first " + ONE.value(), "second");
   }
@@ -105,7 +108,7 @@ class TurnListenerTest {
         };
     var listener = broken.async();
 
-    listener.on(ONE, new TurnEvent.TurnStarted());
+    listener.on(ONE, new TurnEvent.TurnStarted(TURN));
 
     assertThat(ran.await(5, TimeUnit.SECONDS)).isTrue();
     assertThat(threads).containsExactly("nessy-listener");

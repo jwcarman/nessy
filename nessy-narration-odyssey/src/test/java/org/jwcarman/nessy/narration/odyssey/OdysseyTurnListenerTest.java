@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.harness.TurnEvent;
@@ -33,6 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OdysseyTurnListenerTest {
+
+  private static final TurnId TURN = TurnId.of(1);
 
   private static final AgentType CHAT = new AgentType("chat");
   private static final AgentId ONE = new AgentId(UUID.randomUUID());
@@ -43,15 +46,15 @@ class OdysseyTurnListenerTest {
 
   private static final List<TurnEvent> EVERY_KIND =
       List.of(
-          new TurnEvent.TurnStarted(),
-          new TurnEvent.ModelCalled(),
-          new TurnEvent.TextDelta("x"),
-          new TurnEvent.ThinkingDelta("x"),
-          new TurnEvent.ToolCallRequested(CALL, PAY),
-          new TurnEvent.ApprovalRequested(CALL, PAY),
-          new TurnEvent.ToolCallCompleted(CALL, PAY, false),
-          new TurnEvent.SubagentEvent(CALL, new TurnEvent.TurnStarted()),
-          new TurnEvent.TurnEnded());
+          new TurnEvent.TurnStarted(TURN),
+          new TurnEvent.ModelCalled(TURN),
+          new TurnEvent.TextDelta(TURN, "x"),
+          new TurnEvent.ThinkingDelta(TURN, "x"),
+          new TurnEvent.ToolCallRequested(TURN, CALL, PAY),
+          new TurnEvent.ApprovalRequested(TURN, CALL, PAY),
+          new TurnEvent.ToolCallCompleted(TURN, CALL, PAY, false),
+          new TurnEvent.SubagentEvent(TURN, CALL, new TurnEvent.TurnStarted(TURN)),
+          new TurnEvent.TurnEnded(TURN));
 
   private final JsonMapper mapper = JsonMapper.builder().build();
   private final RecordingOdyssey odyssey = new RecordingOdyssey();
@@ -60,7 +63,7 @@ class OdysseyTurnListenerTest {
 
   @Test
   void an_event_lands_on_the_stream_named_for_the_agent_under_its_kind() {
-    var delta = new TurnEvent.TextDelta("hel");
+    var delta = new TurnEvent.TextDelta(TURN, "hel");
 
     listener.on(ONE, delta);
 

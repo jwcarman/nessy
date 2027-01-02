@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 
 import ch.qos.logback.classic.Level;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -80,6 +82,11 @@ class AgentTasksTest {
   }
 
   private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals, Owed owed) {
+    return tasksOf(state, approvals, owed, new Audience(TYPE, List.of()));
+  }
+
+  private AgentTasks tasksOf(
+      AgentState state, JdbcTemplate approvals, Owed owed, Audience audience) {
     var config =
         new BuilderSteps.Chosen<String, Void>().instructions("Hi.").inference(model, OPTIONS);
     config.tool(
@@ -114,7 +121,7 @@ class AgentTasksTest {
             (id, command, ifRecorded) -> {},
             ended::add,
             (id, turn) -> {}),
-        new Audience(TYPE, List.of()),
+        audience,
         transactions(nothing));
   }
 
@@ -348,6 +355,33 @@ class AgentTasksTest {
                       "Nobody knows whether this was done. It may have been. Check before trying"
                           + " it again.",
                       JsonNodeFactory.instance.objectNode())));
+    }
+
+    @Test
+    void a_call_ended_because_its_task_cannot_be_read_is_told_to_be_over() {
+      var state =
+          awaiting()
+              .apply(
+                  new AgentEvent.ToolDenied(
+                      Seq.of(3),
+                      Stories.TURN,
+                      Stories.READ,
+                      "no",
+                      Optional.empty(),
+                      Stories.evidence(),
+                      Stories.READ_KEY));
+      List<TurnEvent> heard = new CopyOnWriteArrayList<>();
+      try (var audience = new Audience(TYPE, List.of((_, event) -> heard.add(event)))) {
+        audience.start();
+        var tasks = tasksOf(state, database(), new Owed(nothing, TYPE), audience);
+
+        tasks.onAbandoned(unreadable(), context());
+
+        await().atMost(Harnesses.LIMIT).until(() -> !heard.isEmpty());
+      }
+      assertThat(heard)
+          .containsExactly(
+              new TurnEvent.ToolCallCompleted(Stories.TURN, Stories.PAY, ToolName.of("pay"), true));
     }
 
     @Test

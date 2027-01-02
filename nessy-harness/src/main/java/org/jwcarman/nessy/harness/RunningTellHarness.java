@@ -361,15 +361,12 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private void finish(
       IdempotencyKey key, SubagentCalls.Open open, AskOutcome<?> outcome, String written) {
     var agentId = open.agentId();
+    var state = state(agentId);
     if (AgentTasks.isDue(
-        state(agentId),
-        open.turn(),
-        open.requestSeq(),
-        open.callId(),
-        OutstandingAction.Phase.RUNNING)) {
+        state, open.turn(), open.requestSeq(), open.callId(), OutstandingAction.Phase.RUNNING)) {
       // Read while the call is still outstanding.
       var toolName =
-          ((AgentState.AwaitingActions) state(agentId)).outstanding().get(open.callId()).toolName();
+          ((AgentState.AwaitingActions) state).outstanding().get(open.callId()).toolName();
       var command =
           new AgentCommand.CompleteToolCall(
               open.turn(),
@@ -381,7 +378,12 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         // Rolls back, which takes back the content of a result that nothing points to.
         throw new OutcomeDelivery.NotTaken();
       }
-      tellCompleted(agentId, open.callId(), toolName, !(outcome instanceof AskOutcome.Answered<?>));
+      tellCompleted(
+          agentId,
+          open.turn(),
+          open.callId(),
+          toolName,
+          !(outcome instanceof AskOutcome.Answered<?>));
     }
     subagentCalls.remove(key);
   }
@@ -407,9 +409,10 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   }
 
   /** Tells that a call is over, once that has committed. */
-  private void tellCompleted(AgentId agentId, CallId callId, ToolName toolName, boolean failed) {
+  private void tellCompleted(
+      AgentId agentId, TurnId turn, CallId callId, ToolName toolName, boolean failed) {
     audience.tellAfterCommit(
-        agentId, () -> new TurnEvent.ToolCallCompleted(callId, toolName, failed));
+        agentId, () -> new TurnEvent.ToolCallCompleted(turn, callId, toolName, failed));
   }
 
   private static AgentCommand.ToolOutcome failedCall(CallFailure kind, String message) {
@@ -423,7 +426,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   Optional<Audience.Caller> callerOf(AgentId subagent) {
     return subagentCalls
         .waiting(IdempotencyKey.of(subagent.value()))
-        .map(open -> new Audience.Caller(open.agentId(), open.callId()));
+        .map(open -> new Audience.Caller(open.agentId(), open.turn(), open.callId()));
   }
 
   SubagentCalls subagentCalls() {
@@ -467,7 +470,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       }
       approvals.remove(agentId, key);
       if (result instanceof ApprovalResult.Denied) {
-        tellCompleted(agentId, call.get().callId(), call.get().toolName(), true);
+        tellCompleted(agentId, awaiting.turn(), call.get().callId(), call.get().toolName(), true);
       }
       return true;
     });
@@ -538,7 +541,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     if (front.recipient() != null) {
       owed.add(agentId, turn, front.id(), front.recipient());
     }
-    audience.tellAfterCommit(agentId, TurnEvent.TurnStarted::new);
     return Optional.of(recorded.getFirst().event().seq());
   }
 
@@ -562,6 +564,9 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                 new Failure.Permanent("the input could not be used: " + kind),
                 Usage.unreported(),
                 Optional.empty())));
+    // No model call is to tell of this turn, so both ends of it are told from here, in order.
+    audience.tellAfterCommit(agentId, () -> new TurnEvent.TurnStarted(turn));
+    audience.tellAfterCommit(agentId, () -> new TurnEvent.TurnEnded(turn));
     afterCommit(() ->
         LOG.error(
             "{}/{}: an input that was asked cannot be read, rendered or made into facts ({}); its"

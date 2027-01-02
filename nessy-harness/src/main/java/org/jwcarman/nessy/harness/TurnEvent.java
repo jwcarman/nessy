@@ -18,6 +18,7 @@ package org.jwcarman.nessy.harness;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.Objects;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 
@@ -44,31 +45,45 @@ import org.jwcarman.nessy.api.tool.ToolName;
 })
 public sealed interface TurnEvent {
 
+  /** The turn it happened in. Events of two turns may be heard mixed, and this tells them apart. */
+  TurnId turnId();
+
   /** A turn began. */
-  record TurnStarted() implements TurnEvent {}
+  record TurnStarted(TurnId turnId) implements TurnEvent {
+    public TurnStarted {
+      Objects.requireNonNull(turnId, "turnId");
+    }
+  }
 
   /**
    * A model call began, one made again included. What the model writes from here is a new draft.
    */
-  record ModelCalled() implements TurnEvent {}
+  record ModelCalled(TurnId turnId) implements TurnEvent {
+    public ModelCalled {
+      Objects.requireNonNull(turnId, "turnId");
+    }
+  }
 
   /** The next words of the answer, or of what the model says while it asks for tools. */
-  record TextDelta(String text) implements TurnEvent {
+  record TextDelta(TurnId turnId, String text) implements TurnEvent {
     public TextDelta {
+      Objects.requireNonNull(turnId, "turnId");
       Objects.requireNonNull(text, "text");
     }
   }
 
   /** The next words of the model's thinking, where the vendor sends it. */
-  record ThinkingDelta(String text) implements TurnEvent {
+  record ThinkingDelta(TurnId turnId, String text) implements TurnEvent {
     public ThinkingDelta {
+      Objects.requireNonNull(turnId, "turnId");
       Objects.requireNonNull(text, "text");
     }
   }
 
   /** The model asked for a tool. */
-  record ToolCallRequested(CallId callId, ToolName toolName) implements TurnEvent {
+  record ToolCallRequested(TurnId turnId, CallId callId, ToolName toolName) implements TurnEvent {
     public ToolCallRequested {
+      Objects.requireNonNull(turnId, "turnId");
       Objects.requireNonNull(callId, "callId");
       Objects.requireNonNull(toolName, "toolName");
     }
@@ -78,8 +93,9 @@ public sealed interface TurnEvent {
    * The call waits for somebody to decide, because its approver put the answer off. It is not told
    * for an approver that answers at once. Asking for the approval is the approver's work.
    */
-  record ApprovalRequested(CallId callId, ToolName toolName) implements TurnEvent {
+  record ApprovalRequested(TurnId turnId, CallId callId, ToolName toolName) implements TurnEvent {
     public ApprovalRequested {
+      Objects.requireNonNull(turnId, "turnId");
       Objects.requireNonNull(callId, "callId");
       Objects.requireNonNull(toolName, "toolName");
     }
@@ -90,8 +106,10 @@ public sealed interface TurnEvent {
    *
    * @param failed whether it gave no result: it failed, was denied, or ran out of time
    */
-  record ToolCallCompleted(CallId callId, ToolName toolName, boolean failed) implements TurnEvent {
+  record ToolCallCompleted(TurnId turnId, CallId callId, ToolName toolName, boolean failed)
+      implements TurnEvent {
     public ToolCallCompleted {
+      Objects.requireNonNull(turnId, "turnId");
       Objects.requireNonNull(callId, "callId");
       Objects.requireNonNull(toolName, "toolName");
     }
@@ -101,16 +119,22 @@ public sealed interface TurnEvent {
    * Something that happened in the turn of the subagent that a call went to. An event of a subagent
    * further down is wrapped once for each level.
    *
+   * @param turnId this agent's turn; the event inside has the subagent's
    * @param callId the call of this agent that waits for the subagent
    * @param event what happened in the subagent's turn
    */
-  record SubagentEvent(CallId callId, TurnEvent event) implements TurnEvent {
+  record SubagentEvent(TurnId turnId, CallId callId, TurnEvent event) implements TurnEvent {
     public SubagentEvent {
+      Objects.requireNonNull(turnId, "turnId");
       Objects.requireNonNull(callId, "callId");
       Objects.requireNonNull(event, "event");
     }
   }
 
   /** The turn is over, however it ended. */
-  record TurnEnded() implements TurnEvent {}
+  record TurnEnded(TurnId turnId) implements TurnEvent {
+    public TurnEnded {
+      Objects.requireNonNull(turnId, "turnId");
+    }
+  }
 }

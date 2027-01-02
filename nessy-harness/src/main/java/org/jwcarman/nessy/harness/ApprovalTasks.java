@@ -72,6 +72,22 @@ final class ApprovalTasks {
             .single());
   }
 
+  /**
+   * Marks the call as put off by its approver, and says whether there was a call to mark. A call
+   * that was answered has no row.
+   */
+  boolean putOff(AgentId agentId, IdempotencyKey key) {
+    return transactions.execute(status ->
+        jdbc.sql(
+                    """
+                    UPDATE nessy_approval_task SET put_off = TRUE
+                    WHERE agent_type = ? AND agent_id = ? AND idempotency_key = ?
+                    """)
+                .params(type.value(), agentId.value(), key.value())
+                .update()
+            > 0);
+  }
+
   Optional<Asking> find(AgentId agentId, IdempotencyKey key) {
     return jdbc.sql(
             """

@@ -23,12 +23,15 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class TurnEventTest {
+
+  private static final TurnId TURN = TurnId.of(1);
 
   private static final CallId CALL = CallId.of("a");
   private static final ToolName PAY = ToolName.of("pay");
@@ -38,18 +41,20 @@ class TurnEventTest {
 
   private static final List<TurnEvent> EVERY_KIND =
       List.of(
-          new TurnEvent.TurnStarted(),
-          new TurnEvent.ModelCalled(),
-          new TurnEvent.TextDelta("text"),
-          new TurnEvent.ThinkingDelta("thought"),
-          new TurnEvent.ToolCallRequested(CALL, PAY),
-          new TurnEvent.ApprovalRequested(CALL, PAY),
-          new TurnEvent.ToolCallCompleted(CALL, PAY, false),
-          new TurnEvent.ToolCallCompleted(CALL, PAY, true),
+          new TurnEvent.TurnStarted(TURN),
+          new TurnEvent.ModelCalled(TURN),
+          new TurnEvent.TextDelta(TURN, "text"),
+          new TurnEvent.ThinkingDelta(TURN, "thought"),
+          new TurnEvent.ToolCallRequested(TURN, CALL, PAY),
+          new TurnEvent.ApprovalRequested(TURN, CALL, PAY),
+          new TurnEvent.ToolCallCompleted(TURN, CALL, PAY, false),
+          new TurnEvent.ToolCallCompleted(TURN, CALL, PAY, true),
           new TurnEvent.SubagentEvent(
+              TURN,
               CALL,
-              new TurnEvent.SubagentEvent(CALL, new TurnEvent.ToolCallCompleted(CALL, PAY, false))),
-          new TurnEvent.TurnEnded());
+              new TurnEvent.SubagentEvent(
+                  TURN, CALL, new TurnEvent.ToolCallCompleted(TURN, CALL, PAY, false))),
+          new TurnEvent.TurnEnded(TURN));
 
   @Test
   void no_event_but_a_delta_carries_content() {
@@ -62,7 +67,17 @@ class TurnEventTest {
 
     assertThat(others)
         .isNotEmpty()
-        .isSubsetOf(CallId.class, ToolName.class, boolean.class, TurnEvent.class);
+        .isSubsetOf(TurnId.class, CallId.class, ToolName.class, boolean.class, TurnEvent.class);
+  }
+
+  @Test
+  void every_kind_names_its_turn_first_and_writes_it() {
+    assertThat(TurnEvent.class.getPermittedSubclasses())
+        .isNotEmpty()
+        .allMatch(kind -> kind.getRecordComponents()[0].getName().equals("turnId"));
+    for (TurnEvent event : EVERY_KIND) {
+      assertThat(mapper.valueToTree(event).path("turnId").asLong()).isEqualTo(1);
+    }
   }
 
   @Test

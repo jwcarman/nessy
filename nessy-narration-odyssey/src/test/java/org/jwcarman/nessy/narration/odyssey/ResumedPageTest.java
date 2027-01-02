@@ -38,6 +38,7 @@ import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
@@ -81,6 +82,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ResumedPageTest {
+
+  private static final TurnId TURN = TurnId.of(1);
 
   private static final Duration LIMIT = Duration.ofSeconds(20);
   private static final Duration AN_HOUR = Duration.ofHours(1);
@@ -269,7 +272,7 @@ class ResumedPageTest {
     String lastSeen = seen.getLast().id();
 
     model.release.countDown();
-    var ended = new TurnEvent.TurnEnded();
+    var ended = new TurnEvent.TurnEnded(TURN);
     await().atMost(LIMIT).until(() -> events(frames(page)).contains(ended));
     MvcResult resumed = open(lastSeen);
     // Ends both connections once each has been sent all there is.
@@ -286,11 +289,11 @@ class ResumedPageTest {
     var pay = ToolName.of("pay");
     assertThat(events(Stream.concat(seen.stream(), frames(resumed).stream()).toList()))
         .contains(
-            new TurnEvent.TurnStarted(),
-            new TurnEvent.ToolCallRequested(call, pay),
-            new TurnEvent.ToolCallCompleted(call, pay, false),
-            new TurnEvent.TextDelta("do"),
-            new TurnEvent.TextDelta("ne"),
+            new TurnEvent.TurnStarted(TURN),
+            new TurnEvent.ToolCallRequested(TURN, call, pay),
+            new TurnEvent.ToolCallCompleted(TURN, call, pay, false),
+            new TurnEvent.TextDelta(TURN, "do"),
+            new TurnEvent.TextDelta(TURN, "ne"),
             ended)
         .containsExactlyElementsOf(events(frames(page)));
   }
