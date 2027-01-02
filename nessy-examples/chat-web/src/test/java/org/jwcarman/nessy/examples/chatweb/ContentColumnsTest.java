@@ -24,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.mimeo.MimeoDatabase;
+import org.jwcarman.nessy.test.ScriptedModel;
 import org.jwcarman.varve.InferenceProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -53,7 +54,7 @@ class ContentColumnsTest {
   static class ScriptedModelConfiguration {
     @Bean
     InferenceProvider scriptedModels() {
-      return new ScriptedProvider(_ -> ScriptedProvider.answer("Noted."));
+      return ScriptedModel.answers("Noted.");
     }
   }
 

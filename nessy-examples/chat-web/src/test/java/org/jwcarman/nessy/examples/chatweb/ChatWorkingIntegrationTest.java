@@ -44,7 +44,7 @@ class ChatWorkingIntegrationTest {
   static class ScriptedModelConfiguration {
     @Bean
     InferenceProvider scriptedModels() {
-      return ScriptedProvider.holding(Map.of("hold", RELEASE), "Noted.");
+      return Scripts.holding(Map.of("hold", RELEASE), "Noted.");
     }
   }
 

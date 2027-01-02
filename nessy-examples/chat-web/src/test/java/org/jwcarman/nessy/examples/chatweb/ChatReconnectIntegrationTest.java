@@ -36,6 +36,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.mimeo.MimeoDatabase;
+import org.jwcarman.nessy.test.ScriptedModel;
 import org.jwcarman.varve.InferenceProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,11 +55,10 @@ class ChatReconnectIntegrationTest {
   static class ScriptedModelConfiguration {
     @Bean
     InferenceProvider reconnectModels() {
-      return ScriptedProvider.callingOnce(
-          "call-1",
-          "send_email",
-          "{\"to\":\"jim@example.com\",\"subject\":\"Dinner\",\"body\":\"Free?\"}",
-          "Sent.");
+      return ScriptedModel.calls(
+              "send_email",
+              "{\"to\":\"jim@example.com\",\"subject\":\"Dinner\",\"body\":\"Free?\"}")
+          .thenAnswers("Sent.");
     }
   }
 

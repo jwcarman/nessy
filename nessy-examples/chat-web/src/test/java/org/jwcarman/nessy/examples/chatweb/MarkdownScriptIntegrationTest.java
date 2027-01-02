@@ -30,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.mimeo.MimeoDatabase;
+import org.jwcarman.nessy.test.ScriptedModel;
 import org.jwcarman.varve.InferenceProvider;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -62,7 +63,7 @@ class MarkdownScriptIntegrationTest {
   static class ScriptedModelConfiguration {
     @Bean
     InferenceProvider scriptedModels() {
-      return new ScriptedProvider(context -> ScriptedProvider.answer("Noted."));
+      return ScriptedModel.answers("Noted.");
     }
   }
 

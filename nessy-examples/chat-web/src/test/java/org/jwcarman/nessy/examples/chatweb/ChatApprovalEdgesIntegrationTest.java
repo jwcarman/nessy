@@ -35,6 +35,7 @@ import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.api.tool.ReplyOutcome;
 import org.jwcarman.nessy.harness.HarnessFactory;
+import org.jwcarman.nessy.test.ScriptedModel;
 import org.jwcarman.varve.InferenceProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -60,13 +61,10 @@ class ChatApprovalEdgesIntegrationTest {
     /** Asks for the email in a turn whose input says "Email"; answers all else "Noted.". */
     @Bean
     InferenceProvider edgeModels() {
-      return new ScriptedProvider(context -> {
-        boolean wantsEmail = ScriptedProvider.said(context).contains("Email");
-        if (wantsEmail && context.activeTurn().exchanges().isEmpty()) {
-          return ScriptedProvider.asking("call-1", "send_email", EMAIL);
-        }
-        return ScriptedProvider.answer(wantsEmail ? "Sent." : "Noted.");
-      });
+      return ScriptedModel.of(context ->
+          Scripts.said(context).contains("Email")
+              ? ScriptedModel.calls("send_email", EMAIL).thenAnswers("Sent.")
+              : ScriptedModel.answers("Noted."));
     }
   }
 

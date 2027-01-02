@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.harness.HarnessFactory;
+import org.jwcarman.nessy.test.ScriptedModel;
 import org.jwcarman.varve.InferenceProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -38,7 +39,7 @@ class ChatFailedStartTest {
   static class ScriptedModelConfiguration {
     @Bean
     InferenceProvider scriptedModels() {
-      return new ScriptedProvider(_ -> ScriptedProvider.answer("Noted."));
+      return ScriptedModel.answers("Noted.");
     }
 
     @Bean

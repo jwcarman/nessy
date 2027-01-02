@@ -23,6 +23,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.mimeo.MimeoDatabase;
+import org.jwcarman.nessy.test.ScriptedModel;
 import org.jwcarman.varve.InferenceProvider;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -40,11 +41,10 @@ class ChatWorkingWaitingIntegrationTest {
   static class ScriptedModelConfiguration {
     @Bean
     InferenceProvider scriptedModels() {
-      return ScriptedProvider.callingOnce(
-          "call-1",
-          "send_email",
-          "{\"to\":\"jim@example.com\",\"subject\":\"Dinner\",\"body\":\"Free Thursday?\"}",
-          "Sent.");
+      return ScriptedModel.calls(
+              "send_email",
+              "{\"to\":\"jim@example.com\",\"subject\":\"Dinner\",\"body\":\"Free Thursday?\"}")
+          .thenAnswers("Sent.");
     }
   }
 

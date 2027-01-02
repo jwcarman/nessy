@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.mimeo.MimeoDatabase;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.harness.HarnessFactory;
+import org.jwcarman.nessy.test.ScriptedModel;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceProvider;
 import org.jwcarman.varve.ToolDescriptor;
@@ -59,19 +60,15 @@ class ChatTurnsIntegrationTest {
 
   static final CountDownLatch BUSY = new CountDownLatch(1);
 
-  /** Every context the model was shown, in the order it was asked. */
-  static final List<InferenceContext> SHOWN = new CopyOnWriteArrayList<>();
+  /** Holds the two turns above, answers everything else, and keeps what it was shown. */
+  static final ScriptedModel MODEL =
+      Scripts.holding(Map.of("hold this", RELEASE, "stay busy", BUSY), "Noted.");
 
   @TestConfiguration(proxyBeanMethods = false)
   static class ScriptedModelConfiguration {
     @Bean
     InferenceProvider scriptedModels() {
-      InferenceProvider scripted =
-          ScriptedProvider.holding(Map.of("hold this", RELEASE, "stay busy", BUSY), "Noted.");
-      return new ScriptedProvider(context -> {
-        SHOWN.add(context);
-        return scripted.infer(context, null);
-      });
+      return MODEL;
     }
   }
 
@@ -147,8 +144,8 @@ class ChatTurnsIntegrationTest {
         .untilAsserted(() -> assertThat(chat.state(agentId).texts()).contains("Noted."));
 
     InferenceContext asked =
-        SHOWN.stream()
-            .filter(context -> "what can you do".equals(ScriptedProvider.said(context)))
+        MODEL.shown().stream()
+            .filter(context -> "what can you do".equals(Scripts.said(context)))
             .findFirst()
             .orElseThrow();
 
@@ -184,7 +181,7 @@ class ChatTurnsIntegrationTest {
     String agentId = UUID.randomUUID().toString();
     assertThat(chat.say(agentId, "stay busy")).isEqualTo(202);
     awaitATurnOf(agentId);
-    int shownBefore = SHOWN.size();
+    int shownBefore = MODEL.shown().size();
 
     assertThat(chat.say(agentId, "one more")).isEqualTo(202);
     assertThat(chat.say(agentId, "and another")).isEqualTo(202);
@@ -197,7 +194,7 @@ class ChatTurnsIntegrationTest {
         .untilAsserted(() ->
             assertThat(chat.state(agentId).texts())
                 .containsExactly("stay busy", "Noted.", together, "Noted."));
-    assertThat(SHOWN.stream().skip(shownBefore).map(ScriptedProvider::said))
+    assertThat(MODEL.shown().stream().skip(shownBefore).map(Scripts::said))
         .filteredOn(said -> said.contains("one more"))
         .containsExactly(together);
   }
@@ -230,9 +227,10 @@ class ChatTurnsIntegrationTest {
     ChatClient chat = chat();
     String agentId = UUID.randomUUID().toString();
     assertThat(chat.say(agentId, "hello")).isEqualTo(202);
-    await().atMost(Duration.ofSeconds(30)).until(() -> !SHOWN.isEmpty());
+    await().atMost(Duration.ofSeconds(30)).until(() -> !MODEL.shown().isEmpty());
 
-    List<String> offered = SHOWN.getFirst().tools().stream().map(ToolDescriptor::name).toList();
+    List<String> offered =
+        MODEL.shown().getFirst().tools().stream().map(ToolDescriptor::name).toList();
 
     assertThat(offered).isNotEmpty().containsOnlyOnce("days_until", "send_email");
   }

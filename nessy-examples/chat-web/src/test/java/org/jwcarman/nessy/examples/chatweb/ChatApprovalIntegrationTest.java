@@ -25,6 +25,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.mimeo.MimeoDatabase;
+import org.jwcarman.nessy.test.ScriptedModel;
+import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -46,11 +48,13 @@ class ChatApprovalIntegrationTest {
   static class ScriptedModelConfiguration {
     @Bean
     InferenceProvider scriptedModels() {
-      return ScriptedProvider.callingOnce(
-          "call-1",
-          "send_email",
-          "{\"to\":\"jim@example.com\",\"subject\":\"Dinner\",\"body\":\"Are you free Thursday?\"}",
-          "Sent.");
+      return ScriptedModel.calls(
+              new Block.Commentary("I will send that."),
+              new Block.ToolCall(
+                  "call-1",
+                  "send_email",
+                  "{\"to\":\"jim@example.com\",\"subject\":\"Dinner\",\"body\":\"Are you free Thursday?\"}"))
+          .thenAnswers("Sent.");
     }
   }
 

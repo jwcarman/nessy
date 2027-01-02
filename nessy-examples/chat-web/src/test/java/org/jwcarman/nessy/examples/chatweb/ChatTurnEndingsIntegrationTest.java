@@ -24,6 +24,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.mimeo.MimeoDatabase;
+import org.jwcarman.nessy.test.ScriptedModel;
 import org.jwcarman.varve.InferenceProvider;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -45,15 +46,15 @@ class ChatTurnEndingsIntegrationTest {
   static class EndingModelConfiguration {
     @Bean
     InferenceProvider endingModels() {
-      return new ScriptedProvider(context -> {
-        String said = ScriptedProvider.said(context);
+      return ScriptedModel.of(context -> {
+        String said = Scripts.said(context);
         if (said.contains("refuse")) {
-          return ScriptedProvider.refusal("policy");
+          return ScriptedModel.refuses("policy");
         }
         if (said.contains("fail")) {
-          return ScriptedProvider.failure("the model is down");
+          return ScriptedModel.fails("the model is down");
         }
-        return ScriptedProvider.answer("Noted.");
+        return ScriptedModel.answers("Noted.");
       });
     }
   }
