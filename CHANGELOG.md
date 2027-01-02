@@ -116,7 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is the simple name of the input's class.
 - **Features.** A `Customizer<HarnessConfig>` gives one harness, or every one, what a module needs.
 - **`state`, `memory` and `ambient`** add named sections to what the model is shown.
-- **The model is told what the tools of a refused turn did.** The turn is still left out, and a state
+- **A message that the vendor rejects for good no longer fails the turns after it.** Its turn ends as
+  failed, and is then left out of what the model is shown, as a refused turn is.
+- **The model is told what the tools of such a turn did.** The turn is still left out, and a state
   section named `refused-turns` names its tool calls and whether each succeeded, failed, was denied
   or has no result. The name is the harness's own in state.
 - **`encryption(..)`** encrypts what is saved, each value bound to its place, which `Saved` names.

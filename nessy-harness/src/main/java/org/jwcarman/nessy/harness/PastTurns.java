@@ -24,8 +24,8 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
 
 /**
- * The past of one agent, as a contributor reads it. It holds the finished turns that were not
- * refused.
+ * The past of one agent, as a contributor reads it. It holds the finished turns, but for those that
+ * the model refused or that failed for good.
  */
 public interface PastTurns {
 
@@ -46,16 +46,16 @@ public interface PastTurns {
   /**
    * The oldest turn of the last unbroken stretch of turns shown in the model call that {@link
    * #lastInput} is the size of, or in the last call of all where that is empty. A turn that was
-   * left out breaks a stretch. One that was refused or is not over does not. A call that showed no
-   * past began with its own turn. Empty before the agent's first call.
+   * left out breaks a stretch. One that was refused, failed for good or is not over does not. A
+   * call that showed no past began with its own turn. Empty before the agent's first call.
    */
   Optional<TurnId> shownFrom();
 
   /**
    * How big the vendor said the last call was that the model answered or asked for actions in, or
-   * that had its size reported. A call that failed or was refused with no size is passed over.
-   * Empty when that call has no reported size, or there is no such call: turns are then to be
-   * counted.
+   * that had its size reported. A call that failed with no size is passed over, and so is every
+   * call of a turn that was refused or failed for good. Empty when that call has no reported size,
+   * or there is no such call: turns are then to be counted.
    */
   OptionalInt lastInput();
 

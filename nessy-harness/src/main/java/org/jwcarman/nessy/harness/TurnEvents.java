@@ -22,6 +22,7 @@ import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.backend.event.InferenceRequestManifest;
+import org.jwcarman.nessy.inference.Failure;
 
 /** One turn's events, oldest first, the one that started it included. */
 record TurnEvents(TurnId id, List<AgentEvent> events) {
@@ -76,17 +77,27 @@ record TurnEvents(TurnId id, List<AgentEvent> events) {
                 || event instanceof AgentEvent.TurnStopped);
   }
 
-  boolean refused() {
-    return events.stream().anyMatch(AgentEvent.InferenceRefused.class::isInstance);
+  /**
+   * Whether the model refused the turn, or a call of it failed in a way that the same call would
+   * again. Such a turn is never sent again, or every later call might fail too. One whose input
+   * could not be used made no call, so it has no record of one and may be shown.
+   */
+  boolean rejected() {
+    return events.stream()
+        .anyMatch(event ->
+            event instanceof AgentEvent.InferenceRefused
+                || (event instanceof AgentEvent.InferenceFailed failed
+                    && failed.failure() instanceof Failure.Permanent
+                    && failed.manifest().isPresent()));
   }
 
   /**
-   * Whether a model may be shown this turn: it is over and was not refused. A run of turns in a
+   * Whether a model may be shown this turn: it is over and was not rejected. A run of turns in a
    * call's record stands for the turns between its ends that pass this test, so changing it changes
    * what saved records mean.
    */
   boolean mayBeShown() {
-    return over() && !refused();
+    return over() && !rejected();
   }
 
   /** The calls that hold a record, in order, failed and retried attempts included. */

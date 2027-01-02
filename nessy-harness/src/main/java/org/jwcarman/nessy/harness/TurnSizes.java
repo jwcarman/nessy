@@ -36,11 +36,11 @@ import org.jwcarman.nessy.backend.event.InferenceRequestManifest.ShownTurns;
  * @param added what each turn added, where it can be told
  * @param shownFrom the oldest turn of the last unbroken stretch of turns shown in the call that
  *     {@code lastInput} is the size of, or in the last call of all where {@code lastInput} is
- *     empty. A turn left out breaks a stretch. One that was refused or is not over does not. It is
+ *     empty. A turn left out breaks a stretch. One that was rejected or is not over does not. It is
  *     the call's own turn when it showed no past, and empty before the first call
  * @param lastInput the size of the last call that the model answered or asked for actions in, or
- *     that had its size reported. Empty when that call has no reported size, or there is no such
- *     call
+ *     that had its size reported, those of rejected turns aside. Empty when that call has no
+ *     reported size, or there is no such call
  */
 record TurnSizes(
     Map<TurnId, OptionalInt> added, Optional<TurnId> shownFrom, OptionalInt lastInput) {
@@ -64,10 +64,15 @@ record TurnSizes(
 
     List<TurnEvents.Call> calls = new ArrayList<>();
     turns.forEach(turn -> calls.addAll(turn.calls()));
-    // A call that failed or was refused with no size says nothing of whether the vendor reports
-    // them.
+    // A call that failed with no size says nothing of whether the vendor reports them. The size of
+    // a
+    // rejected turn is no part of what is sent from then on.
     var telling =
-        calls.reversed().stream().filter(call -> call.replied() || sized(call)).findFirst();
+        turns.reversed().stream()
+            .filter(turn -> !turn.rejected())
+            .flatMap(turn -> turn.calls().reversed().stream())
+            .filter(call -> call.replied() || sized(call))
+            .findFirst();
     var lastInput =
         telling.map(call -> count(call.usage().inputTokens())).orElse(OptionalInt.empty());
     // Where turns are counted, a failed call counts: it may be the one that showed a cut.
@@ -126,13 +131,13 @@ record TurnSizes(
       return false;
     }
     var expected = new ArrayList<>(shown(earlier.manifest(), handedOn));
-    if (!turn.refused()) {
+    if (!turn.rejected()) {
       expected.add(new Shown(turn.id(), Optional.empty()));
     }
     return expected.equals(shown(later.manifest(), handedOn));
   }
 
-  /** A run stands for the turns between its ends that are over and not refused. */
+  /** A run stands for the turns between its ends that are over and not rejected. */
   private static List<Shown> shown(
       InferenceRequestManifest manifest, NavigableSet<TurnId> handedOn) {
     List<Shown> shown = new ArrayList<>();

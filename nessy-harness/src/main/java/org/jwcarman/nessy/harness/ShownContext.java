@@ -38,8 +38,8 @@ import org.jwcarman.varve.Turn;
  *
  * <p>Within a turn, a later call begins as the earlier one did. What is known is said as of the
  * turn's start, and again after each round that changed it, as of the end of that round. A round
- * lasts until the model asks for the next one. The tools of refused turns are said in the state,
- * after what is known.
+ * lasts until the model asks for the next one. The tools of turns that were refused or failed for
+ * good are said in the state, after what is known.
  */
 final class ShownContext {
 
@@ -92,14 +92,14 @@ final class ShownContext {
 
   /**
    * The turns before the one under way whose facts are told of: those shown. A summary may repeat a
-   * fact from any turn, so with summaries it is every turn that was not refused.
+   * fact from any turn, so with summaries it is every turn that was not rejected.
    */
   private static List<FactLog.Span> factsFrom(
       TurnId turn, List<AgentEvent> events, ShownPast past) {
     var shown = past.turns().stream().map(ShownPast.Shown::id).collect(Collectors.toSet());
     return TurnEvents.split(events).stream()
         .filter(each -> !each.id().equals(turn))
-        .filter(each -> past.summarized() ? !each.refused() : shown.contains(each.id()))
+        .filter(each -> past.summarized() ? !each.rejected() : shown.contains(each.id()))
         .map(
             each -> new FactLog.Span(each.events().getFirst().seq(), each.events().getLast().seq()))
         .toList();

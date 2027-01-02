@@ -131,7 +131,7 @@ final class Past {
     var seen = new HashSet<TurnId>();
     TurnId previous = null;
     for (PastTurn turn : returned) {
-      // A refused or unfinished turn is never handed over, so this keeps it out.
+      // A rejected or unfinished turn is never handed over, so this keeps it out.
       if (!(turn instanceof StoredPastTurn stored && stored.past() == handed)) {
         throw broken(agentId, "history", history, "a turn that was not handed to it");
       }

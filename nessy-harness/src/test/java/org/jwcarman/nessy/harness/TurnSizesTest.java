@@ -320,7 +320,7 @@ class TurnSizesTest {
     }
 
     @Test
-    void a_refusal_that_reported_a_size_is_the_last_call() {
+    void a_refusal_that_reported_a_size_is_passed_over_too() {
       var sizes =
           sizes(
               started(10),
@@ -328,8 +328,8 @@ class TurnSizesTest {
               started(20),
               refused(20, input(90_000), showing(run(4, 10))));
 
-      assertThat(sizes.lastInput()).hasValue(90_000);
-      assertThat(sizes.shownFrom()).contains(TurnId.of(4));
+      assertThat(sizes.lastInput()).hasValue(120_000);
+      assertThat(sizes.shownFrom()).contains(TurnId.of(1));
     }
 
     @Test

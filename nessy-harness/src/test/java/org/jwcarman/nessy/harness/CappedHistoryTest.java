@@ -432,4 +432,40 @@ class CappedHistoryTest {
       assertThat(logged.list).isEmpty();
     }
   }
+
+  @Nested
+  class A_turn_that_failed_for_good {
+
+    private static AgentEvent asked(long turn, int seq, int input, long through) {
+      return new AgentEvent.ActionsRequested(
+          Seq.of(seq),
+          TurnId.of(turn),
+          PayloadRef.of("ref"),
+          List.of(),
+          Usage.of("a-model", input, 0),
+          Optional.of(showing(1, through)));
+    }
+
+    @Test
+    void does_not_cut_the_past_by_its_own_size() {
+      var events = new ArrayList<AgentEvent>();
+      for (int turn = 1; turn <= 5; turn++) {
+        events.addAll(answeredTurn(turn, Usage.of("a-model", turn * 100, 0)));
+      }
+      // Its first call is 600. What a tool gave then makes its second 1,100, and its third fails.
+      events.add(started(6));
+      events.add(asked(6, 13, 600, 5));
+      events.add(asked(6, 14, 1_100, 5));
+      events.add(
+          new AgentEvent.InferenceFailed(
+              Seq.of(15),
+              TurnId.of(6),
+              new Failure.Permanent("a damaged file"),
+              Usage.unreported(),
+              Optional.of(showing(1, 5))));
+
+      // Without turn 6, the past is about 500 of the 1,000 allowed.
+      assertThat(ids(capped(1_000).history(stored(events)))).isEqualTo(range(1, 5));
+    }
+  }
 }

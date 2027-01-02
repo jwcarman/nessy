@@ -60,7 +60,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 class RefusedToolsTest {
 
   private static final String HEADER =
-      "You no longer see some earlier messages, because a request with them in it was refused."
+      "You no longer see some earlier messages, because a request with them in it was refused or failed."
           + " While working on them you called these tools, oldest first. What they did still"
           + " stands:";
 
@@ -76,8 +76,8 @@ class RefusedToolsTest {
 
   /**
    * Does what the input says. The first word is how the turn ends once the rounds are done: {@code
-   * refuse}, {@code fail} or {@code answer}. Each word after it is one round, which calls the tools
-   * it names, joined by commas.
+   * refuse}, {@code fail}, {@code give-up} or {@code answer}. Each word after it is one round,
+   * which calls the tools it names, joined by commas.
    */
   private final ScriptedModel model = new ScriptedModel(RefusedToolsTest::scripted);
 
@@ -104,6 +104,7 @@ class RefusedToolsTest {
     return switch (words[0]) {
       case "refuse" -> Samples.refusal();
       case "fail" -> Samples.failure(Kind.PERMANENT);
+      case "give-up" -> Samples.failure(Kind.TRANSIENT);
       default -> Samples.answer("done");
     };
   }
@@ -282,15 +283,15 @@ class RefusedToolsTest {
     }
 
     @Test
-    void add_to_it_and_not_a_failed_turn_which_is_still_shown() {
+    void and_those_that_failed_for_good_add_to_it_and_not_one_that_may_work_again() {
       var harness = settings().build();
 
-      takeATurn(harness, turn("fail", "send_email"));
+      takeATurn(harness, turn("give-up", "send_email"));
       takeATurn(harness, "answer next");
       assertThat(last().state()).isEmpty();
       assertThat(last().history()).hasSize(1);
 
-      takeATurn(harness, turn("refuse", "days_until"));
+      takeATurn(harness, turn("fail", "days_until"));
       takeATurn(harness, "answer next");
 
       assertThat(last().state()).containsExactly(told("- days_until: succeeded"));

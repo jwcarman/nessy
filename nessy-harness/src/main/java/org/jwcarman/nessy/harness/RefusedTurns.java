@@ -27,9 +27,9 @@ import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.varve.Section;
 
 /**
- * What the model is told of the tools it called in refused turns. Such a turn is left out of what
- * it is shown, and what its tools did still stands. Only their names and how each came out are
- * said, all of it out of the agent's events.
+ * What the model is told of the tools it called in turns that were refused, or that failed for
+ * good. Such a turn is left out of what it is shown, and what its tools did still stands. Only
+ * their names and how each came out are said, all of it out of the agent's events.
  */
 final class RefusedTurns {
 
@@ -39,7 +39,7 @@ final class RefusedTurns {
   private static final int NEWEST = 10;
 
   private static final String HEADER =
-      "You no longer see some earlier messages, because a request with them in it was refused."
+      "You no longer see some earlier messages, because a request with them in it was refused or failed."
           + " While working on them you called these tools, oldest first. What they did still"
           + " stands:";
   private static final String EARLIER = "There were earlier ones too.";
@@ -58,7 +58,7 @@ final class RefusedTurns {
   static Optional<Section> section(TurnId underWay, List<AgentEvent> events) {
     var calls =
         TurnEvents.split(events).stream()
-            .filter(turn -> !turn.id().equals(underWay) && turn.refused())
+            .filter(turn -> !turn.id().equals(underWay) && turn.rejected())
             .flatMap(turn -> calls(turn).stream())
             // The model made up a name of any other form, and it may say anything.
             .filter(call -> ShownContext.NAME.matcher(call.tool()).matches())

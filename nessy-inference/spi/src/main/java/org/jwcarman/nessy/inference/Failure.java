@@ -69,15 +69,14 @@ public sealed interface Failure {
   /**
    * The provider rejected the input itself, and named it -- this content, not this much of it.
    *
-   * <p>The only arm that authorises destroying anything. A message identified here is one that will
-   * fail every time it is sent, so it is quarantined: kept in the record, removed from what is
-   * sent, and the conversation carries on instead of being doomed by one bad message.
+   * <p>A message identified here is one that will fail every time it is sent, so it is quarantined:
+   * kept in the record, removed from what is sent, and the conversation carries on instead of being
+   * doomed by one bad message.
    *
    * <p><b>Never a fallback.</b> Quarantining deletes something a person said, on our judgement, so
    * it must be positively identified rather than inferred from an unrecognised failure. Anything
-   * permanent that we cannot attribute to specific content is {@link Permanent}, which costs a slow
-   * retry loop -- recoverable, visible, and cheap. Getting that backwards means deleting a user's
-   * question to work around a bug of our own, and it would look like it worked.
+   * permanent that we cannot attribute to specific content is {@link Permanent}. The harness keeps
+   * the turn that ended so, and sends it no more.
    *
    * <p><b>Not a model refusing.</b> A model that declines a request answers it: a 200, tokens
    * generated, prose explaining why. That is content and it belongs in the story. This is the

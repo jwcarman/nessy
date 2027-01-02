@@ -44,6 +44,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -335,6 +336,44 @@ class TellHarnessTest {
       turns.atLeast(2);
 
       assertThat(model.shown.getLast().history()).isEmpty();
+    }
+
+    @Test
+    void that_the_vendor_rejects_for_good_does_not_fail_the_turns_after_it() {
+      var model =
+          new ScriptedModel(context -> {
+            var sent =
+                Stream.concat(context.history().stream(), Stream.of(context.activeTurn()))
+                    .map(Turn::input);
+            return sent.anyMatch(rendered("bad")::equals) ? failure(Kind.PERMANENT) : answer("ok");
+          });
+      var harness = harness(model);
+
+      harness.tell(agent, note("bad"));
+      harness.tell(agent, note("good"));
+
+      assertThat(turns.atLeast(2))
+          .extracting(TellHarnessTest::resultOf)
+          .containsExactly(
+              new Turn.Result.Failed(), new Turn.Result.Answered(answer("ok").content()));
+    }
+
+    @Test
+    void that_failed_for_a_reason_that_may_pass_is_still_in_the_next_turns_context() {
+      var model =
+          new ScriptedModel(context ->
+              context.activeTurn().input().equals(rendered("unlucky"))
+                  ? failure(Kind.TRANSIENT)
+                  : answer("ok"));
+      var harness = harness(model);
+
+      harness.tell(agent, note("unlucky"));
+      harness.tell(agent, note("good"));
+      turns.atLeast(2);
+
+      assertThat(model.shown.getLast().history())
+          .extracting(Turn::input)
+          .containsExactly(rendered("unlucky"));
     }
   }
 

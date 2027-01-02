@@ -46,7 +46,8 @@ import tools.jackson.databind.node.ObjectNode;
  * back from it.
  *
  * <p>A run of turns stands for the turns between its ends that {@link TurnEvents#mayBeShown may be
- * shown}. A refused turn does not end a run, and a turn left out does.
+ * shown}. A refused turn, or one that failed for good, does not end a run, and a turn left out
+ * does.
  *
  * <p>The documents are built field by field in a fixed order, so the same part always has the same
  * reference.
