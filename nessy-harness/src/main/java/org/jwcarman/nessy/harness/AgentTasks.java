@@ -161,10 +161,15 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           AgentTask.TakeNext _,
           AgentTask.DeliverOutcome _,
           AgentTask.AfterTurn _ ->
-          TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
-              .attemptTimeout(timing.attempt())
-              .totalTimeout(AS_LONG_AS_IT_TAKES);
+          untilDone(timing);
     };
+  }
+
+  /** For work that must be done in the end, and is safe to do again. */
+  static TaskPolicy untilDone(Timing timing) {
+    return TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
+        .attemptTimeout(timing.attempt())
+        .totalTimeout(AS_LONG_AS_IT_TAKES);
   }
 
   private TaskPolicy policyFor(AgentEffect effect) {
@@ -191,20 +196,22 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   /**
    * What is thrown here Pawl logs, causes and all, and a message may quote an input, arguments or a
    * result, or a recipient. So only the kind of failure and where it happened goes on, and for a
-   * record that cannot be read, what {@link RecordFamily.UnreadableRecord} says of it. That is all
-   * that is logged here too, at whatever level.
+   * record that cannot be read, what {@link RecordFamily.UnreadableRecord} says of it. At DEBUG, a
+   * model call, an approval and a tool call are logged with their messages and causes. The rest are
+   * logged as they go on, since their failures could quote a recipient or an input.
    */
   @Override
   public TaskOutcome<AgentCommand> perform(AgentTask task, TaskContext context) {
     var agentId = agent(context);
     try {
       return attempt(agentId, task, context);
-    } catch (Unquoted e) {
-      LOG.debug("{}/{}: an attempt failed", type.value(), agentId.value(), e);
-      throw e;
     } catch (Exception e) {
-      var unquoted = new Unquoted(e);
-      LOG.debug("{}/{}: an attempt failed", type.value(), agentId.value(), unquoted);
+      var unquoted = e instanceof Unquoted already ? already : new Unquoted(e);
+      LOG.debug(
+          "{}/{}: an attempt failed",
+          type.value(),
+          agentId.value(),
+          task instanceof AgentTask.Perform ? e : unquoted);
       throw unquoted;
     }
   }
@@ -953,7 +960,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   /**
    * What may be logged of why a task was given up on: a failure's message may quote data, unless it
-   * is that of a fact that cannot be read.
+   * is that of a fact or a recipient that cannot be read.
    */
   static <T> String why(AbandonedTask<T> abandoned) {
     return switch (abandoned) {
@@ -972,8 +979,9 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   }
 
   /**
-   * A failure with nothing of what it said: its class name and its stack trace. Only what a fact
-   * that cannot be read says is kept, to be logged.
+   * A failure with nothing of what it said, which may quote an input, a recipient or other data:
+   * its class name and its stack trace. Only what is said of a fact or a recipient that cannot be
+   * read is kept, to be logged.
    */
   static final class Unquoted extends RuntimeException {
     private static final long serialVersionUID = 1L;

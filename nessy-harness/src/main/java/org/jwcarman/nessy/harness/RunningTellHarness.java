@@ -82,7 +82,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       Tables tables,
       AgentKnowledge<I, ?> knowledge,
       TransactionTemplate transactions,
-      Reports reports,
       Function<Function<AgentId, AgentState>, SubagentCalls> subagents,
       Function<Function<AgentId, List<AgentEvent>>, BiConsumer<AgentId, TurnId>> outcomes,
       boolean begun) {
@@ -155,8 +154,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                 new PawlCore(
                     config.shared.turnPolicy,
                     timing.retryPauses(),
-                    new Reports(
-                        reports.outcome(), audience.listening(), config.shared.summaries != null)))
+                    new Reports(audience.listening(), config.shared.summaries != null)))
             .build();
     started.complete(this);
   }
@@ -188,38 +186,51 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     byte[] written = codec.encode(input);
     // Tried now, so that an input that cannot be used fails for whoever sent it.
     content(codec.decode(written));
-    transactions.executeWithoutResult(status -> {
-      backlog.lock(agentId);
-      long place = backlog.add(agentId, written, Instant.now(), recipient);
-      // A failed statement while feeding would spoil the transaction, and the input just added
-      // would be lost at the commit. Going back to here keeps it.
-      backlog.savepoint();
-      try {
-        feed(agentId);
-      } catch (Unusable e) {
-        if (e.place == place) {
-          // Nothing else would start it, so its teller hears of it and nothing is saved.
-          throw e.failure;
-        }
-        // The one at the front is not this sender's fault, and theirs is saved behind it.
-        backlog.rollBackToSavepoint();
-        report(agentId, e);
-      }
-      backlog.releaseSavepoint();
-    });
+    var failed =
+        transactions.<RuntimeException>execute(status -> {
+          backlog.lock(agentId);
+          long place = backlog.add(agentId, written, Instant.now(), recipient);
+          // A failed statement while feeding would spoil the transaction, and the input just added
+          // would be lost at the commit. Going back to here keeps it.
+          backlog.savepoint();
+          try {
+            feed(agentId);
+          } catch (Unusable e) {
+            if (e.place == place) {
+              // Nothing else would start it, so its teller hears of it and nothing is saved.
+              status.setRollbackOnly();
+              return e.failure;
+            }
+            // The one at the front is not this sender's fault, and theirs is saved behind it.
+            backlog.rollBackToSavepoint();
+            report(agentId, e);
+          }
+          backlog.releaseSavepoint();
+          return null;
+        });
+    // Thrown out here, as Spring logs what is thrown inside, and it may quote the input.
+    if (failed != null) {
+      throw failed;
+    }
   }
 
   /** Starts on the input at the front, if there is one and the agent is idle. */
   void takeNext(AgentId agentId) {
-    transactions.executeWithoutResult(status -> {
-      backlog.lock(agentId);
-      try {
-        feed(agentId);
-      } catch (Unusable e) {
-        report(agentId, e);
-        throw e;
-      }
-    });
+    var failed =
+        transactions.<Unusable>execute(status -> {
+          backlog.lock(agentId);
+          try {
+            feed(agentId);
+            return null;
+          } catch (Unusable e) {
+            report(agentId, e);
+            status.setRollbackOnly();
+            return e;
+          }
+        });
+    if (failed != null) {
+      throw failed;
+    }
   }
 
   /**

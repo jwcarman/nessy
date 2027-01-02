@@ -226,7 +226,7 @@ public interface HarnessBuilder {
      *     model will not take the options, if two tools have one name, if this factory already has
      *     a harness of the name, if a subagent among the tools was not made by this factory, if
      *     what a subagent is asked or answers cannot be described, if the facts are not a sealed
-     *     family of records, or if the name ends in {@code " after turns"}
+     *     family of records, or if the name ends in {@code " after turns"} or {@code " deliveries"}
      * @throws IllegalStateException if the factory is closed, or if agents of this name were of
      *     another kind and outcomes are still owed. Nothing is started then.
      */

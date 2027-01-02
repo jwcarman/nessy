@@ -17,6 +17,7 @@ package org.jwcarman.nessy.harness;
 
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jwcarman.nessy.api.AgentId;
@@ -150,6 +151,19 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
       } catch (NotTaken refusal) {
         throw warned(type, parentType, refusal);
       }
+    };
+  }
+
+  /**
+   * For agents that are asked, on the way to the application: what is owed is handed to where it is
+   * delivered from, and stays owed until that is done.
+   */
+  static Destination toDeliveries(AgentType type, Consumer<Delivery> handOver) {
+    return (delivery, recipient, stored, settled) -> {
+      if (CallRecipient.TYPE.equals(recipient.type())) {
+        throw elsewhere(type, recipient);
+      }
+      handOver.accept(delivery);
     };
   }
 

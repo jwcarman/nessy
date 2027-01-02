@@ -27,6 +27,7 @@ import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.pawl.Pawl;
+import org.jwcarman.pawl.StateMachine;
 import org.jwcarman.pawl.postgres.PostgresBackend;
 import org.jwcarman.varve.Schema;
 import org.jwcarman.varve.ToolDescriptor;
@@ -136,7 +137,13 @@ public final class HarnessFactory implements AutoCloseable {
     var family = factType == null ? null : RecordFamily.facts(factType);
     requireFree(type);
     check(type, family, config, Optional.empty());
-    return start(type, inputType, family, config, Kind.TOLD, OutcomeDelivery.nowhere(type));
+    return start(
+        type,
+        inputType,
+        family,
+        config,
+        Kind.TOLD,
+        delivering -> delivering.apply(OutcomeDelivery.nowhere(type)));
   }
 
   /** What {@link HarnessBuilder.Finish#build} does for agents that an application asks. */
@@ -160,7 +167,21 @@ public final class HarnessFactory implements AutoCloseable {
             family,
             config,
             Kind.ASKED,
-            OutcomeDelivery.toApplication(type, recipients, reading, handler, transactions));
+            delivering -> {
+              var deliveries =
+                  deliveries(
+                      type,
+                      delivering.apply(
+                          OutcomeDelivery.toApplication(
+                              type, recipients, reading, handler, transactions)));
+              return delivering.apply(
+                  OutcomeDelivery.toDeliveries(
+                      type,
+                      owed ->
+                          deliveries.tell(
+                              owed.agentId().value().toString(),
+                              new Deliveries.Command.HandedOver(owed.turn()))));
+            });
     return new RunningAskHarness<>(agents, recipients);
   }
 
@@ -187,7 +208,7 @@ public final class HarnessFactory implements AutoCloseable {
             family,
             config,
             Kind.SUBAGENT,
-            OutcomeDelivery.toCall(type, reading, harnesses::get));
+            delivering -> delivering.apply(OutcomeDelivery.toCall(type, reading, harnesses::get)));
     var harness = new RunningSubagentHarness<I, O>(descriptor, inputShape, agents);
     subagents.add(harness);
     return harness;
@@ -229,6 +250,7 @@ public final class HarnessFactory implements AutoCloseable {
       throw new IllegalStateException("the factory is closed");
     }
     AfterTurns.requireOwnName(type);
+    Deliveries.requireOwnName(type);
     if (harnesses.containsKey(type)) {
       throw new IllegalArgumentException("there is already a harness for " + type.value());
     }
@@ -274,7 +296,7 @@ public final class HarnessFactory implements AutoCloseable {
       RecordFamily<F> family,
       BuilderSteps.Chosen<I, F> config,
       Kind kind,
-      OutcomeDelivery.Destination destination) {
+      Function<Function<OutcomeDelivery.Destination, OutcomeDelivery>, OutcomeDelivery> outcomes) {
     var bindings = Bindings.of(config.offers());
     var owed = new Owed(jdbc, type);
     requireNothingStranded(type, kind, owed);
@@ -294,15 +316,26 @@ public final class HarnessFactory implements AutoCloseable {
             new Tables(backlog, contents, new ApprovalTasks(jdbc, type, transactions), owed),
             AgentKnowledge.of(config, family, bindings, jdbc, type),
             transactions,
-            new Reports(kind != Kind.TOLD, false, false),
             states -> new SubagentCalls(jdbc, type, transactions, backlog, tools, states),
-            events -> new OutcomeDelivery(type, owed, contents, events, destination),
+            events -> outcomes.apply(to -> new OutcomeDelivery(type, owed, contents, events, to)),
             started);
     harnesses.put(type, harness);
     if (started) {
       harness.start();
     }
     return harness;
+  }
+
+  /** The state machine that calls the application's handler, with room of its own. */
+  private StateMachine<Deliveries.State, Deliveries.Command, Deliveries.Event> deliveries(
+      AgentType type, OutcomeDelivery delivery) {
+    return pawl.stateMachine(Deliveries.nameFor(type))
+        .states(Deliveries.State.class, Deliveries::initial)
+        .events(Deliveries.Event.class, Deliveries::apply)
+        .tasks(Deliveries.Task.class, new DeliveryWork(type, delivery, timing))
+        .decider(new Deliveries())
+        .tasksAtOnce(Deliveries.AT_ONCE)
+        .build();
   }
 
   /**

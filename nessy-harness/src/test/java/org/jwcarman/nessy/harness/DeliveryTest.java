@@ -53,6 +53,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.harness.Harnesses.Outcomes;
 import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.varve.Block;
@@ -698,5 +699,155 @@ class DeliveryTest {
 
     await().atMost(LIMIT).until(() -> !outcomes.all.isEmpty());
     awaitNothingLeft(agent);
+  }
+
+  @Test
+  void an_outcome_is_delivered_though_its_turn_ended_on_a_server_that_runs_the_type_as_told() {
+    // Made while nothing was owed, as when servers are replaced one by one.
+    var telling = started();
+    var told =
+        telling
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You listen.")
+            .inference(model, OPTIONS)
+            .build();
+    var asking = unstarted();
+    var recipient = ask(asked(asking, outcomes), agent, "one");
+    await()
+        .atMost(LIMIT)
+        .until(() ->
+            model.shown.size() == 1
+                && Harnesses.running(told).state(agent) instanceof AgentState.Idle);
+    stop(telling);
+    stop(asking);
+    assertThat(owed()).isEqualTo(1);
+
+    asked(started(), outcomes);
+
+    assertThat(outcomes.of(recipient)).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+  }
+
+  @Test
+  void a_type_whose_name_could_be_taken_for_that_of_the_deliveries_is_turned_away() {
+    var builder =
+        unstarted()
+            .harness(type.value() + " deliveries")
+            .input(String.class)
+            .instructions("You listen.")
+            .inference(model, OPTIONS);
+
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("may not end in");
+  }
+
+  @Test
+  void agents_go_on_while_many_handlers_hang() {
+    var held = gate();
+    var entered = new CountDownLatch(10);
+    var harness =
+        asked(
+            started(),
+            (recipient, outcome, delivery) -> {
+              entered.countDown();
+              pass(held);
+            });
+    for (int i = 0; i < 10; i++) {
+      harness.ask(AgentId.random(), "slow " + i, Ref.fresh());
+    }
+    pass(entered);
+    assertThat(entered.getCount()).isZero();
+
+    harness.ask(agent, "next", Ref.fresh());
+
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> model.shown.stream().anyMatch(context -> said(context).equals("next")));
+  }
+
+  @Test
+  void no_input_that_waited_is_in_a_log() {
+    var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    var level = root.getLevel();
+    root.setLevel(Level.DEBUG);
+    var logged = listen(Logger.ROOT_LOGGER_NAME);
+    var held = gate();
+    var broken = new AtomicBoolean();
+    try {
+      var harness =
+          started()
+              .harness(type.value())
+              .input(
+                  String.class,
+                  input -> {
+                    if (broken.get()) {
+                      throw new IllegalStateException("cannot show " + input);
+                    }
+                    return List.of(new Block.Text(input));
+                  })
+              .instructions("You answer.")
+              .inference(
+                  new ScriptedModel(context -> {
+                    pass(held);
+                    return Samples.answer("fine");
+                  }),
+                  OPTIONS)
+              .build();
+      harness.tell(agent, "first");
+      harness.tell(agent, "the-secret-input");
+      broken.set(true);
+
+      held.countDown();
+
+      await().atMost(LIMIT).until(() -> saidOf(logged, "an attempt failed"));
+      assertThat(List.copyOf(logged.list))
+          .filteredOn(event -> everything(event).contains("the-secret-input"))
+          .extracting(ILoggingEvent::getLoggerName)
+          .isEmpty();
+    } finally {
+      forget(Logger.ROOT_LOGGER_NAME, logged);
+      root.setLevel(level);
+    }
+  }
+
+  @Test
+  void no_input_whose_turn_could_not_begin_is_in_a_log() {
+    var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    var level = root.getLevel();
+    root.setLevel(Level.DEBUG);
+    var logged = listen(Logger.ROOT_LOGGER_NAME);
+    var rendered = new AtomicInteger();
+    try {
+      var harness =
+          started()
+              .harness(type.value())
+              .input(
+                  String.class,
+                  input -> {
+                    // The first rendering is the check made for the teller.
+                    if (rendered.incrementAndGet() > 1) {
+                      throw new IllegalStateException("cannot show " + input);
+                    }
+                    return List.of(new Block.Text(input));
+                  })
+              .instructions("You answer.")
+              .inference(model, OPTIONS)
+              .build();
+
+      assertThatThrownBy(() -> harness.tell(agent, "the-secret-input"))
+          .isInstanceOf(IllegalStateException.class);
+
+      assertThat(Harnesses.rowsWaiting(agent)).isZero();
+      assertThat(logged.list).isNotEmpty();
+      assertThat(List.copyOf(logged.list))
+          .filteredOn(event -> everything(event).contains("the-secret-input"))
+          .extracting(ILoggingEvent::getLoggerName)
+          .isEmpty();
+    } finally {
+      forget(Logger.ROOT_LOGGER_NAME, logged);
+      root.setLevel(level);
+    }
   }
 }

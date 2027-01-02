@@ -228,6 +228,50 @@ class LoggingTest {
   }
 
   @Test
+  void says_at_debug_why_a_tool_and_an_approver_failed() {
+    var level = root.getLevel();
+    root.setLevel(Level.DEBUG);
+    try {
+      var model =
+          new ScriptedModel(context ->
+              context.activeTurn().exchanges().isEmpty()
+                  ? Samples.calls(call("a", "look"), call("b", "pay"))
+                  : Samples.answer("done"));
+      var harness =
+          factory
+              .harness(Harnesses.freshType().value())
+              .input(String.class)
+              .instructions("You pay bills.")
+              .inference(model, OPTIONS)
+              .whenTurnEnds(turns)
+              .tools(
+                  tool(
+                      "look",
+                      it -> {
+                        throw new IllegalStateException("the disk is full");
+                      }),
+                  request -> Awaited.ready(ApprovalResult.approved()))
+              .tools(
+                  tool("pay", it -> ToolResult.of(it, "paid")),
+                  request -> {
+                    throw new IllegalStateException("the policy is gone");
+                  })
+              .build();
+
+      harness.tell(AgentId.random(), "pay it");
+      turns.atLeast(1);
+
+      assertThat(List.copyOf(logged.list))
+          .filteredOn(event -> event.getFormattedMessage().endsWith("an attempt failed"))
+          .extracting(LoggingTest::everythingIn)
+          .anyMatch(line -> line.contains("the disk is full"))
+          .anyMatch(line -> line.contains("the policy is gone"));
+    } finally {
+      root.setLevel(level);
+    }
+  }
+
+  @Test
   void does_not_quote_an_input_that_cannot_be_rendered() {
     var broken = new AtomicBoolean();
     var go = new CountDownLatch(1);

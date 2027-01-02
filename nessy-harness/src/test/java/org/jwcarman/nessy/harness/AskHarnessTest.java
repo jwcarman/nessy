@@ -292,7 +292,6 @@ class AskHarnessTest {
 
         assertThat(outcomesOwed()).isZero();
         assertThat(tasksSeen("report-turn")).isEqualTo(1);
-        assertThat(tasksSeen("deliver-outcome")).isZero();
       } finally {
         database.sql("DROP TRIGGER test_record_task ON pawl_task").update();
       }

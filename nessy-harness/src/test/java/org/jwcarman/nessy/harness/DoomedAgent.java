@@ -46,8 +46,8 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 /**
  * A process that is told two things and dies in the middle of the first: during a model call,
  * during a tool call, or just after a tool's result was saved. Or one that is asked something and
- * dies once its turn has ended, before the outcome is delivered, or while the handler has it.
- * Nothing is closed or rolled back: the process is halted.
+ * dies once its turn has ended, before the outcome is delivered, once it is handed over to be
+ * delivered, or while the handler has it. Nothing is closed or rolled back: the process is halted.
  */
 final class DoomedAgent {
 
@@ -68,6 +68,7 @@ final class DoomedAgent {
     A_TOOL_CALL,
     AFTER_A_RESULT,
     BEFORE_THE_DELIVERY,
+    AFTER_THE_HAND_OVER,
     THE_DELIVERY
   }
 
@@ -167,6 +168,48 @@ final class DoomedAgent {
         });
   }
 
+  /** How many deliveries of this agent's outcomes are waiting as tasks of their own. */
+  static int handedOver(JdbcClient database, AgentType type, AgentId agent) {
+    return database
+        .sql("SELECT count(*) FROM pawl_task WHERE state_machine = ? AND instance_id = ?")
+        .params(Deliveries.nameFor(type), agent.value().toString())
+        .query(Integer.class)
+        .single();
+  }
+
+  /**
+   * Asks one thing, and dies in the first commit after the one that saved the task that delivers,
+   * which comes before the handler: taking that task up is a commit of its own.
+   */
+  private static void askAndDieHandingOver(AgentType type, AgentId agent, DataSource dataSource)
+      throws InterruptedException {
+    var elsewhere =
+        JdbcClient.create(
+            new DriverManagerDataSource(
+                System.getenv(URL), System.getenv(USERNAME), System.getenv(PASSWORD)));
+    var transactions =
+        new DataSourceTransactionManager(dataSource) {
+          private static final long serialVersionUID = 1L;
+
+          @Override
+          protected void doCommit(DefaultTransactionStatus status) {
+            if (handedOver(elsewhere, type, agent) > 0) {
+              Runtime.getRuntime().halt(HALTED);
+            }
+            super.doCommit(status);
+          }
+        };
+    // It would say so, if it were called.
+    askAndStayAlive(
+        type,
+        agent,
+        HarnessFactory.of(dataSource, transactions, SHORT),
+        (to, outcome, delivery) -> {
+          System.out.println(KEY + delivery.key());
+          System.out.flush();
+        });
+  }
+
   /** Asks one thing, and dies in the handler, having said which delivery it was. */
   private static void askAndDieDelivering(AgentType type, AgentId agent, DataSource dataSource)
       throws InterruptedException {
@@ -225,6 +268,10 @@ final class DoomedAgent {
     dataSource.setPassword(System.getenv(PASSWORD));
     if (during == During.BEFORE_THE_DELIVERY) {
       askAndDie(type, agent, dataSource);
+      return;
+    }
+    if (during == During.AFTER_THE_HAND_OVER) {
+      askAndDieHandingOver(type, agent, dataSource);
       return;
     }
     if (during == During.THE_DELIVERY) {

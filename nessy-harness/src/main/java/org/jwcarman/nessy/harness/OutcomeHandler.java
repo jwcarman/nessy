@@ -22,6 +22,9 @@ package org.jwcarman.nessy.harness;
  * HarnessFactory#start} has been called, with no transaction of the harness's open. Once it
  * returns, the recipient is forgotten.
  *
+ * <p>A server calls at most ten handlers of one type of agent at once. One that hangs keeps the
+ * other outcomes waiting once ten do, and never holds up an agent.
+ *
  * <ul>
  *   <li>It can be called more than once for one outcome, as when a server dies before it could note
  *       that the outcome was delivered. {@link Delivery#key} is the same each time.

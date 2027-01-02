@@ -192,6 +192,24 @@ class CrashTest {
     }
 
     @Test
+    void once_its_outcome_was_handed_over_and_before_the_handler_ran_it_is_delivered_once() {
+      var output = kill(During.AFTER_THE_HAND_OVER);
+      assertThat(output.lines()).noneMatch(line -> line.startsWith(DoomedAgent.KEY));
+      assertThat(handedOver()).isEqualTo(1);
+
+      var outcomes = deliveries();
+
+      outcomes.of(DoomedAgent.ASKER);
+      await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
+      assertThat(outcomes.to(DoomedAgent.ASKER)).hasSize(1);
+      assertThat(model.shown).isEmpty();
+    }
+
+    private int handedOver() {
+      return DoomedAgent.handedOver(JdbcClient.create(Harnesses.dataSource()), type, agent);
+    }
+
+    @Test
     void while_the_handler_ran_it_is_called_again_with_the_same_key() {
       var output = kill(During.THE_DELIVERY);
 
