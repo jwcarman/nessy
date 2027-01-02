@@ -630,12 +630,14 @@ public sealed interface AgentState {
     /** Refuses before the order guard rather than after: there is nothing to be in order with. */
     @Override
     public AgentState apply(AgentEvent event) {
-      throw new IllegalStateException("a terminated agent accepts nothing further: " + event);
+      throw new IllegalStateException(
+          "a terminated agent accepts nothing further: " + event.getClass().getSimpleName());
     }
 
     @Override
     public AgentState accept(AgentEvent event) {
-      throw new IllegalStateException("a terminated agent accepts nothing further: " + event);
+      throw new IllegalStateException(
+          "a terminated agent accepts nothing further: " + event.getClass().getSimpleName());
     }
 
     @Override
@@ -643,7 +645,8 @@ public sealed interface AgentState {
       return switch (command) {
         case AgentCommand.StartTurn _, AgentCommand.Terminate _ ->
             throw new IllegalStateException(
-                "a terminated agent accepts nothing further: " + command);
+                "a terminated agent accepts nothing further: "
+                    + command.getClass().getSimpleName());
         default -> Decision.ignore();
       };
     }

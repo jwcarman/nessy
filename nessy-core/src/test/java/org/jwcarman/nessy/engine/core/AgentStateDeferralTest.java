@@ -659,10 +659,10 @@ class AgentStateDeferralTest {
       }
       assertThatThrownBy(() -> terminal.apply(approval))
           .isInstanceOf(IllegalStateException.class)
-          .hasMessage("a terminated agent accepts nothing further: " + approval);
+          .hasMessage("a terminated agent accepts nothing further: ApprovalDeferred");
       assertThatThrownBy(() -> terminal.apply(tool))
           .isInstanceOf(IllegalStateException.class)
-          .hasMessage("a terminated agent accepts nothing further: " + tool);
+          .hasMessage("a terminated agent accepts nothing further: ToolDeferred");
     }
   }
 

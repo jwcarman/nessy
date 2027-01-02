@@ -1419,6 +1419,22 @@ class AgentStateTest {
     }
 
     @Test
+    @DisplayName("a terminated agent names what it refuses, and quotes none of it")
+    void terminal_names_what_it_refuses() {
+      AgentState terminated = idle.applyAll(idle.execute(new AgentCommand.Terminate()).events());
+      AgentCommand.StartTurn startTurn =
+          new AgentCommand.StartTurn(MAIL, "Question", Instant.EPOCH, Instant.EPOCH);
+      AgentEvent event = idle.execute(new AgentCommand.Terminate()).events().getFirst();
+
+      assertThatThrownBy(() -> terminated.execute(startTurn))
+          .hasMessage("a terminated agent accepts nothing further: StartTurn");
+      assertThatThrownBy(() -> terminated.apply(event))
+          .hasMessage("a terminated agent accepts nothing further: Terminated");
+      assertThatThrownBy(() -> terminated.accept(event))
+          .hasMessage("a terminated agent accepts nothing further: Terminated");
+    }
+
+    @Test
     @DisplayName("a terminated agent refuses a second terminate, loudly")
     void terminal_refuses_terminate() {
       AgentState terminated = idle.applyAll(idle.execute(new AgentCommand.Terminate()).events());

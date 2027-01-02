@@ -287,9 +287,19 @@ class ProseWriterTest {
 
     @Test
     void because_the_call_failed() {
-      fails(
-          new InferenceResult.Failure(InferenceResult.Failure.Kind.TRANSIENT, SECRET, SPENT),
-          "the call for the summary failed: TRANSIENT");
+      Writing writer =
+          new ProseWriter(
+              new Scribe(
+                  new InferenceResult.Failure(
+                      InferenceResult.Failure.Kind.TRANSIENT, "overloaded", SPENT)),
+              OPTIONS);
+      var turns = List.of(past(SECRET, SECRET));
+
+      assertThatThrownBy(() -> writer.summarize(turns))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("the call for the summary failed: TRANSIENT: overloaded")
+          .hasMessageNotContaining(SECRET)
+          .hasNoCause();
     }
 
     @Test
@@ -328,5 +338,17 @@ class ProseWriterTest {
       assertThat(folded.text()).isEqualTo("a+b");
       assertThat(folded.usage()).isEqualTo(summary.usage());
     }
+  }
+
+  @Test
+  void says_why_the_vendor_failed() {
+    var failing =
+        new Scribe(
+            new InferenceResult.Failure(
+                InferenceResult.Failure.Kind.PERMANENT, "no such model: scribe", SPENT));
+    var writer = new ProseWriter(failing, OPTIONS);
+    var turns = List.of(past("One.", "1."));
+
+    assertThatThrownBy(() -> writer.summarize(turns)).hasMessageContaining("no such model: scribe");
   }
 }

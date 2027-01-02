@@ -34,8 +34,8 @@ import org.jwcarman.varve.InferenceResult;
  * call is something it reads rather than something it is expected to continue.
  *
  * <p>A summary that is cut off, refused or failed is an {@link IllegalStateException}, which says
- * which of these happened and quotes nothing. An answer always holds words, so a model that wrote
- * none is a failed call.
+ * which of these happened. It quotes nothing, except that a failed call also has the vendor's own
+ * reason. An answer always holds words, so a model that wrote none is a failed call.
  */
 final class ProseWriter implements Writing {
 
@@ -106,7 +106,8 @@ final class ProseWriter implements Writing {
       case InferenceResult.Refusal _ ->
           throw new IllegalStateException("the model refused to write the summary");
       case InferenceResult.Failure failure ->
-          throw new IllegalStateException("the call for the summary failed: " + failure.kind());
+          throw new IllegalStateException(
+              "the call for the summary failed: " + failure.kind() + ": " + failure.reason());
       case InferenceResult.ToolCalls _ ->
           throw new IllegalStateException(
               "the model asked for a tool instead of writing the summary");
