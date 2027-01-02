@@ -319,6 +319,7 @@ final class BuilderSteps {
         Class<F> factType, Customizer<FactsConfig<I, F>> facts) {
       Objects.requireNonNull(factType, "factType");
       Objects.requireNonNull(facts, "facts");
+      RecordFamily.facts(factType);
       Chosen<I, F> chosen = chosen(shownAs);
       facts.customize(new FactsConfig<>(chosen));
       return text -> new Settings<>(factory, type, inputType, factType, chosen.copy(), text);

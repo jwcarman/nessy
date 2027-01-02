@@ -73,7 +73,7 @@ class ToolContextsTest {
     try {
       Method found = Parameters.class.getMethod(method, type);
       var parameter = found.getParameters()[0];
-      return ToolContexts.resolver()
+      return ToolContexts.resolver((executable, family) -> {})
           .bind(ParameterInfo.of(parameter, 0, TypeRef.parameterType(parameter)));
     } catch (NoSuchMethodException e) {
       throw new IllegalStateException(e);
@@ -168,7 +168,9 @@ class ToolContextsTest {
     void refuses_when_the_tool_is_made() {
       var tool = new Bounded();
 
-      assertThatThrownBy(() -> AnnotatedTools.of(tool, c -> c.resolver(ToolContexts.resolver())))
+      assertThatThrownBy(() ->
+              AnnotatedTools.of(
+                  tool, c -> c.resolver(ToolContexts.resolver((executable, family) -> {}))))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("ToolContext");
     }

@@ -71,7 +71,8 @@ final class AfterTurnWork implements TaskHandler<AfterTurns.Task, AfterTurns.Com
     try {
       var events = history.apply(agentId).stream().map(Recorded::event).toList();
       summaries.afterTurn(new StoredPastTurns(type, agentId, TurnEvents.split(events), transcript));
-    } catch (Exception e) {
+    } catch (Exception | Error e) {
+      // An Error too: Pawl would log it with its message, which may quote the turn.
       LOG.debug("{}/{}: the work after a turn failed", type.value(), agentId.value(), e);
       throw new AgentTasks.Unquoted(e);
     }

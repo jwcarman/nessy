@@ -50,6 +50,7 @@ import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.backend.effect.AgentEffect;
 import org.jwcarman.nessy.backend.event.ActionRequest;
 import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.harness.Harnesses.CommittedCalls;
 import org.jwcarman.nessy.harness.Harnesses.Outcomes;
 import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.nessy.harness.Harnesses.Server;
@@ -104,6 +105,12 @@ class SubagentTest {
 
   private Server start(Timing timing) {
     var server = Harnesses.server(timing);
+    servers.add(server);
+    return server;
+  }
+
+  private Server start(CommittedCalls calls) {
+    var server = Harnesses.server(calls);
     servers.add(server);
     return server;
   }
@@ -344,7 +351,8 @@ class SubagentTest {
 
   @Test
   void a_call_that_is_tried_again_asks_once() {
-    var server = start();
+    var calls = new CommittedCalls();
+    var server = start(calls);
     var secondAttempt = gate();
     var child =
         fraud(
@@ -356,13 +364,12 @@ class SubagentTest {
     var model = relaying(ASK_A1);
     var harness = parent(server, model, child);
     var attempts = new AtomicInteger();
-    running(harness).subagentCalls().afterBegin =
-        () -> {
-          if (attempts.incrementAndGet() == 1) {
-            throw new IllegalStateException("the server went away");
-          }
-          secondAttempt.countDown();
-        };
+    calls.then(() -> {
+      if (attempts.incrementAndGet() == 1) {
+        throw new IllegalStateException("the server went away");
+      }
+      secondAttempt.countDown();
+    });
 
     var asked = ask(harness, agent, "A1");
 
@@ -611,10 +618,10 @@ class SubagentTest {
   @Test
   void a_quick_answer_does_not_warn_of_work_done_twice() {
     listenToTheLog();
-    var server = start();
+    var calls = new CommittedCalls();
+    var server = start(calls);
     var harness = parent(server, relaying(ASK_A1), fraud(server, _ -> Samples.answer(VERDICT)));
-    running(harness).subagentCalls().afterBegin =
-        () -> await().atMost(LIMIT).until(() -> openCalls() == 0);
+    calls.then(() -> await().atMost(LIMIT).until(() -> openCalls() == 0));
 
     answerOf(ask(harness, agent, "A1"));
     stop(server);
@@ -783,7 +790,8 @@ class SubagentTest {
 
   @Test
   void an_agent_that_was_asked_is_not_said_to_be_unasked() {
-    var server = start();
+    var calls = new CommittedCalls();
+    var server = start(calls);
     var never = gate();
     var child =
         fraud(
@@ -794,11 +802,10 @@ class SubagentTest {
             });
     var model = relaying(ASK_A1);
     var harness = parent(server, model, child);
-    running(harness).subagentCalls().afterBegin =
-        () -> {
-          await().atMost(LIMIT).until(() -> childCalls.get() == 1);
-          throw new IllegalStateException("the database went away");
-        };
+    calls.then(() -> {
+      await().atMost(LIMIT).until(() -> childCalls.get() == 1);
+      throw new IllegalStateException("the database went away");
+    });
 
     answerOf(ask(harness, agent, "A1"));
 

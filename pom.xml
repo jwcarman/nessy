@@ -126,8 +126,8 @@
     <migratory.version>0.2.0</migratory.version>
     <mimeo.version>0.1.0</mimeo.version>
     <jmustache.version>1.16</jmustache.version>
-    <!-- Substrate: the journals, mailboxes and notifiers under Odyssey and nessy-harness. A
-         snapshot, on the same terms as Odyssey above. -->
+    <!-- Substrate: the journals, mailboxes and notifiers under Odyssey. A snapshot, on the same
+         terms as Odyssey above. -->
     <substrate.version>0.13.0-SNAPSHOT</substrate.version>
     <!-- victools 5 returns tools.jackson ObjectNode, which is what we want now. The schema it
          produces is handed on as InputSchema, which is text, so which node type it builds

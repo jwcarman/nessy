@@ -172,7 +172,7 @@ public final class HarnessConfig {
     return copy;
   }
 
-  /** The model, and the options it is called with. */
+  /** The model, and the options it is called with. Given twice, the last one holds. */
   public HarnessConfig inference(InferenceProvider model, InferenceOptions settings) {
     this.provider = Objects.requireNonNull(model, "provider");
     this.options = Objects.requireNonNull(settings, "options");
@@ -381,7 +381,7 @@ public final class HarnessConfig {
 
   /**
    * How long a turn may go on. Unless told otherwise, the model must answer after 20 calls and the
-   * turn fails after 25.
+   * turn fails after 25. Given twice, the last one holds.
    */
   public HarnessConfig turnPolicy(TurnPolicy policy) {
     this.turnPolicy = Objects.requireNonNull(policy, "turnPolicy");

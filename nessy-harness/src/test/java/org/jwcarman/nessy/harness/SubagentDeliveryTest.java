@@ -54,6 +54,7 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.backend.event.AgentEvent;
+import org.jwcarman.nessy.harness.Harnesses.CommittedCalls;
 import org.jwcarman.nessy.harness.Harnesses.Server;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
@@ -110,6 +111,12 @@ class SubagentDeliveryTest {
 
   private Server start(Timing timing) {
     var server = Harnesses.server(timing);
+    servers.add(server);
+    return server;
+  }
+
+  private Server start(CommittedCalls calls) {
+    var server = Harnesses.server(calls);
     servers.add(server);
     return server;
   }
@@ -418,10 +425,10 @@ class SubagentDeliveryTest {
 
   @Test
   void an_outcome_that_comes_before_the_call_is_put_aside_still_finishes_it() {
-    var server = start();
+    var calls = new CommittedCalls();
+    var server = start(calls);
     var harness = parent(server, calling(ASK_A1), child(server, _ -> Samples.answer("clean")));
-    Harnesses.running(harness).subagentCalls().afterBegin =
-        () -> await().atMost(LIMIT).until(() -> openCalls() == 0 && owed() == 0);
+    calls.then(() -> await().atMost(LIMIT).until(() -> openCalls() == 0 && owed() == 0));
 
     harness.tell(agent, "one");
 

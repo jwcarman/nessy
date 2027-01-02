@@ -46,16 +46,16 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
 
   private final TurnPolicy policy;
   private final List<Duration> retryPauses;
-  private final Reports reports;
+  private final boolean summaries;
 
   /**
    * @param retryPauses how long to wait before a failed model call is made again: the first pause
    *     before the first retry of a turn, and so on. The last one serves for every retry after it.
    */
-  PawlCore(TurnPolicy policy, List<Duration> retryPauses, Reports reports) {
+  PawlCore(TurnPolicy policy, List<Duration> retryPauses, boolean summaries) {
     this.policy = Objects.requireNonNull(policy, "policy");
     this.retryPauses = List.copyOf(retryPauses);
-    this.reports = Objects.requireNonNull(reports, "reports");
+    this.summaries = summaries;
     if (this.retryPauses.isEmpty()) {
       throw new IllegalArgumentException("a pause to retry after is needed");
     }
@@ -91,10 +91,11 @@ final class PawlCore implements Decider<AgentState, AgentCommand, AgentEvent, Ag
     for (AgentEvent event : decided.events()) {
       if (TurnTrajectory.endingOf(event).isPresent()) {
         // Planned for every turn: this server may run the type as told and the turn still owe an
-        // outcome. A task of its own, so that a callback that keeps failing cannot hold it up.
+        // outcome. A task of its own, so that a delivery that keeps failing cannot hold up the next
+        // input.
         tasks.add(immediately(new AgentTask.DeliverOutcome(openTurn(state))));
         tasks.add(immediately(new AgentTask.TakeNext()));
-        if (reports.summaries()) {
+        if (summaries) {
           tasks.add(immediately(new AgentTask.AfterTurn()));
         }
       }

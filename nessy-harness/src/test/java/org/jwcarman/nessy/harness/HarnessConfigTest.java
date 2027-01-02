@@ -152,15 +152,9 @@ class HarnessConfigTest {
     @Test
     void of_a_family_that_is_not_sealed() {
       try (var factory = Harnesses.factory()) {
-        var settings =
-            factory
-                .harness(TYPE.value())
-                .input(String.class)
-                .facts(Runnable.class, Customizer.withDefaults())
-                .instructions("Hi.")
-                .inference(model, OPTIONS);
+        var builder = factory.harness(TYPE.value()).input(String.class);
 
-        assertThatThrownBy(settings::build)
+        assertThatThrownBy(() -> builder.facts(Runnable.class, Customizer.withDefaults()))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("not sealed");
       }

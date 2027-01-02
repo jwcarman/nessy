@@ -250,7 +250,8 @@ class KnowledgeTest {
   }
 
   private static ToolSource annotated(Object tools) {
-    return AnnotatedTools.of(tools, config -> config.resolver(ToolContexts.resolver()));
+    return AnnotatedTools.of(
+        tools, config -> config.resolver(ToolContexts.resolver((executable, family) -> {})));
   }
 
   private <F> TellHarness<String> harness(Class<F> facts, Object tools) {

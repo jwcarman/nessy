@@ -26,6 +26,7 @@ import static org.jwcarman.nessy.harness.Harnesses.QUICK;
 import static org.jwcarman.nessy.harness.Harnesses.call;
 import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 import static org.jwcarman.nessy.harness.Harnesses.echo;
+import static org.jwcarman.nessy.harness.StoredAgentWork.MAXIMUM_WAITING;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -41,6 +42,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -785,42 +787,43 @@ class AgentWorkTest {
   void only_the_oldest_waiting_approvals_are_listed_up_to_the_maximum() {
     var server = start();
     var harness = bills(server, payer(), person);
-    var agents = List.of(AgentId.random(), AgentId.random(), AgentId.random(), AgentId.random());
+    var agents = Stream.generate(AgentId::random).limit(MAXIMUM_WAITING + 1L).toList();
+    var jdbc = JdbcClient.create(Harnesses.anotherDataSource());
+    waitForAPerson(jdbc, harness, agents);
+    // Each was asked a second after the one before it.
     for (int i = 0; i < agents.size(); i++) {
-      harness.tell(agents.get(i), "pay it");
-      var count = i + 1;
-      await()
-          .atMost(LIMIT)
-          .until(() -> server.factory.work().waitingApprovals(type).size() == count);
+      jdbc.sql(
+              "UPDATE nessy_approval_task"
+                  + " SET asked_at = TIMESTAMPTZ '2020-01-01Z' + make_interval(secs => ?)"
+                  + " WHERE agent_id = ?")
+          .params(i, agents.get(i).value())
+          .update();
     }
-    var work = server.factory.workListingAtMost(2);
+    var work = server.factory.work();
 
     assertThat(work.waitingApprovals(type))
         .extracting(ApprovalRequest::agentId)
-        .containsExactly(agents.get(0), agents.get(1));
+        .containsExactlyElementsOf(agents.subList(0, MAXIMUM_WAITING));
     assertThat(work.waitingApprovals())
         .extracting(ApprovalRequest::agentId)
-        .containsExactly(agents.get(0), agents.get(1));
+        .containsExactlyElementsOf(agents.subList(0, MAXIMUM_WAITING));
 
     // One that cannot be read leaves room for the next.
-    JdbcClient.create(Harnesses.anotherDataSource())
-        .sql("UPDATE pawl_event SET body = decode('00', 'hex') WHERE instance_id = ?")
+    jdbc.sql("UPDATE pawl_event SET body = decode('00', 'hex') WHERE instance_id = ?")
         .param(agents.getFirst().value().toString())
         .update();
 
     assertThat(work.waitingApprovals(type))
         .extracting(ApprovalRequest::agentId)
-        .containsExactly(agents.get(1), agents.get(2));
+        .containsExactlyElementsOf(agents.subList(1, MAXIMUM_WAITING + 1));
   }
 
   @Test
   void approvals_asked_at_one_instant_are_paged_by_their_keys() {
     var server = start();
     var harness = bills(server, payer(), person);
-    List.of(AgentId.random(), AgentId.random(), AgentId.random(), AgentId.random())
-        .forEach(each -> harness.tell(each, "pay it"));
-    await().atMost(LIMIT).until(() -> server.factory.work().waitingApprovals(type).size() == 4);
     var jdbc = JdbcClient.create(Harnesses.anotherDataSource());
+    waitForAPerson(jdbc, harness, Stream.generate(AgentId::random).limit(4).toList());
     jdbc.sql("UPDATE nessy_approval_task SET asked_at = now() WHERE agent_type = ?")
         .param(type.value())
         .update();
@@ -831,7 +834,20 @@ class AgentWorkTest {
             .param(type.value())
             .query(java.util.UUID.class)
             .list();
-    // The whole first page cannot be read, so the second has to be found.
+    // Rows of calls that nobody waits for, which are not listed and whose keys sort first. With
+    // the two that cannot be read they fill the whole first page, so the second has to be found.
+    jdbc.sql(
+            """
+            INSERT INTO nessy_approval_task (agent_type, agent_id, idempotency_key, task_id,
+              evidence, put_off, asked_at, deadline)
+            SELECT agent_type, gen_random_uuid(),
+              ('00000000-0000-0000-0000-' || lpad(to_hex(n), 12, '0'))::uuid, gen_random_uuid(),
+              evidence, put_off, asked_at, deadline
+            FROM (SELECT * FROM nessy_approval_task WHERE agent_type = ? LIMIT 1) one,
+              generate_series(1, ?) n
+            """)
+        .params(type.value(), MAXIMUM_WAITING - 2)
+        .update();
     byKey
         .subList(0, 2)
         .forEach(broken ->
@@ -839,8 +855,21 @@ class AgentWorkTest {
                 .param(broken.toString())
                 .update());
 
-    assertThat(server.factory.workListingAtMost(2).waitingApprovals(type))
+    assertThat(server.factory.work().waitingApprovals(type))
         .extracting(request -> request.agentId().value())
         .containsExactlyInAnyOrder(byKey.get(2), byKey.get(3));
+  }
+
+  /** Tells each agent to pay, and waits until every approval has been put off. */
+  private void waitForAPerson(JdbcClient jdbc, TellHarness<String> harness, List<AgentId> agents) {
+    agents.forEach(each -> harness.tell(each, "pay it"));
+    await()
+        .atMost(LIMIT.multipliedBy(6))
+        .until(() ->
+            jdbc.sql("SELECT count(*) FROM nessy_approval_task WHERE agent_type = ? AND put_off")
+                    .param(type.value())
+                    .query(Integer.class)
+                    .single()
+                == agents.size());
   }
 }

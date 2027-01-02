@@ -18,12 +18,16 @@ package org.jwcarman.nessy.harness;
 import static org.awaitility.Awaitility.await;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import javax.sql.DataSource;
@@ -42,7 +46,9 @@ import org.jwcarman.varve.tool.Tool;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** What a test needs to run an agent on a real database. */
@@ -135,7 +141,12 @@ final class Harnesses {
     final HarnessFactory factory;
 
     private Server(Timing timing, boolean start) {
-      factory = HarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, timing);
+      this(Shared.DATA_SOURCE, Shared.TRANSACTIONS, timing, start);
+    }
+
+    private Server(
+        DataSource source, PlatformTransactionManager transactions, Timing timing, boolean start) {
+      factory = HarnessFactory.of(source, transactions, timing);
       if (start) {
         factory.start();
       }
@@ -153,6 +164,58 @@ final class Harnesses {
 
   static Server server() {
     return server(QUICK);
+  }
+
+  /** A server whose calls to subagents can be stopped just after they are saved. */
+  static Server server(CommittedCalls calls) {
+    return new Server(calls, new DataSourceTransactionManager(calls), QUICK, true);
+  }
+
+  /**
+   * The shared database, with something to run each time a call to a subagent has just been
+   * committed. What it throws comes out of the commit, as if the server had gone away between the
+   * commit and what follows it.
+   */
+  static final class CommittedCalls extends DelegatingDataSource {
+
+    private volatile Runnable then = () -> {};
+
+    CommittedCalls() {
+      super(Shared.DATA_SOURCE);
+    }
+
+    void then(Runnable after) {
+      then = after;
+    }
+
+    @Override
+    public Connection getConnection() throws SQLException {
+      return watching(super.getConnection());
+    }
+
+    private Connection watching(Connection connection) {
+      var asking = new AtomicBoolean();
+      return (Connection)
+          Proxy.newProxyInstance(
+              Connection.class.getClassLoader(),
+              new Class<?>[] {Connection.class},
+              (self, method, args) -> {
+                if (method.getName().equals("prepareStatement")
+                    && ((String) args[0]).contains("INSERT INTO nessy_subagent_call")) {
+                  asking.set(true);
+                }
+                Object result;
+                try {
+                  result = method.invoke(connection, args);
+                } catch (InvocationTargetException e) {
+                  throw e.getCause();
+                }
+                if (method.getName().equals("commit") && asking.getAndSet(false)) {
+                  then.run();
+                }
+                return result;
+              });
+    }
   }
 
   /** A server whose factory the test is to start. */

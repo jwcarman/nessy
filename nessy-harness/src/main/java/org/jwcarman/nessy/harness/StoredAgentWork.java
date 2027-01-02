@@ -65,19 +65,11 @@ final class StoredAgentWork implements AgentWork {
 
   private final Map<AgentType, RunningTellHarness<?>> harnesses;
 
-  private final int maximum;
-
   /**
    * @param harnesses those of the factory, as it makes them
    */
   StoredAgentWork(Map<AgentType, RunningTellHarness<?>> harnesses) {
-    this(harnesses, MAXIMUM_WAITING);
-  }
-
-  /** With another maximum for a list, so that a test can reach it with few approvals. */
-  StoredAgentWork(Map<AgentType, RunningTellHarness<?>> harnesses, int maximum) {
     this.harnesses = harnesses;
-    this.maximum = maximum;
   }
 
   /**
@@ -202,7 +194,7 @@ final class StoredAgentWork implements AgentWork {
   }
 
   private List<ApprovalRequest> oldest(Stream<ApprovalRequest> requests) {
-    return requests.sorted(OLDEST_FIRST).limit(maximum).toList();
+    return requests.sorted(OLDEST_FIRST).limit(MAXIMUM_WAITING).toList();
   }
 
   /**
@@ -214,8 +206,8 @@ final class StoredAgentWork implements AgentWork {
     List<ApprovalRequest> found = new ArrayList<>();
     Optional<ApprovalTasks.PutOff> after = Optional.empty();
     boolean more = true;
-    while (more && found.size() < maximum) {
-      var page = harness.approvals().putOff(now, after, maximum);
+    while (more && found.size() < MAXIMUM_WAITING) {
+      var page = harness.approvals().putOff(now, after, MAXIMUM_WAITING);
       page.stream()
           .collect(Collectors.groupingBy(ApprovalTasks.PutOff::agentId))
           .forEach((agentId, rows) ->
@@ -224,7 +216,7 @@ final class StoredAgentWork implements AgentWork {
                       harness,
                       agentId,
                       () -> harness.requests(agentId, harness.state(agentId), rows))));
-      more = page.size() == maximum;
+      more = page.size() == MAXIMUM_WAITING;
       after = page.stream().reduce((_, last) -> last);
     }
     return found;

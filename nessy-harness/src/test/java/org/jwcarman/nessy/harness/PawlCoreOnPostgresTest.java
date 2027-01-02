@@ -138,9 +138,7 @@ class PawlCoreOnPostgresTest {
               .states(AgentState.class, PawlCore::initial)
               .events(AgentEvent.class, PawlCore::apply)
               .tasks(AgentTask.class, handler)
-              .decider(
-                  new PawlCore(
-                      TurnPolicy.unbounded(), List.of(Duration.ofMillis(10)), Reports.NONE))
+              .decider(new PawlCore(TurnPolicy.unbounded(), List.of(Duration.ofMillis(10)), false))
               .build();
       pawl.start();
       machine.tell(id, Stories.start());

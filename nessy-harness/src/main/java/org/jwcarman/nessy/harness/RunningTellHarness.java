@@ -182,7 +182,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                 new PawlCore(
                     config.shared.chosenTurnPolicy(),
                     timing.retryPauses(),
-                    new Reports(config.shared.summaries != null)))
+                    config.shared.summaries != null))
             .build();
     started.complete(this);
   }

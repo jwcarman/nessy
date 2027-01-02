@@ -104,7 +104,7 @@ class PawlCoreTest {
             AgentEvent.class,
             AgentTask.class,
             Projection.of(PawlCore::initial, PawlCore::apply),
-            new PawlCore(policy, PAUSES, Reports.NONE));
+            new PawlCore(policy, PAUSES, false));
   }
 
   private static PawlFixture<AgentState, AgentCommand, AgentEvent> machine(Waiting handler) {
@@ -119,7 +119,7 @@ class PawlCoreTest {
                 .states(AgentState.class, PawlCore::initial)
                 .events(AgentEvent.class, PawlCore::apply)
                 .tasks(AgentTask.class, handler)
-                .decider(new PawlCore(policy, PAUSES, Reports.NONE))
+                .decider(new PawlCore(policy, PAUSES, false))
                 .build());
   }
 
@@ -179,7 +179,7 @@ class PawlCoreTest {
       List<Duration> none = List.of();
       TurnPolicy policy = TurnPolicy.unbounded();
 
-      assertThatThrownBy(() -> new PawlCore(policy, none, Reports.NONE))
+      assertThatThrownBy(() -> new PawlCore(policy, none, false))
           .isInstanceOf(IllegalArgumentException.class);
     }
   }
@@ -286,7 +286,7 @@ class PawlCoreTest {
 
     @Test
     void waits_longer_each_time_and_then_as_long_as_the_last_time() {
-      var core = new PawlCore(TurnPolicy.unbounded(), PAUSES, Reports.NONE);
+      var core = new PawlCore(TurnPolicy.unbounded(), PAUSES, false);
       AgentState state = inferring();
 
       for (Duration pause : List.of(SOON, LATER, LATER)) {
@@ -381,7 +381,7 @@ class PawlCoreTest {
   class A_turn_that_owes_an_outcome {
 
     private void delivers(TurnPolicy policy, AgentState state, AgentCommand ending) {
-      var core = new PawlCore(policy, PAUSES, Reports.NONE);
+      var core = new PawlCore(policy, PAUSES, false);
 
       var decision = core.decide(state, ending, NOW);
 
@@ -417,7 +417,7 @@ class PawlCoreTest {
     @Test
     void that_its_policy_stops_delivers_its_outcome_before_the_next_input_is_taken() {
       TurnPolicy stopping = (stats, now) -> new TurnDecision.FailTurn("enough");
-      var core = new PawlCore(stopping, PAUSES, Reports.NONE);
+      var core = new PawlCore(stopping, PAUSES, false);
       var state =
           inferring().applyAll(core.decide(inferring(), Stories.askingForCalls(), NOW).events());
       state = state.applyAll(core.decide(state, Stories.deny(PAY), NOW).events());
@@ -430,17 +430,17 @@ class PawlCoreTest {
   class A_turn_of_an_agent_with_summaries {
 
     private static final AgentTask AFTER = new AgentTask.AfterTurn();
-    private static final Reports SUMMARIZED = new Reports(true);
+    private static final boolean SUMMARIZED = true;
 
     private static List<AgentTask> planned(
-        TurnPolicy policy, Reports reports, AgentState state, AgentCommand command) {
-      return new PawlCore(policy, PAUSES, reports)
+        TurnPolicy policy, boolean summaries, AgentState state, AgentCommand command) {
+      return new PawlCore(policy, PAUSES, summaries)
           .decide(state, command, NOW).tasks().stream().map(Decision.Planned::task).toList();
     }
 
     private static void works(TurnPolicy policy, AgentState state, AgentCommand ending) {
       assertThat(planned(policy, SUMMARIZED, state, ending)).containsExactly(DELIVER, NEXT, AFTER);
-      assertThat(planned(policy, Reports.NONE, state, ending)).containsExactly(DELIVER, NEXT);
+      assertThat(planned(policy, false, state, ending)).containsExactly(DELIVER, NEXT);
     }
 
     private static void works(AgentCommand ending) {
@@ -561,7 +561,7 @@ class PawlCoreTest {
   class A_request_that_repeats_itself {
 
     private void isTurnedAway(ActionRequest first, ActionRequest second) {
-      var core = new PawlCore(TurnPolicy.unbounded(), PAUSES, Reports.NONE);
+      var core = new PawlCore(TurnPolicy.unbounded(), PAUSES, false);
       var state = inferring();
       var command =
           Stories.heard(
@@ -592,7 +592,7 @@ class PawlCoreTest {
 
     @Test
     void are_none_when_nothing_happened() {
-      var core = new PawlCore(TurnPolicy.unbounded(), PAUSES, Reports.NONE);
+      var core = new PawlCore(TurnPolicy.unbounded(), PAUSES, false);
 
       var decision = core.decide(AgentState.idle(Seq.NONE), Stories.answering(), NOW);
 

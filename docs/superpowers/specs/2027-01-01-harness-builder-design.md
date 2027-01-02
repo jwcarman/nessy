@@ -358,7 +358,9 @@ A feature is one object that gives a harness everything an optional module needs
 `Customizer<HarnessConfig>`.
 
 ```java
-factory.feature(NotebookTools.feature(notebook));   // every agent, subagents too
+factory.feature(c -> NotebookTools                   // every agent, subagents too
+    .feature(new JdbcNotebook(dataSource, c.agentType(), codecs))   // one notebook for each type
+    .customize(c));
 
 factory.harness("chat")
     ...

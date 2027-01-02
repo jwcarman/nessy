@@ -36,6 +36,9 @@ public interface TellHarness<I> {
    * nothing is saved. Otherwise the input is accepted, and if it cannot be rendered or made into
    * facts when its turn comes, it stays at the front and those behind it wait.
    *
+   * <p>An application that tells several agents in one transaction does so in a fixed order, such
+   * as that of their ids, or the database may end one of two such transactions.
+   *
    * @throws IllegalArgumentException if the renderer makes nothing of the input
    * @throws IllegalStateException if the caller's transaction is at another isolation level
    */

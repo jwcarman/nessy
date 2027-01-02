@@ -38,9 +38,11 @@ public final class FactsConfig<I, F> {
    *
    * <p>The facts of an input cannot be made if this throws, if a fact does not read back equal to
    * what is written, or if a stored fact that is needed cannot be read. If the agent is idle with
-   * nothing waiting, {@link TellHarness#tell} then throws that exception and nothing is saved.
-   * Otherwise {@code tell} accepts the input, and when its turn comes it stays at the front with
-   * those behind it waiting.
+   * nothing waiting, {@link TellHarness#tell} or {@link AskHarness#ask} then throws that exception
+   * and nothing is saved. Otherwise the input is accepted. If its facts cannot be made when its
+   * turn comes, a told input stays at the front with those behind it waiting, and an asked one ends
+   * its turn as failed and the agent goes on. A failure that may not happen next time, such as the
+   * database's, leaves either at the front to be tried again.
    *
    * <p>The last one given is used.
    */

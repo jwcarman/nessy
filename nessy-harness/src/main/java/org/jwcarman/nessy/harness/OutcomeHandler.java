@@ -34,8 +34,8 @@ package org.jwcarman.nessy.harness;
  *       the recipient is kept.
  * </ul>
  *
- * @param <R> what an ask names as who hears, which is saved as plain JSON and so holds no password
- *     or token
+ * @param <R> what an ask names as who hears, which is saved as plain JSON unless encryption is set,
+ *     and so holds no password or token
  * @param <O> what the agents answer
  */
 @FunctionalInterface

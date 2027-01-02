@@ -212,7 +212,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     var agentId = agent(context);
     try {
       return attempt(agentId, task, context);
-    } catch (Exception e) {
+    } catch (Exception | Error e) {
+      // An Error too: Pawl would log it with its message, which may quote the input.
       var unquoted = e instanceof Unquoted already ? already : new Unquoted(e);
       LOG.debug(
           "{}/{}: an attempt failed",

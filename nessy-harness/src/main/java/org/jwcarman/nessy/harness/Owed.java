@@ -123,11 +123,10 @@ final class Owed {
         .optional();
   }
 
-  boolean remove(AgentId agentId, TurnId turn) {
-    return jdbc.sql("DELETE FROM nessy_owed WHERE agent_type = ? AND agent_id = ? AND turn = ?")
-            .params(type.value(), agentId.value(), turn.value())
-            .update()
-        > 0;
+  void remove(AgentId agentId, TurnId turn) {
+    jdbc.sql("DELETE FROM nessy_owed WHERE agent_type = ? AND agent_id = ? AND turn = ?")
+        .params(type.value(), agentId.value(), turn.value())
+        .update();
   }
 
   /** How many outcomes that the application is to be handed are still owed, or to be owed. */

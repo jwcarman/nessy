@@ -41,6 +41,9 @@ public interface HistoryContributor {
    * size, whether it never did or has stopped, turns are counted instead: past 40, the newest 20
    * are shown.
    *
+   * <p>What the state and memory sections show counts toward the cap too, so a large section that
+   * comes and goes makes the past be cut more often.
+   *
    * @param tokens the cap, which is more than zero
    */
   static HistoryContributor capped(int tokens) {

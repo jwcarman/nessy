@@ -52,9 +52,6 @@ final class SubagentCalls {
   private final Map<String, RunningSubagentHarness<?, ?>> subagents;
   private final Function<AgentId, AgentState> states;
 
-  /** Run after a call has been asked and saved. */
-  volatile Runnable afterBegin = () -> {};
-
   SubagentCalls(
       JdbcTemplate operations,
       AgentType type,
@@ -108,8 +105,7 @@ final class SubagentCalls {
                   .update();
           if (added == 1) {
             // Giving up takes no backlog lock. The insert waits for one that is removing the row,
-            // and
-            // the call may be over by now.
+            // and the call may be over by now.
             if (!isWaitedFor(agentId, effect)) {
               status.setRollbackOnly();
               return null;
@@ -131,7 +127,6 @@ final class SubagentCalls {
     if (failed instanceof RuntimeException e) {
       throw e;
     }
-    afterBegin.run();
   }
 
   private boolean isWaitedFor(AgentId agentId, AgentEffect.CallTool effect) {

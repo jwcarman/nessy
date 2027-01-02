@@ -39,12 +39,7 @@ final class ToolContexts {
    * <p>Making a tool with a parameter of another kind of {@code ToolContext} throws {@link
    * IllegalArgumentException}. Asking for a context outside a call, or for another family than the
    * harness has, throws {@link IllegalStateException}.
-   */
-  static ParameterResolver<Object> resolver() {
-    return resolver((method, family) -> {});
-  }
-
-  /**
+   *
    * @param named told of each method that names a family of facts, and the family, as its tool is
    *     made
    */
