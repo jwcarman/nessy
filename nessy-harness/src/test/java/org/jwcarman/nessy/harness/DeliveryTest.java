@@ -51,6 +51,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.engine.core.AgentState;
@@ -849,5 +850,142 @@ class DeliveryTest {
       forget(Logger.ROOT_LOGGER_NAME, logged);
       root.setLevel(level);
     }
+  }
+
+  /** As when a server dies once the outcome was handed over and before that task was done. */
+  @Test
+  void an_outcome_handed_over_again_while_its_handler_runs_is_not_delivered_from_two_places() {
+    var held = gate();
+    var entered = new CountDownLatch(1);
+    var calls = new AtomicInteger();
+    var harness =
+        asked(
+            started(),
+            (recipient, outcome, delivery) -> {
+              calls.incrementAndGet();
+              entered.countDown();
+              pass(held);
+              outcomes.deliver(recipient, outcome, delivery);
+            });
+    var recipient = ask(harness, agent, "one");
+    pass(entered);
+    await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 1);
+    var database = JdbcClient.create(Harnesses.anotherDataSource());
+    var turn =
+        new TurnId(
+            database
+                .sql("SELECT turn FROM nessy_owed WHERE agent_type = ?")
+                .param(type.value())
+                .query(Long.class)
+                .single());
+    var again = UUID.randomUUID();
+    int added =
+        database
+            .sql(
+                """
+                INSERT INTO pawl_task
+                  (id, state_machine, instance_id, position, body, max_attempts,
+                   attempt_timeout_ms, backoff_ms, backoff_multiplier, max_backoff_ms, created_at,
+                   first_due_at, deadline, status, attempts_made, actionable_at)
+                SELECT ?, ?, instance_id, position, ?, 100,
+                   attempt_timeout_ms, backoff_ms, backoff_multiplier, max_backoff_ms, created_at,
+                   first_due_at, now() + interval '2 days', 'PENDING', 0, now()
+                FROM pawl_task WHERE instance_id = ?
+                """)
+            .params(
+                again,
+                type.value(),
+                StoredJson.CODECS
+                    .create(AgentTask.class)
+                    .encode(new AgentTask.DeliverOutcome(turn)),
+                agent.value().toString())
+            .update();
+    assertThat(added).isEqualTo(1);
+
+    await()
+        .atMost(LIMIT)
+        .until(() ->
+            database
+                    .sql("SELECT count(*) FROM pawl_task WHERE id = ?")
+                    .param(again)
+                    .query(Integer.class)
+                    .single()
+                == 0);
+
+    assertThat(Harnesses.openTasks(agent)).isEqualTo(1);
+    held.countDown();
+    outcomes.of(recipient);
+    awaitNothingLeft(agent);
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void an_agent_takes_its_next_input_while_many_handlers_hang() {
+    var held = gate();
+    var entered = new CountDownLatch(10);
+    var harness =
+        asked(
+            started(),
+            (recipient, outcome, delivery) -> {
+              entered.countDown();
+              pass(held);
+            });
+    for (int i = 0; i < 10; i++) {
+      harness.ask(AgentId.random(), "slow " + i, Ref.fresh());
+    }
+    pass(entered);
+    assertThat(entered.getCount()).isZero();
+
+    harness.ask(agent, "next", Ref.fresh());
+    harness.ask(agent, "and the next", Ref.fresh());
+
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .until(
+            () -> model.shown.stream().anyMatch(context -> said(context).equals("and the next")));
+  }
+
+  /** The task that hands over is done only once what it handed over is saved. */
+  @Test
+  void an_outcome_whose_hand_over_cannot_be_saved_is_handed_over_later() {
+    var database = JdbcClient.create(Harnesses.anotherDataSource());
+    var name = "test_refuse_" + agent.value().toString().replace('-', '_');
+    database
+        .sql(
+            """
+            CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'no room'; END $$
+            """
+                .formatted(name))
+        .update();
+    database
+        .sql(
+            """
+            CREATE TRIGGER %1$s BEFORE INSERT ON pawl_task FOR EACH ROW
+            WHEN (NEW.state_machine = '%2$s') EXECUTE FUNCTION %1$s()
+            """
+                .formatted(name, Deliveries.nameFor(type)))
+        .update();
+    var logged = listen(Logger.ROOT_LOGGER_NAME);
+    Ref recipient;
+    try {
+      recipient = ask(asked(started(), outcomes), agent, "one");
+      await()
+          .atMost(LIMIT)
+          .until(() ->
+              List.copyOf(logged.list).stream()
+                  .anyMatch(event ->
+                      event.getFormattedMessage().contains(agent.value().toString())
+                          && event.getFormattedMessage().contains("trying again")));
+      assertThat(outcomes.all).isEmpty();
+      assertThat(Harnesses.openTasks(agent)).isPositive();
+    } finally {
+      forget(Logger.ROOT_LOGGER_NAME, logged);
+      database.sql("DROP FUNCTION " + name + " CASCADE").update();
+    }
+
+    outcomes.of(recipient);
+    awaitNothingLeft(agent);
+    assertThat(outcomes.all).hasSize(1);
   }
 }

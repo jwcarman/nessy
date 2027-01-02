@@ -123,38 +123,50 @@ final class SubagentCalls {
    */
   void begin(AgentId agentId, AgentEffect.CallTool effect, String taskId, Runnable ask) {
     var key = effect.idempotencyKey().value();
-    transactions.executeWithoutResult(status -> {
-      backlog.lock(agentId);
-      // A late attempt could otherwise ask again, once the call is finished and its row gone.
-      if (!isWaitedFor(agentId, effect)) {
-        return;
-      }
-      int added =
-          jdbc.sql(
-                  """
-                  INSERT INTO nessy_subagent_call (idempotency_key, agent_type, agent_id, task_id,
-                    turn, request_seq, call_id) VALUES (?, ?, ?, ?, ?, ?, ?)
-                  ON CONFLICT DO NOTHING
-                  """)
-              .params(
-                  key,
-                  type.value(),
-                  agentId.value(),
-                  UUID.fromString(taskId),
-                  effect.turn().value(),
-                  effect.requestSeq().value(),
-                  effect.callId().value())
-              .update();
-      if (added == 1) {
-        // Giving up takes no backlog lock. The insert waits for one that is removing the row, and
-        // the call may be over by now.
-        if (!isWaitedFor(agentId, effect)) {
-          status.setRollbackOnly();
-          return;
-        }
-        ask.run();
-      }
-    });
+    var failed =
+        transactions.<RuntimeException>execute(status -> {
+          backlog.lock(agentId);
+          // A late attempt could otherwise ask again, once the call is finished and its row gone.
+          if (!isWaitedFor(agentId, effect)) {
+            return null;
+          }
+          int added =
+              jdbc.sql(
+                      """
+                      INSERT INTO nessy_subagent_call (idempotency_key, agent_type, agent_id, task_id,
+                        turn, request_seq, call_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT DO NOTHING
+                      """)
+                  .params(
+                      key,
+                      type.value(),
+                      agentId.value(),
+                      UUID.fromString(taskId),
+                      effect.turn().value(),
+                      effect.requestSeq().value(),
+                      effect.callId().value())
+                  .update();
+          if (added == 1) {
+            // Giving up takes no backlog lock. The insert waits for one that is removing the row,
+            // and
+            // the call may be over by now.
+            if (!isWaitedFor(agentId, effect)) {
+              status.setRollbackOnly();
+              return null;
+            }
+            try {
+              ask.run();
+            } catch (RuntimeException e) {
+              status.setRollbackOnly();
+              return e;
+            }
+          }
+          return null;
+        });
+    // Thrown out here, as Spring logs what is thrown inside, and it may quote the input.
+    if (failed != null) {
+      throw failed;
+    }
     afterBegin.run();
   }
 

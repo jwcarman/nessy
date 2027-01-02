@@ -63,7 +63,8 @@ public interface HarnessBuilder {
      *
      * <p>Facts are saved with Jackson's type names, so the interface says {@code @JsonTypeInfo(use
      * = Id.NAME, property = "type")} and names each record, with {@code @JsonSubTypes} or
-     * {@code @JsonTypeName}. A record can then be renamed or moved, as long as its name stays.
+     * {@code @JsonTypeName}. {@code @JsonSubTypes}, where it is used, lists every record. A record
+     * can then be renamed or moved, as long as its name stays.
      *
      * @param type the family of facts: a sealed interface of records
      * @param facts how facts are found in an input, and how they are shown

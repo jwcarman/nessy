@@ -198,7 +198,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
    * result, or a recipient. So only the kind of failure and where it happened goes on, and for a
    * record that cannot be read, what {@link RecordFamily.UnreadableRecord} says of it. At DEBUG, a
    * model call, an approval and a tool call are logged with their messages and causes. The rest are
-   * logged as they go on, since their failures could quote a recipient or an input.
+   * logged as they go on, since their failures could quote a recipient or an input, and so is a
+   * call to a subagent, whose question is its input.
    */
   @Override
   public TaskOutcome<AgentCommand> perform(AgentTask task, TaskContext context) {
@@ -211,9 +212,16 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
           "{}/{}: an attempt failed",
           type.value(),
           agentId.value(),
-          task instanceof AgentTask.Perform ? e : unquoted);
+          mayBeLogged(task) ? e : unquoted);
       throw unquoted;
     }
+  }
+
+  /** Whether a failure of this task may be logged with what it says. */
+  private boolean mayBeLogged(AgentTask task) {
+    return task instanceof AgentTask.Perform(var effect)
+        && !(effect instanceof AgentEffect.CallTool call
+            && subagents.find(call.toolName().value()).isPresent());
   }
 
   private TaskOutcome<AgentCommand> attempt(AgentId agentId, AgentTask task, TaskContext context) {

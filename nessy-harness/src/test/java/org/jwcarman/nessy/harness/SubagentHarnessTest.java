@@ -23,6 +23,11 @@ import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import static org.jwcarman.nessy.harness.Harnesses.QUICK;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.sql.SQLException;
@@ -60,6 +65,7 @@ import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.InferenceResult.Failure.Kind;
 import org.jwcarman.varve.Section;
 import org.jwcarman.varve.ToolResult;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** An agent that another agent calls, and how its answer gets back to the call. */
@@ -660,5 +666,54 @@ class SubagentHarnessTest {
     assertThatThrownBy(subagent::build).hasMessageContaining("no answer shape");
 
     assertThatCode(settings::build).doesNotThrowAnyException();
+  }
+
+  @Test
+  void no_input_of_a_subagent_that_could_not_be_rendered_is_in_a_log() {
+    var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    var level = root.getLevel();
+    var logged = new ListAppender<ILoggingEvent>();
+    logged.start();
+    root.addAppender(logged);
+    root.setLevel(Level.DEBUG);
+    try {
+      var server = start();
+      var child =
+          server
+              .factory
+              .harness(childType.value())
+              .input(
+                  Check.class,
+                  input -> {
+                    throw new IllegalStateException("cannot show " + input.order());
+                  })
+              .instructions("You check for fraud.")
+              .inference(new ScriptedModel(_ -> Samples.answer("clean")), OPTIONS)
+              .answer(String.class)
+              .subagent("check_fraud", "Checks an order for fraud.")
+              .build();
+      parent(server, calling(check("f", "the-secret-order")), child).tell(agent, "one");
+      turns.atLeast(1);
+
+      assertThat(logged.list).isNotEmpty();
+      assertThat(List.copyOf(logged.list))
+          .filteredOn(event -> everything(event).contains("cannot show the-secret-order"))
+          .extracting(ILoggingEvent::getLoggerName)
+          .isEmpty();
+    } finally {
+      root.detachAppender(logged);
+      root.setLevel(level);
+    }
+  }
+
+  /** Everything an event would print. */
+  private static String everything(ILoggingEvent event) {
+    var text = new StringBuilder(event.getFormattedMessage());
+    for (IThrowableProxy thrown = event.getThrowableProxy();
+        thrown != null;
+        thrown = thrown.getCause()) {
+      text.append(' ').append(thrown.getMessage());
+    }
+    return text.toString();
   }
 }

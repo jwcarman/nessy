@@ -209,15 +209,6 @@ class RecordFamilyTest {
     }
 
     @Test
-    void a_body_with_an_unknown_property_is_unreadable() {
-      byte[] body = "{\"reason\":\"damaged\",\"why\":\"hush\"}".getBytes(UTF_8);
-
-      assertThatThrownBy(() -> family.read(body))
-          .isInstanceOf(RecordFamily.UnreadableRecord.class)
-          .hasMessageNotContaining("hush");
-    }
-
-    @Test
     void a_body_that_lacks_a_component_is_unreadable() {
       var noted = RecordFamily.facts(Noted.class);
       byte[] body = "{\"type\":\"note\",\"text\":\"late\"}".getBytes(UTF_8);
@@ -404,6 +395,72 @@ class RecordFamilyTest {
     void is_refused_if_a_component_is_saved_where_the_name_is() {
       refused(Clashing.class, "Clashing$One", "type");
       refused(RenamedClash.class, "RenamedClash$One", "type");
+    }
+  }
+
+  /** One record is named by the interface, and the other names itself. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  @JsonSubTypes(@JsonSubTypes.Type(value = Mixed.Listed.class, name = "listed"))
+  sealed interface Mixed {
+    record Listed(int number) implements Mixed {}
+
+    @JsonTypeName("itself")
+    record Itself(int number) implements Mixed {}
+  }
+
+  /** Listed without a name by the interface, and named by itself. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  @JsonSubTypes(@JsonSubTypes.Type(value = ListedBare.Itself.class))
+  sealed interface ListedBare {
+    @JsonTypeName("itself")
+    record Itself(int number) implements ListedBare {}
+  }
+
+  @Nested
+  class A_family_named_in_both_ways {
+
+    @Test
+    void is_refused_if_the_list_leaves_a_record_out() {
+      assertThatThrownBy(() -> RecordFamily.facts(Mixed.class))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContainingAll("Mixed$Itself", "@JsonSubTypes", "add it there");
+      assertThatThrownBy(() -> RecordFamily.recipients(Mixed.class))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContainingAll("Mixed$Itself", "@JsonSubTypes", "add it there");
+    }
+
+    @Test
+    void reads_back_a_record_that_is_listed_without_a_name_and_names_itself() {
+      var family = RecordFamily.recipients(ListedBare.class);
+      var value = new ListedBare.Itself(2);
+
+      byte[] body = family.write(value);
+
+      assertThat(new String(body, UTF_8)).isEqualTo("{\"type\":\"itself\",\"number\":2}");
+      assertThat(family.read(body)).isEqualTo(value);
+    }
+  }
+
+  @Nested
+  class A_body_read_strictly {
+
+    private final RecordFamily<ReturnFact> family = RecordFamily.facts(ReturnFact.class);
+
+    @Test
+    void may_have_no_property_that_its_record_has_not() {
+      byte[] body =
+          "{\"type\":\"reason-given\",\"reason\":\"damaged\",\"why\":\"hush\"}".getBytes(UTF_8);
+
+      assertThatThrownBy(() -> family.read(body))
+          .isInstanceOf(RecordFamily.UnreadableRecord.class)
+          .hasMessageNotContaining("hush");
+    }
+
+    @Test
+    void must_say_its_name() {
+      byte[] body = "{\"reason\":\"damaged\"}".getBytes(UTF_8);
+
+      assertThatThrownBy(() -> family.read(body)).isInstanceOf(RecordFamily.UnreadableRecord.class);
     }
   }
 }

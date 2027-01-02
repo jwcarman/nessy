@@ -45,8 +45,9 @@ public interface AskHarness<I, O, R> {
    * plain JSON, as inputs are, so it should hold an address or an id, and never a password or a
    * token. A record needs no annotation. A sealed interface says {@code @JsonTypeInfo(use =
    * Id.NAME, property = "type")} and names each record, with {@code @JsonSubTypes} or
-   * {@code @JsonTypeName}: a record can then be renamed or moved, but after its name is changed,
-   * what is waiting cannot be read until a harness that knows the old name takes it up.
+   * {@code @JsonTypeName}. {@code @JsonSubTypes}, where it is used, lists every record. A record
+   * can then be renamed or moved, but after its name is changed, what is waiting cannot be read
+   * until a harness that knows the old name takes it up.
    *
    * <p>The input is rendered now, and if that fails, this throws and nothing is saved. Its facts
    * ({@link FactsConfig#fromInput}) are made when its turn starts. If the agent is idle with

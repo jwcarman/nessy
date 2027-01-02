@@ -97,8 +97,9 @@ final class StoredJson {
    *
    * @param type a sealed interface that permits only records
    * @throws IllegalArgumentException if the interface does not say that its records are told apart
-   *     by name, has a default record, leaves a record without a name, gives two records one name,
-   *     or if a record has a component called as the property that holds the name
+   *     by name, has a default record, has {@code @JsonSubTypes} that leaves a record out, leaves a
+   *     record without a name, gives two records one name, or if a record has a component called as
+   *     the property that holds the name
    */
   static <F> Codec<F> namedRecords(Class<F> type) {
     var info = type.getAnnotation(JsonTypeInfo.class);
@@ -116,8 +117,18 @@ final class StoredJson {
     }
     var property =
         info.property().isEmpty() ? info.use().getDefaultPropertyName() : info.property();
+    var listed = type.getAnnotation(JsonSubTypes.class);
     var named = new HashMap<String, Class<?>>();
     for (Class<?> record : type.getPermittedSubclasses()) {
+      // Jackson looks no further than the list, so a record left out of it could not be saved.
+      if (listed != null
+          && Arrays.stream(listed.value()).noneMatch(entry -> entry.value() == record)) {
+        throw new IllegalArgumentException(
+            record.getName()
+                + " is not listed in @JsonSubTypes on "
+                + type.getSimpleName()
+                + ": add it there");
+      }
       var names = names(type, record);
       if (names.isEmpty()) {
         throw new IllegalArgumentException(
