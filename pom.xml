@@ -142,8 +142,8 @@
     <!-- The line Boot manages. micrometer-tracing below moves with it, so that everything resolves
          one micrometer-observation. -->
     <micrometer.version>1.18.1</micrometer.version>
-    <!-- Micrometer Tracing (agentic-o11y spec §4): the bridge from a Micrometer Observation to a
-         real OpenTelemetry span, application-side only — nessy-agent never depends on this. -->
+    <!-- Micrometer Tracing turns a Micrometer Observation into a span. It is optional wherever it is
+         used: nessy-harness needs it only for NessyTracing. -->
     <micrometer-tracing.version>1.8.1</micrometer-tracing.version>
     <!-- Browser libraries as WebJars, application-side only (chat-web example). The example
          carries webjars-locator-lite, so its page loads them by versionless paths

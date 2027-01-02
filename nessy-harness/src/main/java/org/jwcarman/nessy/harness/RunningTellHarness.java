@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -111,7 +112,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       TransactionTemplate transactions,
       Function<Function<AgentId, AgentState>, SubagentCalls> subagents,
       Function<Function<AgentId, List<AgentEvent>>, BiConsumer<AgentId, TurnId>> outcomes,
-      boolean begun) {
+      boolean begun,
+      ObservationRegistry observations) {
     this.type = type;
     this.inputType = inputType;
     this.codec = StoredJson.CODECS.create(inputType);
@@ -179,7 +181,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                                     id.value().toString(), new AfterTurns.Command.TurnEnded())),
                         deliverOutcome),
                     audience,
-                    transactions))
+                    transactions,
+                    observations))
             .decider(
                 new PawlCore(
                     config.shared.chosenTurnPolicy(),

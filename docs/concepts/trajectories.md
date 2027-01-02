@@ -317,8 +317,11 @@ mining, or something else. The stored structure supports all of them.
 
 ## On the trace
 
-The harness puts no trajectory attributes on spans yet, and records no
-traces of its own. The table is where to ask about turns, one or many.
+The span of a turn has `nessy.trajectory.hash`,
+`nessy.trajectory.version`, `nessy.trajectory.novel`, `nessy.turn.outcome`
+and `nessy.turn.rounds`, once `NessyTracing` is registered. See
+[Observability](../guides/observability.md#the-span-of-a-turn). No metric
+has a fingerprint or a label. The table is where to ask about many turns.
 
 ## Novelty
 
@@ -624,5 +627,5 @@ versions means nothing, so always filter on `trajectory_version`.
 
 - [Turns](turns.md) for what a turn is and how it ends.
 - [Outcomes](outcomes.md) for what a caller gets back.
-- [Observability](../guides/observability.md) for traces and metrics, and where trajectories sit beside them.
+- [Observability](../guides/observability.md) for the metrics and the span of each turn.
 - [Storage](storage.md) for the tables the rest of an agent lives in.

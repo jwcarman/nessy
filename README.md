@@ -221,9 +221,12 @@ InferenceProvider model =
     AnthropicProvider.of(config -> config.fromEnv().observations(registry));
 ```
 
-The factory's goes before the first `harness(..)`. Nothing is reported without a registry. The names
-are in [Varve's guide](https://jwcarman.org/varve/guides/observability/) and
-[Pawl's guide](https://jwcarman.org/pawl/guides/observability/).
+The factory's goes before the first `harness(..)`. Nothing is reported without a registry. Every
+turn that is over is reported with its times, its model and tool calls and how it ended, and every
+approval a person was waited for with its answer. Register `NessyMetrics` and `NessyTracing` ahead
+of Micrometer's own handlers to get them: see [Observability](docs/guides/observability.md), which
+has Nessy's names. Varve's are in [its guide](https://jwcarman.org/varve/guides/observability/), and
+Pawl's in [its own](https://jwcarman.org/pawl/guides/observability/).
 
 ## What each turn did
 

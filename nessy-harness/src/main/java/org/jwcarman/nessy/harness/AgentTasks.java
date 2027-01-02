@@ -15,6 +15,7 @@
  */
 package org.jwcarman.nessy.harness;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
@@ -112,6 +113,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final ShownContext shownContext;
   private final Strata strata;
   private final ActionLines actionLines;
+  private final TurnReport report;
   private final SubagentCalls subagents;
   private final Audience audience;
   private final Consumer<AgentId> turnEnded;
@@ -127,7 +129,8 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       SubagentCalls subagents,
       Agents agents,
       Audience audience,
-      TransactionTemplate transactions) {
+      TransactionTemplate transactions,
+      ObservationRegistry observations) {
     this.type = type;
     this.config = config;
     this.bindings = bindings;
@@ -158,6 +161,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         new ShownContext(config.allInstructions(), bindings.descriptors(), knowledge);
     this.strata = new Strata(type, config.shared, records);
     this.actionLines = new ActionLines(type, bindings);
+    this.report = new TurnReport(type, bindings, observations);
   }
 
   @Override
@@ -268,7 +272,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         yield TaskOutcome.done();
       }
       case AgentTask.RecordTurn(var turn) -> {
-        rows.save(agentId, EndedTurn.of(history.apply(agentId), turn));
+        var saved = history.apply(agentId);
+        var ended = EndedTurn.of(saved, turn);
+        // Told once the row is committed, and only by the attempt that saved it.
+        rows.save(agentId, ended)
+            .ifPresent(row -> report.report(agentId, ended, saved, row.novel()));
         yield TaskOutcome.done();
       }
     };

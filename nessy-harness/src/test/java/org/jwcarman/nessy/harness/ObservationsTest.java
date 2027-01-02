@@ -162,7 +162,6 @@ class ObservationsTest {
       takeATurnCalling(Harnesses.echo("lookup"));
 
       assertThat(turns.atLeast(1).getFirst().exchanges()).hasSize(1);
-      assertThat(reported.stopped).isEmpty();
     }
   }
 

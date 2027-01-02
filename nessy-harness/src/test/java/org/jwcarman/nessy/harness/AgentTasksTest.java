@@ -23,6 +23,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -132,7 +133,8 @@ class AgentTasksTest {
         new Agents(
             id -> state, history, id -> {}, (id, command, ifRecorded) -> {}, ended::add, delivery),
         audience,
-        transactions(nothing));
+        transactions(nothing),
+        ObservationRegistry.NOOP);
   }
 
   private static TransactionTemplate transactions(JdbcTemplate jdbc) {

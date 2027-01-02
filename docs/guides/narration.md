@@ -88,9 +88,7 @@ NarrationListener listener = NarrationListener.of(on -> on
 `async()` runs the listener on its own thread for every event. Order across
 events is not preserved: two events may be handled at once, and the later
 may finish first. Right for work that reads the story rather than the
-event, wrong for a stream a person is reading. See
-[Observability](observability.md#background-work) for what that thread
-carries with it.
+event, wrong for a stream a person is reading.
 
 ## The builder
 

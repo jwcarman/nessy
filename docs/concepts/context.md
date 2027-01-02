@@ -350,9 +350,7 @@ and strata go is under
 [Where each stratum goes](../guides/providers.md#where-each-stratum-goes).
 
 Each model call reports the tokens it read from the cache and wrote to it.
-The hit ratio, per agent type, as the
-[observability guide](../guides/observability.md#whether-the-cache-held)
-queries it:
+The hit ratio, per agent type:
 
 ```promql
 sum by (gen_ai_agent_name) (rate(gen_ai_client_token_usage_sum{gen_ai_token_type="cache_read"}[15m]))
@@ -414,9 +412,7 @@ How to choose:
   cover that stretch. A result summarised away is fetched again, at full
   price plus a cache write.
 - Compare sizes on real traffic by total cost, summaries included. Summary
-  calls carry the purpose `summary`; see
-  [Traces and metrics](../guides/observability.md#traces-and-metrics) for
-  the query that splits spend by purpose.
+  calls carry the purpose `summary`.
 
 One measured workload, as an illustration: Sonnet 5.5, 38 turns, four tool
 results of about 3,000 tokens each in the first four turns, none needed
@@ -435,4 +431,3 @@ To raise the size past 30, see [Three numbers](#three-numbers).
 
 - [Memory](memory.md), the sources that supply memory and state, notes and embeddings
 - [Providers](../guides/providers.md#where-each-stratum-goes), where each vendor puts the strata
-- [Observability](../guides/observability.md#whether-the-cache-held), seeing whether the cache held

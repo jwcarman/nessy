@@ -34,6 +34,8 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.AgentWork;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.harness.observation.NessyMetrics;
+import org.jwcarman.nessy.harness.observation.NessyTracing;
 import org.jwcarman.pawl.Pawl;
 import org.jwcarman.pawl.Saved.Event;
 import org.jwcarman.pawl.Saved.Snapshot;
@@ -161,8 +163,12 @@ public final class HarnessFactory implements AutoCloseable {
   }
 
   /**
-   * Where to report what Pawl does for the agents, their commands and tasks, and every call of a
-   * tool, for metrics and traces. Nowhere, unless told otherwise.
+   * Where to report what Pawl does for the agents, their commands and tasks, every call of a tool,
+   * and every turn that is over, for metrics and traces. Nowhere, unless told otherwise. A call of
+   * a subagent is reported by that agent's commands and tasks, not as a tool call.
+   *
+   * <p>Register {@link NessyMetrics} and {@link NessyTracing} with the registry for the turns:
+   * without them a turn's metrics and span say only when it was reported.
    *
    * <p>Model calls are not among them: give the registry to the Varve provider you build too, with
    * {@code config.observations(registry)}.
@@ -426,7 +432,8 @@ public final class HarnessFactory implements AutoCloseable {
             transactions,
             states -> new SubagentCalls(jdbc, type, transactions, backlog, agentsAsTools, states),
             events -> outcomes.apply(to -> new OutcomeDelivery(type, owed, contents, events, to)),
-            started);
+            started,
+            observations);
     harnesses.put(type, harness);
     // What a subagent does is heard by those who listen to the agents that call it.
     var parent = new Audience.Parent(harness.audience(), harness::callerOf);

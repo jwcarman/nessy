@@ -1,262 +1,154 @@
 # Observability
 
-Five separate things, and it helps to keep them apart:
+Four things say what an agent does. It helps to keep them apart:
 
-- **Narration**: what an agent is doing, for a person or a UI, delivered as
-  it happens. That is [Narration](narration.md).
-- **Events**: the durable record a turn leaves behind. That is
-  [Events](../concepts/events.md).
-- **Traces**: the span tree, for debugging one turn after the fact.
-- **Metrics**: counts and timings, for a dashboard.
-- **Trajectories**: the normalized behavioral shape of completed turns, and its fingerprint,
-  for understanding behavior across executions. Their hashes go on trace
-  attributes, never on metric tags. That is
-  [Trajectories](../concepts/trajectories.md).
+- **Turn events**: what an agent is doing, for a person or a UI, told to a `TurnListener` as it
+  happens.
+- **The record**: the events an agent saves, [Events](../concepts/events.md), and a row for each
+  turn with the path it took, [Trajectories](../concepts/trajectories.md).
+- **Traces**: the spans of the work, to find out what happened in one turn.
+- **Metrics**: counts and times, for a dashboard.
+
+Traces and metrics say what happened, never what was said: no input, answer, argument or result.
 
 ## Traces and metrics
 
-Supply a Micrometer `ObservationRegistry` and the engine opens observations
-around the work:
+Give your Micrometer `ObservationRegistry` to the factory, before the first `harness(..)`, and to
+the provider that calls the model:
 
 ```java
-DefaultDirectHarnessFactory.of(config -> config
-        .observations(observationRegistry)
-        ...);
+HarnessFactory factory = HarnessFactory.of(dataSource, transactions).observations(registry);
+InferenceProvider model =
+    AnthropicProvider.of(config -> config.fromEnv().observations(registry));
 ```
 
-The Boot starter wires this from your registry automatically.
+Nothing is reported without a registry. The factory reports what Pawl does for the agents, every
+call of a tool, and every turn that is over. The provider reports the model calls.
 
-**Observability by wrapping, not by listening.** A listener hears that a
-turn started and that it ended, and can time the gap, but a turn that calls
-tools makes several model calls inside that gap, and narration draws no
-boundary around any of them. So the collaborators are wrapped, and the
-engine does the wrapping: the harness observes every tool and approver it
-is given. The factories also wrap every provider they hold, with
-`ObservedInferenceProvider.wrap(provider, registry)`, so handing the factory
-an `ObservationRegistry` is all an application has to do; it does not wrap
-its providers itself. An already-wrapped provider is returned as it is, so
-wrapping twice never doubles a span. The provider reports its own vendor through
-`InferenceProvider.vendor()`; each adapter returns semconv's value,
-and a provider written by hand is named for the class that wrote it. Each
-call becomes an observation with a name and tags a dashboard already
-understands, and two applications with the same tools produce the same
-spans however they wired them.
+### The handlers
 
-**The names are the OpenTelemetry GenAI semantic conventions', not ours.**
-A model call is `chat <model>` with `gen_ai.operation.name`,
-`gen_ai.provider.name`, `gen_ai.request.model`,
-`gen_ai.response.finish_reasons` and `gen_ai.client.operation.duration`; a
-tool call is `execute_tool <name>` with the outcome; an approval is
-an observation named `nessy.approval`, whose span is `approve <tool>`, with
-`nessy.approval.answer`. A dashboard that already
-groups by provider, or an alert that already watches operation duration,
-works on a Nessy application without being taught anything. What a call
-cost is on the `chat` span as `gen_ai.usage.input_tokens` and
-`gen_ai.usage.output_tokens`, alongside `gen_ai.usage.cache_read_tokens`,
-`gen_ai.usage.cache_write_tokens` and `gen_ai.usage.reasoning_tokens` when a
-vendor reported them, and in semconv's `gen_ai.client.token.usage`
-histogram split by token type, which the starter records whenever a meter
-registry is present. Token counts are samples, never tags: a tag whose
-value is 606 makes a new time series per distinct count. What actually
-answered is `gen_ai.response.model` — not always what was asked for, since
-a vendor may resolve an alias to a dated build and price against that.
-
-**Every model call says what it is for.** The request carries an
-`InferencePurpose`, and the `chat` span, the `gen_ai.client.operation.duration`
-histogram and the `gen_ai.client.token.usage` histogram all carry it as the
-low-cardinality key `nessy.inference.purpose`. Two values are supplied:
-`answer`, an agent answering its turn (the default for a request), and
-`summary`, a chapter being summarised. An application may make its own with
-`new InferencePurpose("triage")`; a value is 1 to 32 characters of lower-case
-ASCII letters, digits, `-` and `_`, and each one in use is a series in both
-metrics, so the set stays small. The purpose is never sent to the vendor.
-Prometheus spells the key `nessy_inference_purpose` and the token type
-`gen_ai_token_type`; the series below are the token histogram's sum, named as
-it arrives over OTLP in the stack `chat-web` runs. Another exporter may spell
-the series differently; the labels are the same.
-
-Spend by purpose, in tokens over the last day:
-
-```
-sum by (nessy_inference_purpose, gen_ai_token_type) (
-  increase(gen_ai_client_token_usage_sum[1d]))
-```
-
-The cache hit ratio of answering calls only, so a summary's uncached calls do
-not pull it down:
-
-```
-sum(increase(gen_ai_client_token_usage_sum{
-      gen_ai_token_type="cache_read", nessy_inference_purpose="answer"}[1d]))
-/
-sum(increase(gen_ai_client_token_usage_sum{
-      gen_ai_token_type="input", nessy_inference_purpose="answer"}[1d]))
-```
-
-**Every span says whose it is, the same way.** The agent type is
-`gen_ai.agent.name`, low cardinality, so a dashboard groups by it; the agent
-id is `gen_ai.conversation.id`, high cardinality, so a trace search finds
-everything one conversation did; and the turn, where the span knows it, is
-`nessy.turn.id`. These three are `Identity`'s own attribute names, read off
-the observation a span opens under, since a provider is deliberately kept
-from knowing which agent it is serving. Turns, effects, model calls, tool
-calls, approvals and background listener work all carry the first two.
-
-When a call fails, the failure's kind is a low-cardinality tag
-(`error.type`) and its message a high-cardinality one (`error.message`), so
-a `finish_reason=length` from a thinking model that ran out of budget is
-readable on the span.
-
-## Background work
-
-A listener marked `async()` runs on a thread of its own, and that thread's
-trace is deliberately **not** nested under the turn that caused it.
-
-A chapter summary, say, is a model call of its own, triggered by a turn
-ending but not waited for by anything — it can begin after the turn's own
-span has closed and outlive it. Nesting it would put a 1.45
-second span inside a 1.12 second one: the longest bar in a trace is
-the first thing anyone reads when asking why a request was slow, and that
-bar would be work nobody was waiting on. A child outliving its parent also
-breaks self-time and critical-path arithmetic, which assume a child is
-contained. So an async listener's span is a root of its own trace.
-
-What survives the split is identity, not parentage: an async listener's
-span still carries `gen_ai.agent.name` and `gen_ai.conversation.id`, so
-"what else happened for this agent" is a query — and a better one than
-parentage, since it finds that agent's work across every trace rather than
-only the one you happened to open. As roots, these spans are also
-measurable on their own, which is the only way to ask whether background
-work is getting slower.
-
-The synchronous listeners — the ones told inline, not `async()` — do stay
-inside the turn's own trace: they run before the turn's span closes, on a
-thread that carries it.
-
-## Traces cross the outbox
-
-Work a queued agent owes is a row, performed later on another thread and
-possibly in another process, so a span cannot be inherited. The W3C trace
-context is captured when the effect row is written (`trace_context` on
-`nessy_agent_effect`) and restored when it is performed, so a turn comes
-back as one trace even when the process that started it is gone. A row
-written before tracing was switched on simply starts a trace of its own.
-
-**A turn is one flat trace.** Every `nessy.effect` span is a sibling of the
-turn's root — `invoke_agent <agentType>` for the direct door's `ask`,
-`nessy.tell` for the input that opened a queued turn — in the order it ran,
-never nested inside the effect whose outcome caused it:
-
-```
-invoke_agent watchman
-  nessy.effect infer                   chat gpt-4.1
-  nessy.effect approve disk_usage
-  nessy.effect call_tool disk_usage    execute_tool disk_usage
-  nessy.effect infer                   chat gpt-4.1
-```
-
-Each `nessy.effect` span is named by `EffectSpans`, the one class both
-doors read the name from — `infer`, or `approve` and `call_tool` followed
-by the tool's name, since an approval often has no span beneath it to say
-which call it was for. That is what keeps a dashboard reading the same
-words whichever door performed the work.
-
-**Building a request is visible too.** Inside `nessy.effect infer`, before
-`chat`, assembling the request is `nessy.context`: reading the history
-(`nessy.context history`, with `nessy.context.turns`), and each memory,
-state and ambient source as `nessy.context memory <kind>`,
-`nessy.context state <kind>` and `nessy.context ambient <kind>`, named for
-the source's kind. A source that has nothing to say this call still gets a
-span, which is the case worth seeing, since it cost time for no reason.
-Time spent in any of these is time the model did not take.
-
-**Chapters are visible.** Each chapter a summariser writes is a
-`nessy.summary` span, tagged with the agent and, as high-cardinality
-attributes, `nessy.summary.from` and `nessy.summary.through`; the model call
-inside it is an ordinary `chat` span. Each question put to the chapter
-policy is a `nessy.chapter.policy` span, with `nessy.chapter.open` (how many
-turns were open) and `nessy.chapter.closed` (how many chapters it closed). A
-policy may call a model, so what it costs is worth seeing. Both are roots of
-their own trace; see [Background work](#background-work).
-
-## Whether the cache held
-
-A provider caches the leading text of a request. Each model call reports the
-tokens it read from that cache and the tokens it wrote to it, on the `chat`
-span as `gen_ai.usage.cache_read_tokens` and `gen_ai.usage.cache_write_tokens`,
-and in the `gen_ai.client.token.usage` histogram with `gen_ai.token.type` set
-to `cache_read` or `cache_write`. A lost cache shows in those numbers: the
-share of input read from the cache (`cache_read / input`) falling, or the share
-written (`cache_write / input`) rising.
-
-```promql
-# share of input read from the cache, per agent type
-sum by (gen_ai_agent_name) (rate(gen_ai_client_token_usage_sum{gen_ai_token_type="cache_read"}[15m]))
-  / sum by (gen_ai_agent_name) (rate(gen_ai_client_token_usage_sum{gen_ai_token_type="input"}[15m]))
-
-# share of input written to the cache, per agent type
-sum by (gen_ai_agent_name) (rate(gen_ai_client_token_usage_sum{gen_ai_token_type="cache_write"}[15m]))
-  / sum by (gen_ai_agent_name) (rate(gen_ai_client_token_usage_sum{gen_ai_token_type="input"}[15m]))
-```
-
-The engine itself keeps nothing between calls to compare with: it reports
-what each call reported, and the comparison is made over those numbers. A
-vendor that reports no cache count gives no sample, so a missing series means
-the vendor said nothing, not that nothing was cached. Anthropic reports cache
-reads dependably; OpenAI and Gemini cache implicitly and sometimes report none.
-
-**Embedding calls** are spans. `DefaultEmbedderFactory` wraps every embedder
-it mints in `ObservedEmbedder`, over the registry it was given:
+Micrometer's own handlers do not know these observations. Put the handlers of Nessy, Varve and Pawl
+ahead of them, in the same `FirstMatchingCompositeObservationHandler`:
 
 ```java
-EmbedderFactory embedders = DefaultEmbedderFactory.of(f -> f
-        .provider(ProviderId.of("openai"), OpenAiEmbeddingProvider.fromEnv())
-        .embedding(ProviderId.of("openai"), EmbeddingOptions.of("text-embedding-3-small"))
-        .observations(observationRegistry));
+registry
+    .observationConfig()
+    .observationHandler(
+        new FirstMatchingCompositeObservationHandler(
+            new PawlTracing(tracer, propagator),
+            new VarveTracing(tracer, propagator),
+            new NessyTracing(tracer),
+            new PropagatingReceiverTracingObservationHandler<>(tracer, propagator),
+            new PropagatingSenderTracingObservationHandler<>(tracer, propagator),
+            new DefaultTracingObservationHandler(tracer)))
+    .observationHandler(
+        new FirstMatchingCompositeObservationHandler(
+            new VarveMetrics(meters),
+            new NessyMetrics(meters),
+            DefaultMeterObservationHandler.builder(meters).build()));
 ```
 
-Without `observations(...)` the registry is the no-op one. The Boot
-starter's factory is given the application's registry. An embedder made
-another way is wrapped with `ObservedEmbedder.wrap(embedder, registry)`; an
-already-wrapped embedder is returned as it is, so wrapping twice never
-doubles the spans. Each call is
-`embeddings <model>` with
-`gen_ai.operation.name=embeddings`, `gen_ai.provider.name` (which the
-embedder reports itself), `gen_ai.request.model` and
-`gen_ai.embeddings.dimension.count`, timed by the same
-`gen_ai.client.operation.duration` histogram as model calls, and it carries
-the agent tags of the span it opens under. A memory source that embeds the
-turn being answered does it inside its own `nessy.context memory <kind>`
-span, so an embedding endpoint that is slow shows up where it costs.
+`NessyMetrics` and `NessyTracing` are in `org.jwcarman.nessy.harness.observation`. Without them,
+a turn's metrics and span say only when the turn was reported. `nessy-harness` does not bring
+`micrometer-core` or `micrometer-tracing`: add the ones whose handler you use.
 
-**Writing trace headers without a span.** Micrometer's Observation API can
-only have trace headers written by starting an observation, so on its own
-the engine opens a momentary `nessy.effect.emit` span each time a trace is
-captured for an outbox row. A `TraceCarrier` writes the current context
-directly instead; hand one to `QueuedHarnessFactoryConfig.traceCarrier(...)`. The Boot
-starter supplies one over Micrometer Tracing's `Tracer` and `Propagator`
-whenever both are beans, so a Boot application with tracing on has no emit
-spans.
+In Spring Boot, add `spring-boot-starter-actuator` and `spring-boot-starter-opentelemetry`, and
+declare the handlers as beans ahead of Boot's own:
 
-Low-cardinality tags must be known before the work starts; they become
-metric tags, and a meter's tag set is fixed when the meter is created. That
-is why the tool's name and the model go on the observation before the
-handler runs rather than inside it.
+```java
+@Bean
+@Order(500)
+NessyMetrics nessyMetrics(MeterRegistry meters) {
+  return new NessyMetrics(meters);
+}
 
-## Seeing it
-
-`nessy-examples/watchman` and `nessy-examples/chat-web` export to OTLP at
-`http://localhost:4318/v1/traces`. Each carries a `docker-compose.yml` that
-runs its database and Grafana's all-in-one stack there:
-
-```bash
-docker compose -f nessy-examples/chat-web/docker-compose.yml up -d
+@Bean
+@Order(500)
+NessyTracing nessyTracing(Tracer tracer) {
+  return new NessyTracing(tracer);
+}
 ```
 
-Then Grafana on `:3000`: Tempo for the trees, Prometheus for the timers.
+The starters of [Varve](https://jwcarman.org/varve/guides/observability/) and
+[Pawl](https://jwcarman.org/pawl/guides/observability/) register their own. The
+[chat example](https://github.com/jwcarman/nessy/tree/main/nessy-examples/chat-web) shows all of
+it.
+
+If you send metrics with OTLP, set this, because Micrometer sends milliseconds otherwise and the
+conventions ask for seconds:
+
+```yaml
+management:
+  otlp:
+    metrics:
+      export:
+        base-time-unit: seconds
+```
+
+## What Nessy reports
+
+The names, units and buckets of a turn are those of OpenTelemetry's
+[semantic conventions for generative AI](https://github.com/open-telemetry/semantic-conventions-genai),
+for an agent's invocation. OpenTelemetry still marks those conventions as in development. Varve's
+and Pawl's names are in their own guides.
+
+A turn is reported once, just after it ends, with the times it started and ended. A server that
+dies between saving the turn's row and reporting it leaves that one turn unreported.
+
+### Metrics
+
+| Metric | Unit | What it is | Tags |
+|---|---|---|---|
+| `gen_ai.invoke_agent.duration` | seconds | how long a turn took | `gen_ai.operation.name`, `gen_ai.agent.name`, `error.type` |
+| `gen_ai.invoke_agent.inference_calls` | `{inference_call}` | the model calls of a turn, a call that was tried again counted each time | `gen_ai.operation.name`, `gen_ai.agent.name` |
+| `gen_ai.invoke_agent.tool_calls` | `{tool_call}` | the tool calls of a turn, failed and denied ones too | `gen_ai.operation.name`, `gen_ai.agent.name` |
+| `nessy.approval` | seconds | how long a person was waited for, once for each approval that was put off | `gen_ai.agent.name`, `gen_ai.tool.name`, `nessy.approval.answer` |
+
+`gen_ai.operation.name` is `invoke_agent` and `gen_ai.agent.name` is the agent type.
+`nessy.approval.answer` is `approved`, `denied`, or `failed` if nobody answered in time or asking
+failed. An approver that decides at once is not in `nessy.approval`.
+
+`error.type` is there only if the turn did not answer:
+
+| `error.type` | The turn ended because |
+|---|---|
+| `refused` | the model refused |
+| `stopped` | the turn policy stopped it |
+| `permanent` | a model call failed in a way that trying again cannot help |
+| `transient` | a model call kept failing in a way that might have passed |
+| `unknown` | nobody knows what became of a model call, or the turn could not go on |
+
+A turn whose answer was cut off did answer, so it has no `error.type`. A turn whose input could not
+be used counts one model call, as its row does, though no model was asked.
+
+### The span of a turn
+
+The span is `invoke_agent {agent type}`, of kind `INTERNAL`, from when the turn started to when it
+ended.
+
+| Attribute | What it is |
+|---|---|
+| `gen_ai.operation.name` | `invoke_agent` |
+| `gen_ai.agent.name` | the agent type |
+| `gen_ai.conversation.id` | the agent id |
+| `error.type` | as on the metric |
+| `nessy.turn.id` | the turn |
+| `nessy.turn.label` | the label of the input that started it |
+| `nessy.turn.outcome` | `ANSWERED`, `TRUNCATED`, `REFUSED`, `FAILED` or `STOPPED` |
+| `nessy.turn.rounds` | the rounds of tool calls |
+| `nessy.trajectory.hash` | the fingerprint of the path it took |
+| `nessy.trajectory.version` | the version of the fingerprint |
+| `nessy.trajectory.novel` | whether no turn before it took this path |
+
+The span is in the trace where the turn ended. A turn that waited for an answer from outside, such
+as a person's approval, goes on in the trace of that answer, which Pawl links to the trace that
+asked. So the calls before the wait are in an earlier trace than the turn's span. Search for
+`nessy.turn.id` and `gen_ai.conversation.id`, or follow the link.
+
+A tool that throws has its exception on its span, message included, as Varve reports it, so a
+message that should not reach the traces should not be thrown.
 
 ## Where next
 
-- [Narration](narration.md), the announced-and-gone channel a listener hears
 - [Events](../concepts/events.md), the durable record a turn leaves behind
-- [Spring Boot](spring-boot.md), wiring a registry
+- [Trajectories](../concepts/trajectories.md), the path each turn took

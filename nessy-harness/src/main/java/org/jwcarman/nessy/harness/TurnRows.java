@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Trajectory;
@@ -66,13 +67,24 @@ final class TurnRows {
     this.transactions = transactions;
   }
 
-  /** Saves the row of a turn. Saving it again changes nothing. */
-  void save(AgentId agentId, EndedTurn turn) {
+  /**
+   * A row that has just been saved.
+   *
+   * @param novel whether its path is one that no turn of its type and label had taken
+   */
+  record Added(boolean novel) {}
+
+  /**
+   * Saves the row of a turn. Saving it again changes nothing.
+   *
+   * @return the row, once committed, or empty if the turn already had one
+   */
+  Optional<Added> save(AgentId agentId, EndedTurn turn) {
     var label = columnSafe(turn.label());
     var trajectory = turn.trajectory();
     var fingerprint = trajectory.fingerprint();
     var calls = trajectory.rounds().stream().flatMap(round -> round.calls().stream()).toList();
-    transactions.executeWithoutResult(status -> {
+    return transactions.execute(status -> {
       var novel =
           jdbc.sql(KNOW)
                   .params(
@@ -83,29 +95,31 @@ final class TurnRows {
                       timestamp(turn.endedAt()))
                   .update()
               == 1;
-      jdbc.sql(ADD)
-          .params(
-              type.value(),
-              agentId.value(),
-              turn.turn().value(),
-              turn.endingSeq().value(),
-              timestamp(turn.arrivedAt()),
-              timestamp(turn.startedAt()),
-              timestamp(turn.endedAt()),
-              fingerprint.version(),
-              fingerprint.hash(),
-              turn.json(),
-              label,
-              novel,
-              trajectory.outcome().name(),
-              trajectory.rounds().size(),
-              calls.size(),
-              count(calls, Trajectory.CallOutcome.SUCCESS),
-              count(calls, Trajectory.CallOutcome.FAILED),
-              count(calls, Trajectory.CallOutcome.DENIED),
-              turn.modelCalls(),
-              turn.modelRetries())
-          .update();
+      var added =
+          jdbc.sql(ADD)
+              .params(
+                  type.value(),
+                  agentId.value(),
+                  turn.turn().value(),
+                  turn.endingSeq().value(),
+                  timestamp(turn.arrivedAt()),
+                  timestamp(turn.startedAt()),
+                  timestamp(turn.endedAt()),
+                  fingerprint.version(),
+                  fingerprint.hash(),
+                  turn.json(),
+                  label,
+                  novel,
+                  trajectory.outcome().name(),
+                  trajectory.rounds().size(),
+                  calls.size(),
+                  count(calls, Trajectory.CallOutcome.SUCCESS),
+                  count(calls, Trajectory.CallOutcome.FAILED),
+                  count(calls, Trajectory.CallOutcome.DENIED),
+                  turn.modelCalls(),
+                  turn.modelRetries())
+              .update();
+      return added == 1 ? Optional.of(new Added(novel)) : Optional.empty();
     });
   }
 
