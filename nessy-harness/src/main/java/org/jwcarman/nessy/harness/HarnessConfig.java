@@ -324,8 +324,9 @@ public final class HarnessConfig {
    * <p>What a subagent does is also heard by the listeners of the agent that called it, wrapped in
    * a {@link TurnEvent.SubagentEvent}. The listeners that are on that agent alone hear it that way:
    * those given on its builder and those of a feature given there. Those of a feature of the
-   * factory do not, because each agent has them and hears itself. A listener that is on both the
-   * agent and its subagent hears each event once, from the subagent itself.
+   * factory do not, because each agent has them and hears itself. A listener given to both the
+   * agent and its subagent on their own hears the subagent from both: under its own id, and wrapped
+   * under the agent's.
    *
    * <p>A harness tells its listeners on a thread of its own, one event after another, so a slow
    * listener delays those behind it and never an agent. {@link TurnListener#async()} gives a

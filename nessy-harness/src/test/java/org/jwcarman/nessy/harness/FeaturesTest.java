@@ -26,6 +26,7 @@ import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 import static org.jwcarman.nessy.harness.Harnesses.echo;
 
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -47,6 +48,7 @@ import org.jwcarman.nessy.api.TurnDecision;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.varve.Block;
+import org.jwcarman.varve.Section;
 import org.jwcarman.varve.ToolDescriptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -377,6 +379,40 @@ class FeaturesTest {
   }
 
   @Nested
+  class An_agents_history {
+
+    @Test
+    void replaces_a_features_summaries_too() {
+      List<String> used = new CopyOnWriteArrayList<>();
+      factory.feature(config ->
+          config.history(
+              asked(used, "the feature's history"),
+              new SummariesContributor() {
+                @Override
+                public List<Section> summaries(PastTurns past) {
+                  used.add("the feature's summaries");
+                  return List.of();
+                }
+
+                @Override
+                public void afterTurn(PastTurns past) {
+                  used.add("the feature's work after a turn");
+                }
+              }));
+      var harness =
+          settings(type)
+              .inference(answering(), OPTIONS)
+              .history(asked(used, "the agent's history"))
+              .build();
+
+      takeATurn(harness, "one");
+      takeATurn(harness, "two");
+
+      assertThat(used).isNotEmpty().containsOnly("the agent's history");
+    }
+  }
+
+  @Nested
   class A_harness_is_refused {
 
     private void assertRefused(
@@ -452,7 +488,7 @@ class FeaturesTest {
     }
 
     @Test
-    void on_the_parent_and_the_subagent_hears_each_event_once() {
+    void on_the_parent_and_the_subagent_hears_the_subagent_from_both() {
       var listener = hearing(heard);
       Customizer<HarnessConfig> listened = config -> config.listener(listener);
       var child =
@@ -475,13 +511,44 @@ class FeaturesTest {
       takeATurn(harness, "refund it");
       await().atMost(LIMIT).until(() -> ended(heard) == 2);
 
-      // The subagent's are heard from the subagent itself, and not a second time wrapped.
-      assertThat(heard).extracting(Heard::agentId).contains(agent).hasSizeGreaterThan(2);
-      assertThat(wrapped(heard)).isEmpty();
+      // From the subagent under its own id, and from the parent under the parent's.
+      await().atMost(LIMIT).until(() -> wrapped(heard).size() == 3);
+      assertThat(wrapped(heard)).extracting(Heard::agentId).containsOnly(agent);
+      assertThat(heard).extracting(Heard::agentId).anyMatch(id -> !id.equals(agent));
     }
 
     @Test
-    void that_is_async_and_on_both_hears_each_event_once() {
+    void of_the_builder_on_the_parent_and_the_subagent_still_hears_the_subagent_wrapped() {
+      var listener = hearing(heard);
+      var child =
+          factory
+              .harness(childType.value())
+              .input(Check.class)
+              .instructions("You check.")
+              .inference(answering(), OPTIONS)
+              .listener(listener)
+              .answer(String.class)
+              .subagent("check_fraud", "Checks an order.")
+              .build();
+      var harness =
+          settings(type)
+              .inference(asking(), OPTIONS)
+              .tool(child, Approver.allow())
+              .listener(listener)
+              .build();
+
+      takeATurn(harness, "refund it");
+      await().atMost(LIMIT).until(() -> ended(heard) == 2);
+
+      // What the parent's page, which follows the parent's id, is to be shown of the subagent.
+      await()
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () -> assertThat(wrapped(heard)).extracting(Heard::agentId).contains(agent));
+    }
+
+    @Test
+    void that_is_async_and_on_both_hears_the_subagent_from_both() {
       var listener = hearing(heard);
       Customizer<HarnessConfig> listened = config -> config.listener(listener.async());
       var child =
@@ -504,8 +571,9 @@ class FeaturesTest {
       takeATurn(harness, "refund it");
       await().atMost(LIMIT).until(() -> ended(heard) == 2);
 
-      assertThat(heard).isNotEmpty();
-      assertThat(wrapped(heard)).isEmpty();
+      await().atMost(LIMIT).until(() -> wrapped(heard).size() == 3);
+      assertThat(wrapped(heard)).extracting(Heard::agentId).containsOnly(agent);
+      assertThat(heard).extracting(Heard::agentId).anyMatch(id -> !id.equals(agent));
     }
   }
 }

@@ -16,8 +16,6 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -120,11 +118,6 @@ final class Audience implements AutoCloseable {
     Listening(TurnListener listener) {
       this(listener, new Semaphore(CAPACITY));
     }
-
-    /** The listener that was given, whether or not it is to be called apart. */
-    TurnListener itself() {
-      return listener instanceof AsyncListener(var delegate) ? delegate : listener;
-    }
   }
 
   /** Whether anybody hears what this harness's agents do. */
@@ -197,22 +190,11 @@ final class Audience implements AutoCloseable {
 
     /** To the parents only, each under its own agent, wrapped once for each level. */
     void above(TurnEvent event) {
-      if (above.isEmpty()) {
-        return;
-      }
-      // Nobody is told one event twice: whoever hears it at one level is passed over higher up.
-      Set<TurnListener> heard = Collections.newSetFromMap(new IdentityHashMap<>());
-      all.forEach(listening -> heard.add(listening.itself()));
       TurnEvent wrapped = event;
       for (Hop hop : above) {
         wrapped =
             new TurnEvent.SubagentEvent(hop.caller().turnId(), hop.caller().callId(), wrapped);
-        var unheard =
-            hop.audience().own.stream()
-                .filter(listening -> !heard.contains(listening.itself()))
-                .toList();
-        unheard.forEach(listening -> heard.add(listening.itself()));
-        hop.audience().hand(hop.caller().agentId(), wrapped, unheard);
+        hop.audience().hand(hop.caller().agentId(), wrapped, hop.audience().own);
       }
     }
   }
