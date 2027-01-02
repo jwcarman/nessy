@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Fingerprint;
 import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.tool.ToolName;
@@ -44,7 +45,7 @@ import tools.jackson.databind.node.ObjectNode;
  * what each came to, and how the turn ended, with every execution-specific value left out.
  *
  * <p>The fold keeps a {@link State} in the busy states beside the tally and moves it on as calls
- * settle; a harness hashes it once, at the event that ends the turn, into a {@link Trajectory}.
+ * settle; a harness hashes it once, at the event that ends the turn, into a {@link Fingerprint}.
  * Nothing here is incremental: the state holds every completed round, and a turn has few enough for
  * that to be nothing.
  *
@@ -61,7 +62,8 @@ import tools.jackson.databind.node.ObjectNode;
  * path alone, so a rounds-only fingerprint, if ever wanted, is a hash of that prefix under the same
  * version.
  *
- * <p>Not public API. {@link Trajectory} is what anyone outside reads; this is how it is made.
+ * <p>Not public API. {@link Trajectory} is what anyone outside reads, and this is how its {@link
+ * Fingerprint} is made.
  */
 public final class TurnTrajectory {
 
@@ -206,8 +208,8 @@ public final class TurnTrajectory {
     };
   }
 
-  public static Trajectory fingerprint(State state, TurnOutcome outcome) {
-    return new Trajectory(VERSION, HexFormat.of().formatHex(sha256(canonical(state, outcome))));
+  public static Fingerprint fingerprint(State state, TurnOutcome outcome) {
+    return new Fingerprint(VERSION, HexFormat.of().formatHex(sha256(canonical(state, outcome))));
   }
 
   /**

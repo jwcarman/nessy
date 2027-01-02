@@ -26,9 +26,9 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Fingerprint;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.Seq;
-import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.Usage;
@@ -112,8 +112,8 @@ class AgentStateTrajectoryTest {
     AgentState base = AgentState.idle(Seq.NONE).apply(started()).apply(requested(2, C1, C2, C3));
     AgentState oneWay = base.apply(succeeded(3, C1)).apply(failed(4, C2)).apply(succeeded(5, C3));
     AgentState other = base.apply(succeeded(3, C3)).apply(succeeded(4, C1)).apply(failed(5, C2));
-    Trajectory a = TurnTrajectory.fingerprint(trajectoryOf(oneWay), TurnOutcome.ANSWERED);
-    Trajectory b = TurnTrajectory.fingerprint(trajectoryOf(other), TurnOutcome.ANSWERED);
+    Fingerprint a = TurnTrajectory.fingerprint(trajectoryOf(oneWay), TurnOutcome.ANSWERED);
+    Fingerprint b = TurnTrajectory.fingerprint(trajectoryOf(other), TurnOutcome.ANSWERED);
     assertThat(a).isEqualTo(b);
     assertThat(trajectoryOf(oneWay).completed()).hasSize(1);
     assertThat(trajectoryOf(oneWay).completed().getFirst().entries())

@@ -15,33 +15,70 @@
  */
 package org.jwcarman.nessy.api;
 
+import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
+import org.jwcarman.nessy.api.tool.ToolName;
 
 /**
- * The behavioural identity of a completed turn: a versioned digest of the rounds of tool calls it
- * made, what each came to, and how the turn ended, with every execution-specific value left out.
+ * The path a completed turn took: the rounds of tool calls it made, what each call came to, and how
+ * the turn ended.
  *
- * <p>Two turns with the same trajectory followed the same abstract path: the same tools in the same
- * rounds with the same outcomes, ending the same way. Which customer was looked up, what the tools
- * returned, how long it took and what it cost are not part of it.
+ * <p>Every value that belongs to one execution is left out: the arguments and results of the calls,
+ * the answer, which customer was looked up, how long it took and what it cost. So are retries of
+ * the model. It does name the tools.
  *
- * <p>The digest is meaningful only under its version: a later version may count or encode
- * differently, and a comparison across versions says nothing.
+ * <p>The order of the calls within a round says nothing, because the model asks for them together.
+ * The order of the rounds does. Two turns whose rounds hold the same calls in another order have
+ * the same {@link Fingerprint}.
  *
- * @param version the canonicalisation version the hash was computed under
- * @param hash the digest as 64 lowercase hexadecimal characters, the same string the row stores and
- *     the span carries
+ * @param rounds the rounds of tool calls in the order they ran; empty for a turn that made no call
+ * @param outcome how the turn ended
+ * @param fingerprint the digest of the path
  */
-public record Trajectory(short version, String hash) {
-
-  private static final Pattern HEX_64 = Pattern.compile("[0-9a-f]{64}");
+public record Trajectory(List<Round> rounds, TurnOutcome outcome, Fingerprint fingerprint) {
 
   public Trajectory {
-    Objects.requireNonNull(hash, "hash must not be null");
-    if (!HEX_64.matcher(hash).matches()) {
-      throw new IllegalArgumentException(
-          "a trajectory hash is 64 lowercase hex characters, not '" + hash + "'");
+    rounds = List.copyOf(rounds);
+    Objects.requireNonNull(outcome, "outcome must not be null");
+    Objects.requireNonNull(fingerprint, "fingerprint must not be null");
+  }
+
+  /**
+   * The calls the model asked for together. Their order says nothing.
+   *
+   * @param calls the calls of the round, never empty; a tool called twice is there twice
+   */
+  public record Round(List<Call> calls) {
+
+    public Round {
+      calls = List.copyOf(calls);
+      if (calls.isEmpty()) {
+        throw new IllegalArgumentException("a round has at least one call");
+      }
     }
+  }
+
+  /**
+   * One call of a tool and what it came to.
+   *
+   * @param tool the name the model called
+   * @param outcome what the call came to
+   */
+  public record Call(ToolName tool, CallOutcome outcome) {
+
+    public Call {
+      Objects.requireNonNull(tool, "tool must not be null");
+      Objects.requireNonNull(outcome, "outcome must not be null");
+    }
+  }
+
+  /** What a settled call came to, as far as the model can tell. */
+  public enum CallOutcome {
+    /** The tool ran and gave a result. */
+    SUCCESS,
+    /** The tool did not give a result: it threw, took too long, or could not be run. */
+    FAILED,
+    /** The call was not allowed. */
+    DENIED
   }
 }

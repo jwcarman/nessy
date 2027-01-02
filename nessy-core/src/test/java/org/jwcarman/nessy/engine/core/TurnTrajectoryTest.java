@@ -27,9 +27,9 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.CallFailure;
+import org.jwcarman.nessy.api.Fingerprint;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.Seq;
-import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.Usage;
@@ -58,7 +58,7 @@ class TurnTrajectoryTest {
     return State.opened(Instant.EPOCH, "Q");
   }
 
-  private static Trajectory of(State state) {
+  private static Fingerprint of(State state) {
     return TurnTrajectory.fingerprint(state, TurnOutcome.ANSWERED);
   }
 
@@ -106,7 +106,7 @@ class TurnTrajectoryTest {
   @Test
   void the_same_rounds_ending_five_ways_are_five_trajectories() {
     State state = opened().settled(A, CallOutcome.SUCCESS).roundClosed();
-    List<Trajectory> all =
+    List<Fingerprint> all =
         List.of(
             TurnTrajectory.fingerprint(state, TurnOutcome.ANSWERED),
             TurnTrajectory.fingerprint(state, TurnOutcome.TRUNCATED),
