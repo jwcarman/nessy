@@ -619,65 +619,10 @@ class TellHarnessTest {
       assertThat(running(harness).events(agent)).isEmpty();
       assertThat(Harnesses.rowsWaiting(agent)).isZero();
     }
-
-    @Test
-    void keeps_an_input_that_stops_rendering_until_it_can_be_and_accepts_the_next() {
-      var go = new CountDownLatch(1);
-      var broken = new AtomicBoolean();
-      var refused = new AtomicInteger();
-      InputRenderer<Note> fragile =
-          told -> {
-            if (broken.get() && told.body().equals("two")) {
-              refused.incrementAndGet();
-              throw new IllegalStateException("not now");
-            }
-            return RENDERER.render(told);
-          };
-      var harness = harness(held(go), fragile, settings -> {});
-
-      harness.tell(agent, note("one"));
-      harness.tell(agent, note("two"));
-      broken.set(true);
-      go.countDown();
-      turns.atLeast(1);
-      await().atMost(LIMIT).until(() -> refused.get() > 0);
-
-      assertThat(harness.tell(agent, note("three"))).isEqualTo(new TellOutcome.Accepted());
-      assertThat(running(harness).waiting(agent)).containsExactly(note("two"), note("three"));
-      broken.set(false);
-
-      assertThat(turns.atLeast(3))
-          .extracting(Turn::input)
-          .containsExactly(rendered("one"), rendered("two"), rendered("three"));
-    }
   }
 
   @Nested
   class An_accepted_input {
-
-    @Test
-    void has_its_turn_though_its_renderer_failed_just_as_it_was_told() {
-      var renderings = new AtomicInteger();
-      InputRenderer<Note> flaky =
-          told -> {
-            if (renderings.incrementAndGet() == 2) {
-              throw new IllegalStateException("not just now");
-            }
-            return RENDERER.render(told);
-          };
-      var harness = harness(answering(), flaky, settings -> {});
-      var one = note("one");
-
-      try {
-        harness.tell(agent, one);
-      } catch (RuntimeException _) {
-        // Refusing it is as good: its teller knows.
-        assertThat(running(harness).waiting(agent)).isEmpty();
-        return;
-      }
-
-      assertThat(turns.atLeast(1)).extracting(Turn::input).containsExactly(rendered("one"));
-    }
 
     @Test
     void has_its_turn_though_its_teller_could_not_see_that_the_last_one_was_over() {
@@ -746,26 +691,6 @@ class TellHarnessTest {
 
       assertThat(running(harness).waiting(agent)).containsExactly(note("next"));
       go.countDown();
-    }
-
-    @Test
-    void does_not_fail_the_next_teller() {
-      var go = new CountDownLatch(1);
-      var broken = new AtomicBoolean();
-      InputRenderer<Note> fragile =
-          told ->
-              broken.get() && told.body().equals("two")
-                  ? Collections.singletonList(null)
-                  : RENDERER.render(told);
-      var harness = harness(held(go), fragile, settings -> {});
-      harness.tell(agent, note("one"));
-      harness.tell(agent, note("two"));
-      broken.set(true);
-      go.countDown();
-      turns.atLeast(1);
-
-      assertThat(harness.tell(agent, note("three"))).isEqualTo(new TellOutcome.Accepted());
-      assertThat(running(harness).waiting(agent)).containsExactly(note("two"), note("three"));
     }
   }
 

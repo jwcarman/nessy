@@ -58,13 +58,11 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.CallFailure;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.Seq;
-import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.backend.event.ActionRequest;
 import org.jwcarman.nessy.backend.event.AgentEvent;
-import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
 import org.jwcarman.nessy.harness.ReturnFact.OrderConfirmed;
@@ -1305,18 +1303,6 @@ class KnowledgeTest {
     }
 
     @Test
-    void are_refused_to_the_teller_when_what_is_known_cannot_be_read() {
-      storeOneThatCannotBeRead();
-      var harness = harness((input, context) -> context.establish(VERIFIED));
-
-      assertThatThrownBy(() -> harness.tell(agent, "one"))
-          .isInstanceOf(RecordFamily.UnreadableRecord.class);
-      assertThat(events(harness)).isEmpty();
-      assertThat(Harnesses.rowsWaiting(agent)).isZero();
-      assertThat(rows()).isEqualTo(1);
-    }
-
-    @Test
     void are_neither_read_nor_saved_without_a_way_to_make_them() {
       storeOneThatCannotBeRead();
       var harness =
@@ -1379,29 +1365,6 @@ class KnowledgeTest {
     }
 
     @Test
-    void a_database_error_behind_a_stuck_input_does_not_accept_what_was_not_saved() {
-      var jdbc = new JdbcTemplate(Harnesses.dataSource());
-      var harness =
-          harness(
-              held,
-              (input, context) -> {
-                if (input.equals("bad")) {
-                  jdbc.execute("SELECT * FROM no_such_table");
-                }
-              });
-      harness.tell(agent, "one");
-      harness.tell(agent, "bad");
-      go.countDown();
-      turns.atLeast(1);
-      await().atMost(LIMIT).until(() -> running(harness).state(agent) instanceof AgentState.Idle);
-      int before = Harnesses.rowsWaiting(agent);
-
-      assertThat(harness.tell(agent, "three")).isEqualTo(new TellOutcome.Accepted());
-
-      assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(before + 1);
-    }
-
-    @Test
     void take_no_more_changes_once_made() {
       var harness = harness(this::recording);
       say(harness, "one");
@@ -1412,29 +1375,6 @@ class KnowledgeTest {
       assertThatThrownBy(() -> context.refute(VERIFIED)).isInstanceOf(IllegalStateException.class);
       assertThatThrownBy(context::clearKnowledge).isInstanceOf(IllegalStateException.class);
       assertThatThrownBy(() -> context.establish(null)).isInstanceOf(NullPointerException.class);
-    }
-
-    @Test
-    void an_input_whose_facts_cannot_be_made_does_not_lose_the_one_told_behind_it() {
-      var harness = harness(held, this::recording);
-
-      assertThatThrownBy(() -> harness.tell(agent, "bad at once"))
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessage("no facts in this");
-      assertThat(events(harness)).isEmpty();
-      assertThat(Harnesses.rowsWaiting(agent)).isZero();
-
-      harness.tell(agent, "one");
-      harness.tell(agent, "bad later");
-      harness.tell(agent, "two");
-      go.countDown();
-      turns.atLeast(1);
-      await().atMost(LIMIT).until(() -> made.size() >= 3);
-
-      assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(2);
-      assertThat(harness.tell(agent, "three")).isEqualTo(new TellOutcome.Accepted());
-      assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(3);
-      assertThat(known()).containsExactly(new ReasonGiven("one"));
     }
   }
 

@@ -298,10 +298,10 @@ public interface HarnessBuilder {
      *
      * <p>The policy runs in {@code tell}'s transaction, with the agent's backlog locked, and sees
      * only what waits. A turn under way is never touched. An input that the policy makes, such as
-     * by merging, is saved, read back and rendered before it is kept. If the policy throws, {@code
-     * tell} throws what it threw and nothing is saved. A policy that reads what waits cannot run if
-     * one of those inputs can no longer be read, and then {@code tell} throws too. {@code tell}
-     * answers that the input was accepted even if the policy drops it.
+     * by merging, is saved as it is, and if it cannot be used, its turn ends as failed. If the
+     * policy throws, {@code tell} throws what it threw and nothing is saved. A policy that reads
+     * what waits cannot run if one of those inputs can no longer be read, and then {@code tell}
+     * throws too. {@code tell} answers that the input was accepted even if the policy drops it.
      */
     Finish<TellHarness<I>> backlogPolicy(BacklogPolicy<I> policy);
   }

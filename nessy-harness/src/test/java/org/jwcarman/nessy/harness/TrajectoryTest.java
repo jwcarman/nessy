@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.BacklogPolicy;
+import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnDecision;
 import org.jwcarman.nessy.api.TurnPolicy;
@@ -304,6 +305,50 @@ class TrajectoryTest {
     assertThat(awaitRows(type, 2))
         .extracting(Row::outcome, Row::rounds, Row::calls)
         .containsExactly(tuple("ANSWERED", 0, 0), tuple("FAILED", 0, 0));
+  }
+
+  /** Renders what is sent, and fails when its turn begins. */
+  private static InputRenderer<String> failingLater() {
+    var rendered = new AtomicInteger();
+    return input -> {
+      if (rendered.incrementAndGet() > 1) {
+        throw new IllegalStateException("cannot");
+      }
+      return List.of(new Block.Text(input));
+    };
+  }
+
+  @Test
+  void a_told_input_that_cannot_be_rendered_ends_its_turn_as_failed() {
+    var harness =
+        factory
+            .harness(type.value())
+            .input(String.class, failingLater())
+            .instructions("You listen.")
+            .inference(answering(), OPTIONS)
+            .build();
+
+    assertThat(harness.tell(agent, "one")).isEqualTo(new TellOutcome.Accepted());
+
+    assertThat(awaitRows(type, 1)).extracting(Row::outcome).containsExactly("FAILED");
+  }
+
+  @Test
+  void an_asked_input_that_cannot_be_rendered_ends_its_turn_as_failed() {
+    var outcomes = new Outcomes<String>();
+    var harness =
+        factory
+            .harness(type.value())
+            .input(String.class, failingLater())
+            .instructions("You answer.")
+            .inference(answering(), OPTIONS)
+            .deliver(Ref.class, outcomes)
+            .build();
+
+    var recipient = ask(harness, agent, "one");
+
+    assertThat(outcomes.of(recipient)).isInstanceOf(AskOutcome.Failed.class);
+    assertThat(awaitRows(type, 1)).extracting(Row::outcome).containsExactly("FAILED");
   }
 
   private static void pass(CountDownLatch gate) {

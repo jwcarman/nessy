@@ -77,7 +77,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Pawl](https://github.com/jwcarman/pawl) and talk to models through
   [Varve](https://github.com/jwcarman/varve). A builder makes one of three kinds: told (with any
   `BacklogPolicy`), asked, or a subagent that other agents use as a tool. Telling, asking and
-  answering join the caller's transaction, which must be read committed. No work starts before
+  answering join the caller's transaction, which must be read committed. An input is rendered when
+  it is sent, and if that fails, nothing is saved. Once it is accepted, an input that cannot be used
+  ends its turn as failed. No work starts before
   `HarnessFactory.start()`.
 - **Every ask that commits is delivered an outcome**, by a handler that may be called more than once
   and out of order. `Delivery.key()` is the same each time.

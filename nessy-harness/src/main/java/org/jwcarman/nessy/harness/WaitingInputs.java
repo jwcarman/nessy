@@ -19,14 +19,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
@@ -41,7 +38,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
  *
  * <p>An input that the policy writes back as it was read keeps the bytes it was saved with, and a
  * rewrite leaves its row alone, but for its place. Any other, such as a merged one, or one that the
- * policy changed where it lay, is saved anew, and is first read back and rendered.
+ * policy changed where it lay, is saved anew.
  */
 final class WaitingInputs<I> implements Coalescing<I> {
 
@@ -50,10 +47,8 @@ final class WaitingInputs<I> implements Coalescing<I> {
    *
    * @param read as it reads back from {@code saved}, written again, which tells whether the policy
    *     has changed it since
-   * @param arriving whether it is the one that arrived, or was read from a row that holds what this
-   *     arrival wrote
    */
-  private record Given<I>(BacklogItem<I> item, byte[] saved, byte[] read, boolean arriving) {}
+  private record Given<I>(BacklogItem<I> item, byte[] saved, byte[] read) {}
 
   /**
    * A row that waits.
@@ -63,46 +58,35 @@ final class WaitingInputs<I> implements Coalescing<I> {
   private record Held(Backlog.Waiting row, byte[] input) {}
 
   /** What one item of the policy's is to be saved as. */
-  private record Saving(byte[] input, Instant arrivedAt, boolean ours) {}
+  private record Saving(byte[] input, Instant arrivedAt) {}
 
   private final Backlog backlog;
   private final AgentId agentId;
   private final Class<I> inputType;
   private final Codec<I> codec;
-  private final Consumer<I> usable;
 
   /** By the input itself, since two that are equal may have been saved as different bytes. */
   private final Map<I, List<Given<I>>> given = new IdentityHashMap<>();
 
-  private final Set<UUID> written = new HashSet<>();
-
   /** What was written down in each row, so that no row is decrypted twice. */
   private final Map<UUID, byte[]> opened = new HashMap<>();
 
-  /**
-   * @param usable throws if an input cannot be rendered
-   */
-  WaitingInputs(
-      Backlog backlog, AgentId agentId, Class<I> inputType, Codec<I> codec, Consumer<I> usable) {
+  WaitingInputs(Backlog backlog, AgentId agentId, Class<I> inputType, Codec<I> codec) {
     this.backlog = backlog;
     this.agentId = agentId;
     this.inputType = inputType;
     this.codec = codec;
-    this.usable = usable;
   }
 
   /**
    * Has the policy decide what waits, now that an input has arrived.
    *
-   * @param input as it is to be saved, which has been read back and rendered already
-   * @return the rows that hold what this arrival wrote: the input itself or what was made of it,
-   *     and not what waited before
+   * @param input as it is to be saved
    */
-  Set<UUID> arrive(BacklogPolicy<I> policy, byte[] input, Instant arrivedAt) {
+  void arrive(BacklogPolicy<I> policy, byte[] input, Instant arrivedAt) {
     var arriving = new BacklogItem<>(codec.decode(input), arrivedAt);
-    give(new Given<>(arriving, input, codec.encode(arriving.input()), true));
+    give(new Given<>(arriving, input, codec.encode(arriving.input())));
     policy.coalesce(this, arriving);
-    return written;
   }
 
   @Override
@@ -146,7 +130,7 @@ final class WaitingInputs<I> implements Coalescing<I> {
       try {
         var input = opened(waiting);
         var item = new BacklogItem<>(codec.decode(input), waiting.arrivedAt());
-        one = new Given<>(item, input, codec.encode(item.input()), written.contains(waiting.id()));
+        one = new Given<>(item, input, codec.encode(item.input()));
       } catch (RuntimeException | Error e) {
         throw unreadable(e);
       }
@@ -231,9 +215,6 @@ final class WaitingInputs<I> implements Coalescing<I> {
 
   private void note(UUID row, Saving saving) {
     opened.put(row, saving.input());
-    if (saving.ours()) {
-      written.add(row);
-    }
   }
 
   private Saving saving(BacklogItem<I> item) {
@@ -244,8 +225,7 @@ final class WaitingInputs<I> implements Coalescing<I> {
             .filter(one -> Arrays.equals(one.read(), now))
             .toList();
     if (unchanged.isEmpty()) {
-      usable.accept(codec.decode(now));
-      return new Saving(now, item.arrivedAt(), true);
+      return new Saving(now, item.arrivedAt());
     }
     // Inputs that are one instance, as constants are, are told apart by the item they came in.
     var from =
@@ -253,7 +233,7 @@ final class WaitingInputs<I> implements Coalescing<I> {
             .filter(one -> one.item() == item)
             .findFirst()
             .orElseGet(unchanged::getFirst);
-    return new Saving(from.saved(), item.arrivedAt(), from.arriving());
+    return new Saving(from.saved(), item.arrivedAt());
   }
 
   /** Nothing of the failure but its class, as what it says may quote the input. */

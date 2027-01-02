@@ -36,7 +36,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -276,36 +275,6 @@ class BacklogPolicyTest {
               shownAfter(
                   bossFirst, ann("1"), note("boss", "2"), bob("3"), note("boss", "4"), ann("5")))
           .containsExactly("ann: start", "boss: 4", "boss: 2", "ann: 1", "bob: 3", "ann: 5");
-    }
-
-    /** What an application writes to order by importance: keep the input, then sort what waits. */
-    @Test
-    void that_reads_back_the_input_it_kept_still_has_tell_refuse_one_that_cannot_be_started_on() {
-      BacklogPolicy<Note> sorting =
-          (backlog, incoming) -> {
-            backlog.append(incoming);
-            backlog.rewrite(
-                backlog.all().stream()
-                    .sorted(Comparator.comparing(item -> item.input().author()))
-                    .toList());
-          };
-      var harness =
-          building(RENDERER)
-              .facts(
-                  Noted.class,
-                  facts ->
-                      facts.fromInput((input, context) -> {
-                        throw new IllegalStateException("too loud");
-                      }))
-              .instructions("You take notes.")
-              .inference(model, OPTIONS)
-              .backlogPolicy(sorting)
-              .build();
-      var one = ann("1");
-
-      assertThatThrownBy(() -> harness.tell(agent, one)).hasMessage("too loud");
-
-      assertThat(rowsWaiting(agent)).isZero();
     }
 
     @Test
@@ -724,51 +693,6 @@ class BacklogPolicyTest {
           .isNotEmpty()
           .extracting(BacklogPolicyTest::everythingIn)
           .noneMatch(line -> line.contains("SECRET"));
-    }
-
-    @Test
-    void a_merged_input_that_cannot_be_rendered_is_refused_by_tell() {
-      InputRenderer<Note> renderer =
-          input -> {
-            if (input.body().contains("+")) {
-              throw new IllegalStateException("cannot show a sum");
-            }
-            return RENDERER.render(input);
-          };
-      var harness = busy(harness(mergingByAuthor("+"), renderer));
-      harness.tell(agent, ann("1"));
-      var second = ann("2");
-
-      assertThatThrownBy(() -> harness.tell(agent, second)).hasMessage("cannot show a sum");
-
-      assertThat(shown()).containsExactly("ann: start", "ann: 1");
-    }
-
-    @Test
-    void an_input_the_policy_made_that_cannot_be_started_on_is_refused_by_tell() {
-      var harness =
-          building(RENDERER)
-              .facts(
-                  Noted.class,
-                  facts ->
-                      facts.fromInput((input, context) -> {
-                        if (input.body().endsWith("!")) {
-                          throw new IllegalStateException("too loud");
-                        }
-                      }))
-              .instructions("You take notes.")
-              .inference(model, OPTIONS)
-              .backlogPolicy((backlog, incoming) ->
-                  backlog.append(
-                      new BacklogItem<>(
-                          note(incoming.input().author(), incoming.input().body() + "!"),
-                          incoming.arrivedAt())))
-              .build();
-      var one = ann("1");
-
-      assertThatThrownBy(() -> harness.tell(agent, one)).hasMessage("too loud");
-
-      assertThat(rowsWaiting(agent)).isZero();
     }
 
     @Test

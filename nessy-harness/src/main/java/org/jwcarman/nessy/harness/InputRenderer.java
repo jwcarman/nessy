@@ -23,8 +23,9 @@ import org.jwcarman.varve.Block;
 /**
  * How an input becomes something a model can read.
  *
- * <p>It runs when an input is told, to find one that cannot be used, and again when the input's
- * turn begins. It may run inside a transaction, so it should format and not fetch.
+ * <p>It runs when an input is sent, and if that fails, the sender is thrown to and nothing is
+ * saved. It runs again when the input's turn begins, and if it fails then, that turn ends as
+ * failed. It may run inside a transaction, so it should format and not fetch.
  *
  * @param <I> the input
  */

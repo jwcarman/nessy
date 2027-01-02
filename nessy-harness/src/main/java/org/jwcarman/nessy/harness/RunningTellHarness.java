@@ -22,8 +22,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
-import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -58,9 +56,6 @@ import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Turn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -71,7 +66,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
 
   private static final Logger LOG = LoggerFactory.getLogger(RunningTellHarness.class);
 
-  /** What the history holds of an input that was asked and could not be used. */
+  /** What the history holds of an input that could not be used. */
   private static final String UNUSABLE_NOTE = "(This input could not be used.)";
 
   private final AgentType type;
@@ -213,164 +208,48 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(input, "input");
     byte[] written = codec.encode(input);
-    // Tried now, so that an input that cannot be used fails for whoever sent it.
+    // Tried now, so that a renderer with a bug throws in the code that sent the input.
     content(codec.decode(written));
-    var failed = addAndFeed(agentId, written, recipient);
-    // One that was asked, ahead of this one, spoiled the transaction: it is ended apart from it,
-    // and this one is saved anew.
-    while (failed instanceof NotBegun ahead) {
-      endApart(agentId, ahead);
-      failed = addAndFeed(agentId, written, recipient);
-    }
-    // Thrown out here, as Spring logs what is thrown inside, and it may quote the input.
-    if (failed instanceof Error error) {
+    var thrown =
+        transactions.<Throwable>execute(status -> {
+          try {
+            backlog.lock(agentId);
+            enqueue(agentId, written, recipient);
+            feed(agentId);
+            return null;
+          } catch (RuntimeException | Error e) {
+            // Thrown outside, as Spring logs what is thrown inside, and it may quote an input.
+            status.setRollbackOnly();
+            return e;
+          }
+        });
+    if (thrown instanceof Error error) {
       throw error;
     }
-    if (failed instanceof RuntimeException e) {
+    if (thrown instanceof RuntimeException e) {
       throw e;
     }
-  }
-
-  /**
-   * Saves an input, or has the policy decide what is saved, and feeds the agent, in one
-   * transaction.
-   *
-   * @return null if it was saved; a {@link NotBegun} if nothing was, and the one at the front is to
-   *     be ended first, in a transaction of its own; or what the sender is to be thrown, which of
-   *     an input ahead of theirs says only the class. What the policy threw is returned as it is.
-   */
-  private Throwable addAndFeed(AgentId agentId, byte[] written, StoredRecipient recipient) {
-    return transactions.execute(status -> {
-      backlog.lock(agentId);
-      Set<UUID> ours;
-      try {
-        ours = enqueue(agentId, written, recipient);
-      } catch (RuntimeException | Error e) {
-        status.setRollbackOnly();
-        return e;
-      }
-      // A failed statement while feeding would spoil the transaction, and the input just added
-      // would be lost at the commit. Going back to here keeps it.
-      backlog.savepoint();
-      try {
-        feed(agentId, ours, status);
-      } catch (NotBegun e) {
-        boolean ahead = !ours.contains(e.row);
-        // A transaction of the caller's cannot be run again, so then the sender is thrown what
-        // spoiled it.
-        if (ahead
-            && e.asked
-            && e.unusable
-            && status.isRollbackOnly()
-            && status.isNewTransaction()) {
-          status.setRollbackOnly();
-          return e;
-        }
-        // Nothing else would start its own input, so its sender hears of it and nothing is
-        // saved. So does the sender behind one that was asked, and anyone who meets an Error.
-        if (!ahead || e.failure instanceof Error || e.asked) {
-          status.setRollbackOnly();
-          return ahead ? unquoted(e) : e.failure;
-        }
-        // The one at the front was told, and is not this sender's fault, so theirs is saved
-        // behind it.
-        backlog.rollBackToSavepoint();
-        report(agentId, e);
-      }
-      backlog.releaseSavepoint();
-      return null;
-    });
   }
 
   /**
    * Adds an input to those that wait, or has the policy decide what waits now that it has arrived.
    * An input that is asked is always added, as no agent that is asked has a policy. Needs the lock.
-   *
-   * @return the rows that hold what was written for this input
    */
-  private Set<UUID> enqueue(AgentId agentId, byte[] written, StoredRecipient recipient) {
+  private void enqueue(AgentId agentId, byte[] written, StoredRecipient recipient) {
     var arrivedAt = Instant.now();
     if (backlogPolicy == null) {
-      return Set.of(backlog.add(agentId, written, arrivedAt, recipient));
+      backlog.add(agentId, written, arrivedAt, recipient);
+    } else {
+      new WaitingInputs<>(backlog, agentId, inputType, codec)
+          .arrive(backlogPolicy, written, arrivedAt);
     }
-    var ours =
-        new WaitingInputs<>(backlog, agentId, inputType, codec, this::content)
-            .arrive(backlogPolicy, written, arrivedAt);
-    // The policy may have caught a failed statement, and nothing could then be saved.
-    if (backlog.isAborted()) {
-      throw new UnexpectedRollbackException("the transaction can no longer commit");
-    }
-    return ours;
   }
 
-  /**
-   * What a sender is thrown for an input ahead of theirs: its class and nothing it says, which may
-   * quote that input.
-   */
-  private static Throwable unquoted(NotBegun ahead) {
-    var kind = ahead.failure.getClass().getName();
-    if (ahead.failure instanceof Error) {
-      return new Error(kind);
-    }
-    return ahead.unusable
-        ? new IllegalStateException("an input ahead of this one cannot be used: " + kind)
-        : new DataAccessResourceFailureException(
-            "the database failed on an input ahead of this one: " + kind);
-  }
-
-  /**
-   * Starts on the input at the front, if there is one and the agent is idle. One that was asked and
-   * can no longer be used has its turn ended as failed. Called only from a task.
-   */
+  /** Starts on the input at the front, if there is one and the agent is idle. */
   void takeNext(AgentId agentId) {
-    var failed =
-        transactions.<NotBegun>execute(status -> {
-          backlog.lock(agentId);
-          try {
-            feed(agentId, null, status);
-          } catch (NotBegun e) {
-            // Stored facts that cannot be read block the agent until a deploy can read them.
-            if (e.unusable
-                ? !e.asked
-                : Failures.isA(e.failure, RecordFamily.UnreadableRecord.class)) {
-              report(agentId, e);
-            }
-            status.setRollbackOnly();
-            return e;
-          }
-          return null;
-        });
-    if (failed == null) {
-      return;
-    }
-    if (failed.unusable && failed.asked) {
-      // In a transaction of its own, as what the application did may have spoiled the first.
-      endApart(agentId, failed);
-      return;
-    }
-    // Pawl would log an Error with its message, which may quote the input.
-    if (failed.failure instanceof Error error) {
-      throw new AgentTasks.Unquoted(error);
-    }
-    if (!failed.unusable && failed.failure instanceof RuntimeException e) {
-      throw e;
-    }
-    throw failed;
-  }
-
-  /**
-   * Ends the turn of an input that cannot be used, in a transaction that runs no code of the
-   * application, if the agent is still idle and the input still at the front.
-   */
-  private void endApart(AgentId agentId, NotBegun why) {
     transactions.executeWithoutResult(status -> {
       backlog.lock(agentId);
-      if (state(agentId) instanceof AgentState.Idle idle) {
-        backlog
-            .front(agentId)
-            .filter(front -> front.id().equals(why.row))
-            .ifPresent(front -> endAsUnusable(agentId, idle.seq().next().opensTurn(), front, why));
-      }
+      feed(agentId);
     });
   }
 
@@ -629,16 +508,10 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   }
 
   /**
-   * Starts on the input at the front, if the agent is idle. Needs the lock, and, where an input was
-   * added, a savepoint to go back to.
-   *
-   * @param justAdded the rows that were written in this transaction, whose sender hears of it if
-   *     one cannot be used, and empty if the policy kept nothing of theirs, or null if nothing was
-   *     sent. An input ahead of them that was asked and cannot be used is ended here, if the
-   *     transaction can still commit.
-   * @throws NotBegun if the input at the front could not be started on
+   * Starts on the input at the front, if the agent is idle. One that cannot be read, rendered,
+   * labeled or made into facts has its turn ended as failed. Needs the lock.
    */
-  private void feed(AgentId agentId, Set<UUID> justAdded, TransactionStatus status) {
+  private void feed(AgentId agentId) {
     // A busy agent is left alone, and the input is rendered when its turn can begin.
     if (!(state(agentId) instanceof AgentState.Idle idle)) {
       return;
@@ -649,21 +522,19 @@ final class RunningTellHarness<I> implements TellHarness<I> {
           var turn = idle.seq().next().opensTurn();
           Start start;
           try {
-            start = start(agentId, turn, front, status);
-          } catch (NotBegun e) {
-            if (justAdded != null
-                && !justAdded.contains(e.row)
-                && e.asked
-                && e.unusable
-                && !status.isRollbackOnly()) {
-              // Whatever was done while it was being looked at is undone.
-              backlog.rollBackToSavepoint();
-              endAsUnusable(agentId, turn, front, e);
-              return;
-            }
-            throw e;
+            start = start(agentId, turn, front);
+          } catch (RuntimeException | Error e) {
+            endAsUnusable(agentId, turn, front, e);
+            return;
           }
-          begin(agentId, turn, front, start.command()).ifPresent(at -> start.facts().accept(at));
+          // Stored before the command that points to it.
+          var command =
+              new AgentCommand.StartTurn(
+                  contents.put(agentId, start.content()),
+                  start.label(),
+                  front.arrivedAt(),
+                  Instant.now());
+          begin(agentId, turn, front, command).ifPresent(start.facts());
         });
   }
 
@@ -682,10 +553,11 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   }
 
   /**
-   * Ends the turn of an input that was asked and can no longer be used, so that its outcome is
-   * delivered and the next input starts. The model call that its start plans finds the turn over.
+   * Ends the turn of an input that cannot be used, so that the next input starts, and the outcome
+   * of one that was asked is delivered. The model call that its start plans finds the turn over.
    */
-  private void endAsUnusable(AgentId agentId, TurnId turn, Backlog.Waiting front, NotBegun why) {
+  private void endAsUnusable(
+      AgentId agentId, TurnId turn, Backlog.Waiting front, Throwable failure) {
     var note = contents.put(agentId, List.of(new Block.Text(UNUSABLE_NOTE)));
     var command =
         new AgentCommand.StartTurn(
@@ -693,7 +565,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     if (begin(agentId, turn, front, command).isEmpty()) {
       return;
     }
-    var kind = why.failure.getClass().getName();
+    var kind = failure.getClass().getName();
     machine.tell(
         agentId.value().toString(),
         new AgentCommand.CompleteInference(
@@ -708,8 +580,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         agentId, () -> new TurnEvent.TurnEnded(turn, EndedTurn.withoutCalls(TurnOutcome.FAILED)));
     afterCommit(() ->
         LOG.error(
-            "{}/{}: an input that was asked cannot be read, rendered or made into facts ({}); its"
-                + " turn {} ends as failed",
+            "{}/{}: an input cannot be read, rendered or made into facts ({}); its turn {} ends as"
+                + " failed",
             type.value(),
             agentId.value(),
             kind,
@@ -727,52 +599,12 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         });
   }
 
-  /** The command that starts a turn, and what saves the facts of its input. */
-  private record Start(AgentCommand command, Consumer<Seq> facts) {}
+  /** What an input starts a turn with, and what saves the facts of it. */
+  private record Start(List<Block.InputContent> content, String label, Consumer<Seq> facts) {}
 
-  private Start start(
-      AgentId agentId, TurnId turn, Backlog.Waiting front, TransactionStatus status) {
-    I input;
-    List<Block.InputContent> content;
-    String label;
-    Consumer<Seq> facts;
-    boolean spoiled = status.isRollbackOnly();
-    try {
-      input = codec.decode(front.input());
-      content = content(input);
-      label = labels.of(input);
-      // Looked at before the facts are, whose statements would fail and seem to be at fault.
-      requireSound(front, status, spoiled);
-      facts = knowledge.fromInput(agentId, turn, input);
-      if (knowledge.takesFactsFromInput()) {
-        requireSound(front, status, spoiled);
-      }
-    } catch (NotBegun e) {
-      throw e;
-    } catch (RuntimeException e) {
-      throw new NotBegun(front, e, !Failures.mayPass(e));
-    } catch (Error e) {
-      // Carried out like the others, so that Spring does not log it. It says nothing of the input.
-      throw new NotBegun(front, e, false);
-    }
-    // Stored before the command that points to it.
-    return new Start(
-        new AgentCommand.StartTurn(
-            contents.put(agentId, content), label, front.arrivedAt(), Instant.now()),
-        facts);
-  }
-
-  /**
-   * The application's code may have caught a failure that leaves the transaction unable to commit.
-   *
-   * @param spoiled whether it could not commit before that code ran
-   * @throws NotBegun if it can no longer commit, and that is the input's doing
-   */
-  private void requireSound(Backlog.Waiting front, TransactionStatus status, boolean spoiled) {
-    if (!spoiled && (status.isRollbackOnly() || backlog.isAborted())) {
-      throw new NotBegun(
-          front, new UnexpectedRollbackException("the transaction can no longer commit"), true);
-    }
+  private Start start(AgentId agentId, TurnId turn, Backlog.Waiting front) {
+    I input = codec.decode(front.input());
+    return new Start(content(input), labels.of(input), knowledge.fromInput(agentId, turn, input));
   }
 
   private List<Block.InputContent> content(I input) {
@@ -782,37 +614,5 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     }
     // A null among them is found here, while it is still this input's fault.
     return List.copyOf(content);
-  }
-
-  private void report(AgentId agentId, NotBegun e) {
-    // Only the kind of failure: its message may quote the input.
-    LOG.error(
-        "{}/{}: the input at the front of the backlog cannot be read, rendered or made into facts"
-            + " ({}); it stays there until it can be",
-        type.value(),
-        agentId.value(),
-        e.failure.getClass().getName());
-  }
-
-  /** The input at the front of a backlog could not be started on. */
-  private static final class NotBegun extends RuntimeException {
-    private static final long serialVersionUID = 1L;
-
-    private final UUID row;
-    private final boolean asked;
-    private final transient Throwable failure;
-
-    /** Whether it is the input that is at fault. */
-    private final boolean unusable;
-
-    NotBegun(Backlog.Waiting front, Throwable failure, boolean unusable) {
-      super(
-          "the input at the front of the backlog cannot be read, rendered or made into facts",
-          failure);
-      this.row = front.id();
-      this.asked = front.recipient() != null;
-      this.failure = failure;
-      this.unusable = unusable;
-    }
   }
 }

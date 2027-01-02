@@ -119,11 +119,6 @@ final class AgentKnowledge<I, F> {
         bindings);
   }
 
-  /** Whether a new input is looked at for facts, which runs the application's code. */
-  boolean takesFactsFromInput() {
-    return factsFromInput != null;
-  }
-
   /**
    * Finds what a new input changes, before its turn starts. What is returned saves it, as of the
    * event that started the turn, and needs what {@link Facts#save} needs.

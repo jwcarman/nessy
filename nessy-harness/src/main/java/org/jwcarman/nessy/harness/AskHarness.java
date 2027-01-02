@@ -50,13 +50,9 @@ public interface AskHarness<I, O, R> {
    * every record. A record can then be renamed or moved, but after its name is changed, what is
    * waiting cannot be read until a harness that knows the old name takes it up.
    *
-   * <p>The input is rendered now, and if that fails, this throws and nothing is saved. Its facts
-   * ({@link FactsConfig#fromInput}) are made when its turn starts. If the agent is idle with
-   * nothing waiting, that is now too: if they cannot be made, this throws that exception and
-   * nothing is saved. Otherwise the question is accepted, and if it cannot be rendered or made into
-   * facts when its turn comes, that turn ends as failed, which is delivered, and the agent goes on.
-   * A failure that may not happen next time, such as the database's, leaves it at the front to be
-   * tried again.
+   * <p>The input is rendered when it is sent, and if that fails, this throws and nothing is saved.
+   * Once it is accepted, an input that cannot be used ends its turn as failed, which is delivered.
+   * Its facts ({@link FactsConfig#fromInput}) are made when that turn starts.
    *
    * <p>An application that asks several agents in one transaction does so in a fixed order, such as
    * that of their ids, or the database may end one of two such transactions.

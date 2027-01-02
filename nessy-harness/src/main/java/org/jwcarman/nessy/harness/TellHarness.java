@@ -30,11 +30,9 @@ public interface TellHarness<I> {
    * joins the caller's transaction if there is one, and that transaction must be at the read
    * committed isolation level.
    *
-   * <p>The input is rendered now, and if that fails, this throws and nothing is saved. Its facts
-   * ({@link FactsConfig#fromInput}) are made when its turn starts. If the agent is idle with
-   * nothing waiting, that is now too: if they cannot be made, this throws that exception and
-   * nothing is saved. Otherwise the input is accepted, and if it cannot be rendered or made into
-   * facts when its turn comes, it stays at the front and those behind it wait.
+   * <p>The input is rendered when it is sent, and if that fails, this throws and nothing is saved.
+   * Once it is accepted, an input that cannot be used ends its turn as failed. Its facts ({@link
+   * FactsConfig#fromInput}) are made when that turn starts.
    *
    * <p>An application that tells several agents in one transaction does so in a fixed order, such
    * as that of their ids, or the database may end one of two such transactions.

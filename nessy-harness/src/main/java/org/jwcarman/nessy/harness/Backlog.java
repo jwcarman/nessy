@@ -29,7 +29,6 @@ import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -48,9 +47,6 @@ final class Backlog {
       SELECT id, place, input, arrived_at, recipient_kind, recipient FROM nessy_backlog
       WHERE agent_type = ? AND agent_id = ? ORDER BY place, id\
       """;
-
-  /** PostgreSQL's code for a statement sent after one has failed. */
-  private static final String IN_FAILED_TRANSACTION = "25P02";
 
   /**
    * An input that waits.
@@ -86,39 +82,6 @@ final class Backlog {
     return given instanceof TransactionAwareDataSourceProxy proxy
         ? Objects.requireNonNull(proxy.getTargetDataSource(), "targetDataSource")
         : given;
-  }
-
-  /**
-   * Marks where the transaction can go back to, also after a statement has failed in it. It is done
-   * in SQL, as not every transaction manager has savepoints. Needs a transaction.
-   */
-  void savepoint() {
-    operations.execute("SAVEPOINT nessy_feed");
-  }
-
-  /** Undoes what was done since {@link #savepoint}, which stays. */
-  void rollBackToSavepoint() {
-    operations.execute("ROLLBACK TO SAVEPOINT nessy_feed");
-  }
-
-  void releaseSavepoint() {
-    operations.execute("RELEASE SAVEPOINT nessy_feed");
-  }
-
-  /** Whether a statement has failed in the transaction, so that it takes no more. */
-  boolean isAborted() {
-    try {
-      jdbc.sql("SELECT 1").query(Integer.class).single();
-      return false;
-    } catch (DataAccessException e) {
-      // The driver puts the statement that failed first among the causes, so each one is looked at.
-      for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
-        if (cause instanceof SQLException sql && IN_FAILED_TRANSACTION.equals(sql.getSQLState())) {
-          return true;
-        }
-      }
-      throw e;
-    }
   }
 
   /**

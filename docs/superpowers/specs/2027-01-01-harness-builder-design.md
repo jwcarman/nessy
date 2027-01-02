@@ -216,18 +216,15 @@ What follows from that:
   as an error by its type's name, and succeeds once a deploy can read it.
 - Like all other work, no delivery happens before `HarnessFactory.start()`.
 
-### An input that can no longer be used
+### An input that cannot be used
 
-An input was accepted, waited, and when its turn comes it can no longer be read, rendered or made into
-facts, perhaps because a deploy changed its type. Today it stays at the front and everything behind it waits.
+The input is rendered when it is sent, and if that fails, the sender is thrown to and nothing is saved. Once
+it is accepted, an input that cannot be used ends its turn as failed: one that cannot be read, rendered or
+made into facts when its turn begins. It does not matter whether it was told or asked, or what was thrown. No
+model is called, the history shows that there was an input that could not be used, the outcome of an asked one
+is delivered as `Failed` without quoting the input, and the next input starts.
 
-- **Asked:** the turn ends at once as `Failed`, saying so without quoting the input. It is delivered like
-  any other outcome, and the next input starts. No model is called. The history shows that there was an
-  input that could not be used.
-- **Told:** as today. It stays at the front and is logged, so a deploy can fix it and nothing is lost in
-  silence.
-
-So a bad deploy fails the questions that come up while it is running. That is the price of the promise.
+So a bad deploy fails the inputs whose turns begin while it is running.
 
 ## Subagents
 
@@ -474,7 +471,7 @@ kept in order.
 
 - The policy runs in `tell`'s transaction, with the agent's backlog locked, and sees only what is waiting. A
   running turn is never touched.
-- An input the policy makes, such as by merging, is checked as an arriving one is.
+- An input the policy makes, such as by merging, is saved as it is.
 - If the policy throws, `tell` throws and nothing is saved.
 - `tell` answers `Accepted` even if the policy drops the input, as that type already says.
 
@@ -584,8 +581,8 @@ Against real Postgres with a scripted model, as the harness's tests are.
 - A server stopped at each point between the ask and the end of the delivery: the outcome still arrives.
 - A handler that fails twice is called a third time with the same key. The next input starts meanwhile.
 - A rolled-back ask delivers nothing and runs nothing.
-- An asked input that can no longer be read is delivered as `Failed`, no model is called, and the one
-  behind it runs. A told one stays at the front.
+- An accepted input that cannot be used ends its turn as failed, no model is called, and the one behind it
+  runs. The outcome of an asked one is delivered as `Failed`.
 - A recipient that cannot be read is delivered after a restart with a harness that can read it.
 - Once delivered, the recipient is in no table. No recipient is ever in a log.
 

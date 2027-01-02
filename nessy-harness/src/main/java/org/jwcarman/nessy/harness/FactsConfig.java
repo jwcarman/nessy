@@ -34,15 +34,11 @@ public final class FactsConfig<I, F> {
 
   /**
    * Finds facts in a new input. It is called when the input's turn starts, and not when the input
-   * is told. It may be called again for one input, so it must only compute.
+   * is sent. It may be called again for one input, so it must only compute.
    *
    * <p>The facts of an input cannot be made if this throws, if a fact does not read back equal to
-   * what is written, or if a stored fact that is needed cannot be read. If the agent is idle with
-   * nothing waiting, {@link TellHarness#tell} or {@link AskHarness#ask} then throws that exception
-   * and nothing is saved. Otherwise the input is accepted. If its facts cannot be made when its
-   * turn comes, a told input stays at the front with those behind it waiting, and an asked one ends
-   * its turn as failed and the agent goes on. A failure that may not happen next time, such as the
-   * database's, leaves either at the front to be tried again.
+   * what is written, or if a stored fact that is needed cannot be read. Its turn then ends as
+   * failed.
    *
    * <p>The last one given is used.
    */

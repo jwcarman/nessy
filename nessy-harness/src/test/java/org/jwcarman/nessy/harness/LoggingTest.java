@@ -291,7 +291,6 @@ class LoggingTest {
           }
           return Samples.answer("done");
         });
-    var refused = new AtomicInteger();
     var listened = Harnesses.freshType();
     var harness =
         factory
@@ -300,7 +299,6 @@ class LoggingTest {
                 String.class,
                 input -> {
                   if (broken.get()) {
-                    refused.incrementAndGet();
                     throw new IllegalStateException("cannot render " + input);
                   }
                   return List.of(new Block.Text(input));
@@ -317,7 +315,7 @@ class LoggingTest {
           harness.tell(agent, "SECRET-input");
           broken.set(true);
           go.countDown();
-          await().atMost(LIMIT).until(() -> refused.get() >= 2);
+          await().atMost(LIMIT).until(() -> turns.atLeast(2).size() >= 2);
         });
 
     assertThat(said).isNotEmpty();

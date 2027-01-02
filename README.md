@@ -69,6 +69,8 @@ is read back with `factory.turns(new AgentType("support"), customer)`.
   them yourself.
 - No work starts before `factory.start()`. Close the factory to stop it.
 - `tell` joins your transaction if there is one. It must be read committed.
+- The input is rendered when it is sent, and if that fails, `tell` throws and nothing is saved. Once
+  it is accepted, an input that cannot be used ends its turn as failed.
 - Each parameter of a `@ToolMethod` needs Swagger's `@Schema(description = ..)`, and the code needs
   compiling with `-parameters`, so that the model is told what to fill in.
 - `AskOutcome` below is `org.jwcarman.nessy.harness.AskOutcome`.
