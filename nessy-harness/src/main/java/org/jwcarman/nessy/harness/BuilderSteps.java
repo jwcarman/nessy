@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
@@ -110,6 +112,7 @@ final class BuilderSteps {
       set.methods.addAll(shared.methods);
       set.enrichers.addAll(shared.enrichers);
       set.listeners.addAll(shared.listeners);
+      set.addShown(shared);
       featured.own(this);
       return featured;
     }
@@ -245,6 +248,27 @@ final class BuilderSteps {
     Chosen<I, F> encryption(BoundCodecFactory<? super Saved, byte[]> encryption) {
       shared.encryption(encryption);
       return this;
+    }
+
+    Chosen<I, F> state(String name, BiFunction<AgentId, Turn, String> source) {
+      shared.state(name, source);
+      return this;
+    }
+
+    Chosen<I, F> memory(String name, BiFunction<AgentId, Turn, String> source) {
+      shared.memory(name, source);
+      return this;
+    }
+
+    Chosen<I, F> ambient(String name, BiFunction<AgentId, Turn, String> source) {
+      shared.ambient(name, source);
+      return this;
+    }
+
+    /** The agents' own instructions, then those added to them, with a blank line before each. */
+    String allInstructions() {
+      return Stream.concat(Stream.of(instructions), shared.instructions.stream())
+          .collect(Collectors.joining("\n\n"));
     }
 
     Chosen<I, F> turnPolicy(TurnPolicy policy) {
@@ -406,6 +430,27 @@ final class BuilderSteps {
     public HarnessBuilder.Settings<I, F> encryption(
         BoundCodecFactory<? super Saved, byte[]> encryption) {
       chosen.encryption(encryption);
+      return this;
+    }
+
+    @Override
+    public HarnessBuilder.Settings<I, F> state(
+        String name, BiFunction<AgentId, Turn, String> source) {
+      chosen.state(name, source);
+      return this;
+    }
+
+    @Override
+    public HarnessBuilder.Settings<I, F> memory(
+        String name, BiFunction<AgentId, Turn, String> source) {
+      chosen.memory(name, source);
+      return this;
+    }
+
+    @Override
+    public HarnessBuilder.Settings<I, F> ambient(
+        String name, BiFunction<AgentId, Turn, String> source) {
+      chosen.ambient(name, source);
       return this;
     }
 

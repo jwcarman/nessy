@@ -19,7 +19,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import org.jwcarman.codec.BoundCodecFactory;
+import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnPolicy;
@@ -28,6 +30,7 @@ import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.InferenceProvider;
+import org.jwcarman.varve.Turn;
 import org.jwcarman.varve.tool.Tool;
 import org.jwcarman.varve.tool.ToolSource;
 
@@ -56,6 +59,10 @@ public final class HarnessConfig {
   final List<ToolMethods> methods = new ArrayList<>();
   final List<ApprovalEnricher> enrichers = new ArrayList<>();
   final List<TurnListener> listeners = new ArrayList<>();
+  final List<Strata.Source> state = new ArrayList<>();
+  final List<Strata.Source> memory = new ArrayList<>();
+  final List<Strata.Source> ambient = new ArrayList<>();
+  final List<String> instructions = new ArrayList<>();
   HistoryContributor history;
   SummariesContributor summaries;
 
@@ -109,6 +116,15 @@ public final class HarnessConfig {
     methods.addAll(feature.methods);
     enrichers.addAll(feature.enrichers);
     listeners.addAll(feature.listeners);
+    addShown(feature);
+  }
+
+  /** What is added to what the model is shown adds up, as tools do. */
+  void addShown(HarnessConfig other) {
+    state.addAll(other.state);
+    memory.addAll(other.memory);
+    ambient.addAll(other.ambient);
+    instructions.addAll(other.instructions);
   }
 
   private void requireOnce(Object already, Object now, String what) {
@@ -149,6 +165,7 @@ public final class HarnessConfig {
     copy.methods.addAll(methods);
     copy.enrichers.addAll(enrichers);
     copy.listeners.addAll(listeners);
+    copy.addShown(this);
     copy.history = history;
     copy.summaries = summaries;
     copy.encryption = encryption;
@@ -226,6 +243,72 @@ public final class HarnessConfig {
   private HarnessConfig add(ToolSource source, Approver approver, Optional<TaskPolicy> policy) {
     Objects.requireNonNull(approver, "approver");
     tools.add(new Tools(source, approver, policy));
+    return this;
+  }
+
+  /**
+   * Adds to the state the model is shown: how things stand, whatever the input is. The source is
+   * asked for the first model call of a turn, and the later calls of the turn are shown the same,
+   * even if the source would say something else by then.
+   *
+   * <p>The source is given the agent and the turn under way as far as it has got. What it returns
+   * is one section of the state, whose kind is the name; null or blank adds nothing. Sections are
+   * in the order the sources were given: those of features, then those given on the harness's
+   * builder, and what is known of the agent's facts comes before them all.
+   *
+   * <p>A source is asked on the thread of the model call, outside any transaction. If it throws,
+   * the attempt fails and is made again as a failed attempt is. The log names the source and the
+   * class of what was thrown, and nothing it said.
+   *
+   * @param name lowercase words joined by hyphens, such as {@code account}. A stratum has each name
+   *     once, and {@code knowledge} is the harness's own in state and ambient: {@code build()}
+   *     refuses anything else.
+   * @param source must be safe to call from several threads
+   * @throws IllegalArgumentException if the name cannot be a section's kind
+   */
+  public HarnessConfig state(String name, BiFunction<AgentId, Turn, String> source) {
+    state.add(new Strata.Source(name, source));
+    return this;
+  }
+
+  /**
+   * Adds to the memory the model is shown: what is recalled because it bears on the input, which
+   * the source reads from {@link Turn#input()}. Otherwise as {@link #state}.
+   *
+   * @throws IllegalArgumentException if the name cannot be a section's kind
+   */
+  public HarnessConfig memory(String name, BiFunction<AgentId, Turn, String> source) {
+    memory.add(new Strata.Source(name, source));
+    return this;
+  }
+
+  /**
+   * Adds to the ambient the model is shown: what merely happens to be so, such as the time. The
+   * source is asked before each model call. What it said earlier in the turn stays where it was
+   * said, so that the request only grows at its end, and a text is not sent again while it is the
+   * same. The model may still see what it was told before, so say that something is no longer so
+   * instead of only returning nothing. Otherwise as {@link #state}.
+   *
+   * @throws IllegalArgumentException if the name cannot be a section's kind
+   */
+  public HarnessConfig ambient(String name, BiFunction<AgentId, Turn, String> source) {
+    ambient.add(new Strata.Source(name, source));
+    return this;
+  }
+
+  /**
+   * Adds to the instructions of the agents, after their own and a blank line, such as how to use
+   * the tools a feature gives. Features' instructions are in the order the features are applied.
+   * They are fixed when the harness is built.
+   *
+   * @throws IllegalArgumentException if the text is blank
+   */
+  public HarnessConfig instructions(String text) {
+    Objects.requireNonNull(text, "text");
+    if (text.isBlank()) {
+      throw new IllegalArgumentException("instructions that are added must not be blank");
+    }
+    instructions.add(text);
     return this;
   }
 

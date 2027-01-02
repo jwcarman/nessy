@@ -109,6 +109,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final Agents.Completion completion;
   private final AgentKnowledge<?, ?> knowledge;
   private final ShownContext shownContext;
+  private final Strata strata;
   private final ActionLines actionLines;
   private final SubagentCalls subagents;
   private final Audience audience;
@@ -151,7 +152,9 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.completion = agents.complete();
     this.knowledge = knowledge;
     this.subagents = subagents;
-    this.shownContext = new ShownContext(config.instructions, bindings.descriptors(), knowledge);
+    this.shownContext =
+        new ShownContext(config.allInstructions(), bindings.descriptors(), knowledge);
+    this.strata = new Strata(type, config.shared, records);
     this.actionLines = new ActionLines(type, bindings);
   }
 
@@ -563,7 +566,12 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     var shownPast = past.of(agentId, turn, turns);
     var underWay = turns.stream().filter(each -> each.id().equals(turn)).toList();
     var active = transcript.read(agentId, underWay).get(turn);
-    var shown = shownContext.of(agentId, turn, events, shownPast, active);
+    var shown =
+        strata.addTo(
+            shownContext.of(agentId, turn, events, shownPast, active),
+            agentId,
+            underWay.getFirst(),
+            active);
     var options =
         effect.answerOnly()
             ? config.shared.options.withToolChoice(ToolChoice.ANSWER)

@@ -85,10 +85,10 @@ final class CallRecords {
             contents.putDocument(agentId, options(options)),
             Optional.empty(),
             Optional.empty(),
-            sections(agentId, shown.memory()),
-            sections(agentId, shown.state()),
-            sections(agentId, ambient(shown.activeTurn())),
-            sections(agentId, past.summaries()),
+            named(agentId, shown.memory()),
+            named(agentId, shown.state()),
+            named(agentId, ambient(shown.activeTurn())),
+            named(agentId, past.summaries()),
             runs(agentId, past, turns)));
   }
 
@@ -122,18 +122,31 @@ final class CallRecords {
                       .keySet()
                       .forEach(id -> shown.add(new ShownPast.Shown(id, replayed.get(id), false))));
     }
-    return new ShownPast(summaries(agentId, manifest), shown);
+    return new ShownPast(sections(agentId, List.of(manifest.summaries())).getFirst(), shown);
   }
 
-  private List<Section> summaries(AgentId agentId, InferenceRequestManifest manifest) {
+  /**
+   * The sections that records name, each list as it was named, all read together.
+   *
+   * @throws IllegalStateException if any of them is not there
+   */
+  List<List<Section>> sections(
+      AgentId agentId, List<List<InferenceRequestManifest.Section>> named) {
     var content =
         contents.get(
             agentId,
-            manifest.summaries().stream().map(InferenceRequestManifest.Section::content).toList());
-    return manifest.summaries().stream()
-        .map(section ->
-            new Section(
-                section.kind(), ((Block.Text) content.get(section.content()).getFirst()).text()))
+            named.stream()
+                .flatMap(List::stream)
+                .map(InferenceRequestManifest.Section::content)
+                .toList());
+    return named.stream()
+        .map(sections ->
+            sections.stream()
+                .map(section ->
+                    new Section(
+                        section.kind(),
+                        ((Block.Text) content.get(section.content()).getFirst()).text()))
+                .toList())
         .toList();
   }
 
@@ -193,7 +206,7 @@ final class CallRecords {
     return contents.put(agentId, List.of(new Block.Text(text)));
   }
 
-  private List<InferenceRequestManifest.Section> sections(AgentId agentId, List<Section> sections) {
+  private List<InferenceRequestManifest.Section> named(AgentId agentId, List<Section> sections) {
     return sections.stream()
         .map(section ->
             new InferenceRequestManifest.Section(section.kind(), text(agentId, section.text())))

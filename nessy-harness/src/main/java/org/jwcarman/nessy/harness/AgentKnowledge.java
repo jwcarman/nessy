@@ -37,7 +37,8 @@ import tools.jackson.databind.node.ObjectNode;
  */
 final class AgentKnowledge<I, F> {
 
-  private static final String KIND = "knowledge";
+  /** The kind of the section that says what is known, in the state and in the ambient. */
+  static final String KIND = "knowledge";
 
   /** What is known, read once, for making the context of one model call. */
   interface Reading {

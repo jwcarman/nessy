@@ -344,6 +344,7 @@ public final class HarnessFactory implements AutoCloseable {
     if (config.shared.provider == null) {
       throw new IllegalArgumentException(type.value() + " needs a model: call inference(..)");
     }
+    Strata.requireNames(type, config.shared);
     if (family == null && (config.factsFromInput != null || config.knowledgeRenderer != null)) {
       throw new IllegalArgumentException(type.value() + " uses facts but names no type of facts");
     }

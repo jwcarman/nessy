@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.BacklogPolicy;
@@ -195,6 +196,15 @@ public interface HarnessBuilder {
     /** An enricher that uses no facts, in its place among the others. */
     Settings<I, F> enricher(ApprovalEnricher enricher);
 
+    /** Adds to the state the model is shown, as {@link HarnessConfig#state} explains. */
+    Settings<I, F> state(String name, BiFunction<AgentId, Turn, String> source);
+
+    /** Adds to the memory the model is shown, as {@link HarnessConfig#memory} explains. */
+    Settings<I, F> memory(String name, BiFunction<AgentId, Turn, String> source);
+
+    /** Adds to the ambient the model is shown, as {@link HarnessConfig#ambient} explains. */
+    Settings<I, F> ambient(String name, BiFunction<AgentId, Turn, String> source);
+
     /** As {@link HarnessConfig#history(HistoryContributor)} explains. */
     Settings<I, F> history(HistoryContributor history);
 
@@ -323,8 +333,9 @@ public interface HarnessBuilder {
      *     {@link ToolContext} of other facts than the agents have, if this factory already has a
      *     harness of the name, if a subagent among the tools was not made by this factory, if what
      *     a subagent is asked or answers cannot be described, if the facts are not a sealed family
-     *     of records, if two features set the same single value, or if the name ends in {@code "
-     *     after turns"} or {@code " deliveries"}
+     *     of records, if two features set the same single value, if a stratum has one name twice or
+     *     a name the harness uses there, or if the name ends in {@code " after turns"} or {@code "
+     *     deliveries"}
      * @throws IllegalStateException if the factory is closed, or if agents of this name were of
      *     another kind and outcomes are still owed. Nothing is started then.
      */
