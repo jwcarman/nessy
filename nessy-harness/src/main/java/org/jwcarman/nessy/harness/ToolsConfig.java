@@ -85,7 +85,8 @@ public final class ToolsConfig<F> {
    * it, so a tool that takes longer may be running several times at once.
    *
    * <p>For a {@link Subagent} the policy says how hard to try to ask it. The parent waits for the
-   * answer as long as an approval may wait, whatever {@code totalTimeout} says.
+   * answer as long as an approval may wait, whatever {@code totalTimeout} says. A subagent without
+   * a policy is asked up to three times.
    */
   public ToolsConfig<F> taskPolicy(TaskPolicy policy) {
     this.taskPolicy = Optional.of(Objects.requireNonNull(policy, "taskPolicy"));

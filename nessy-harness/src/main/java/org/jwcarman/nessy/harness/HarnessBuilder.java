@@ -136,7 +136,11 @@ public interface HarnessBuilder {
       return tool(subagent, approver, Customizer.withDefaults());
     }
 
-    /** As {@link #tool(Subagent, Approver)}, with settings of its own, like any tool. */
+    /**
+     * As {@link #tool(Subagent, Approver)}, with settings of its own, like any tool. A policy in
+     * the settings says how hard to try to ask it. The wait for its answer is always as long as an
+     * approval may wait.
+     */
     Settings<I, F> tool(Subagent subagent, Approver approver, Customizer<ToolsConfig<F>> settings);
 
     /**

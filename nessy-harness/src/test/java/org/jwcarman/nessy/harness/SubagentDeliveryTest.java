@@ -71,7 +71,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 /** An agent that another agent calls, and how its answer gets back to the call. */
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class SubagentHarnessTest {
+class SubagentDeliveryTest {
 
   record Check(String order) {}
 

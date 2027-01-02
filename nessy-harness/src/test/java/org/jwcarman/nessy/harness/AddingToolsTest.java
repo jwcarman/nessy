@@ -49,6 +49,7 @@ import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolDescriptor;
 import org.jwcarman.varve.ToolResult;
 import org.jwcarman.varve.Turn;
+import org.jwcarman.varve.tool.Tool;
 import org.jwcarman.varve.tool.ToolSource;
 import org.jwcarman.varve.tool.annotation.AnnotatedTools;
 import org.jwcarman.varve.tool.annotation.ToolMethod;
@@ -508,6 +509,94 @@ class AddingToolsTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining(other.value())
         .hasMessageContaining("get_price");
+  }
+
+  @Test
+  void a_policy_given_for_a_subagent_says_how_often_it_is_asked() {
+    var asked = new AtomicInteger();
+    var unaskable =
+        factory
+            .harness(Harnesses.freshType().value())
+            .input(
+                Question.class,
+                question -> {
+                  asked.incrementAndGet();
+                  throw new IllegalStateException("cannot be shown");
+                })
+            .instructions("You work out prices.")
+            .inference(answering(), OPTIONS)
+            .answer(String.class)
+            .subagent("get_price", "Works out a price")
+            .build();
+    var harness =
+        agent(
+                Harnesses.freshType(),
+                new ScriptedModel(callingThenAnswering(asking("a", "get_price"))))
+            .tool(
+                unaskable,
+                Approver.allow(),
+                tools -> tools.taskPolicy(TaskPolicy.once(Duration.ofSeconds(30))))
+            .build();
+
+    harness.tell(AgentId.random(), "sell");
+    var turn = turns.atLeast(1).getFirst();
+
+    assertThat(results(turn)).hasSize(1).allMatch(ToolResult::failed);
+    assertThat(asked).hasValue(1);
+  }
+
+  /** A tool that fails the first time it is called, and answers after that. */
+  private static Tool failingOnce(String name) {
+    var tried = new AtomicInteger();
+    return Harnesses.tool(
+        name,
+        it -> {
+          if (tried.incrementAndGet() == 1) {
+            throw new IllegalStateException("try me again");
+          }
+          return ToolResult.of(it, name + " done");
+        });
+  }
+
+  @Test
+  void the_policy_of_a_tool_of_every_agent_is_used() {
+    var methods = new AnyContext();
+    var sourced = failingOnce("two");
+    var config = new BuilderSteps.Chosen<String, Void>().instructions("Hi.");
+    config
+        .inference(
+            new ScriptedModel(
+                callingThenAnswering(call("a", "one"), call("b", "two"), call("c", "act"))),
+            OPTIONS)
+        .whenTurnEnds(turns);
+    config.shared.tool(failingOnce("one"), Approver.allow(), TaskPolicy.retrying(2));
+    config.shared.toolSource(() -> List.of(sourced), Approver.allow(), TaskPolicy.retrying(2));
+    config.shared.toolMethods(methods, Approver.allow(), TaskPolicy.retrying(2));
+    var harness = factory.tellHarness(Harnesses.freshType(), String.class, null, config);
+
+    harness.tell(AgentId.random(), "sell");
+    var turn = turns.atLeast(1).getFirst();
+
+    assertThat(results(turn))
+        .containsExactly(
+            ToolResult.of(call("a", "one"), "one done"),
+            ToolResult.of(call("b", "two"), "two done"),
+            ToolResult.of(call("c", "act"), "done"));
+  }
+
+  @Test
+  void a_refused_build_leaves_the_name_free() {
+    var type = Harnesses.freshType();
+    var clashing =
+        agent(type, answering())
+            .tool(pricing(factory, "get_price"), Approver.allow())
+            .toolMethods(new AsksPricing(), Approver.allow());
+    assertThatThrownBy(clashing::build).isInstanceOf(IllegalArgumentException.class);
+
+    var harness = agent(type, answering()).build();
+    harness.tell(AgentId.random(), "sell");
+
+    assertThat(turns.atLeast(1)).hasSize(1);
   }
 
   @Test
