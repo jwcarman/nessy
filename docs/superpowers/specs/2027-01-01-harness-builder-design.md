@@ -369,12 +369,35 @@ factory.harness("chat")
   there is one value, such as the history, the agent's setting wins. Tools and listeners add up, and a tool given
   twice is refused.
 - Two features that set the same single value on one agent are refused by `build()`.
-- A feature cannot set the instructions, the input or the facts. It reads `HarnessConfig.agentType()` to keep what
+- A feature cannot replace the instructions, or set the input or the facts. It reads `HarnessConfig.agentType()` to keep what
   it saves apart.
 - It names the approver of each tool it adds.
 - The factory takes its features before the first `harness(..)`, and refuses one after it, so that no agent is
   without one by accident.
 - `SummarizedHistory.feature()` is the first. The notebook and the plan follow when they are moved to this harness.
+
+### What the model is shown
+
+Built after the web chat, with the notebook and the plan. Every stratum of Varve's `InferenceContext` can be
+added to, on a harness and by a feature:
+
+```java
+factory.harness("chat")
+    ...
+    .state("profile",  (agentId, turn) -> profiles.of(agentId))
+    .memory("similar", (agentId, turn) -> search.closeTo(turn.input()))
+    .ambient("plan",   (agentId, turn) -> plans.current(agentId))
+
+config.instructions("Keep notes on what the user tells you.");     // a feature
+```
+
+- Each is a Varve `Section`, and the name is its `kind`: lower-case words joined by hyphens. Two with one name in
+  one stratum are refused by `build()`. Nothing is shown for one that gives nothing.
+- State and memory are read once, when a turn starts, and saved with it, so that they stay the same for the whole
+  turn. Ambient is read before every model call.
+- Instructions are plain text without a name. What is added follows the harness's own after a blank line, and is
+  fixed when the harness is built.
+- Facts are shown as they are today, next to these. Summaries and history are set with `history(..)`.
 
 ## How things are saved
 
@@ -497,6 +520,8 @@ James has said yes to all of these.
 13. `BoundCodecFactory<Saved, byte[]> PastTurns.encryption()`.
 14. `HarnessFactory.feature(Customizer<HarnessConfig>)` and the same on the builder's settings,
     `HarnessConfig.agentType()`, and `SummarizedHistory.feature()`.
+15. After the web chat: `state`, `memory` and `ambient`, each with a name, on the builder's settings and on
+    `HarnessConfig`, and `HarnessConfig.instructions(String)`.
 
 ## What this does to the starter
 
