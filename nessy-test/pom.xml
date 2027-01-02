@@ -31,6 +31,11 @@
   <name>Nessy Test</name>
   <description>Testing agents without a model: a scripted one, and an agent to wait for.</description>
 
+  <properties>
+    <!-- A @ToolMethod in a test calls each argument by the name of its method parameter. -->
+    <maven.compiler.parameters>true</maven.compiler.parameters>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>org.jwcarman.nessy</groupId>
@@ -50,6 +55,17 @@
     <dependency>
       <groupId>com.zaxxer</groupId>
       <artifactId>HikariCP</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- The application of the testing guide, which is tested as one. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-jdbc</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

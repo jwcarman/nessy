@@ -98,6 +98,7 @@ plugins:
           - guides/narration.md: "Narration and NarrationListener: following what an agent is doing"
           - guides/mcp-clients.md: using an MCP server's tools as Nessy tools with nessy-tool-mcp
           - guides/observability.md: narration, events, traces, metrics and trajectories from a running agent
+          - guides/testing.md: testing agents with no model, with ScriptedModel and TestAgent from nessy-test
         Concepts:
           - concepts/two-doors.md: the two ways into an agent, DirectHarness and QueuedHarness
           - concepts/turns.md: what a turn is and what happens during one
@@ -149,6 +150,7 @@ nav:
       - MCP Clients: guides/mcp-clients.md
       - Observability: guides/observability.md
       - Spring Boot: guides/spring-boot.md
+      - Testing: guides/testing.md
   - Reference:
       - Changelog: https://github.com/jwcarman/nessy/blob/main/CHANGELOG.md
       - Javadoc (source): https://github.com/jwcarman/nessy
