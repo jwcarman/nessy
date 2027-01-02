@@ -28,6 +28,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.BacklogPolicy;
 import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.Stringifier;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -58,6 +59,9 @@ final class BuilderSteps {
     final HarnessConfig shared;
     String instructions;
     InputRenderer<I> renderer = InputRenderer.asString();
+
+    /** What an input is called, or null if it is called by its class. */
+    Stringifier<I> label;
 
     /** What decides which inputs wait, or null if every one is kept in order. */
     BacklogPolicy<I> backlogPolicy;
@@ -120,6 +124,7 @@ final class BuilderSteps {
     private void own(Chosen<I, F> chosen) {
       instructions = chosen.instructions;
       renderer = chosen.renderer;
+      label = chosen.label;
       backlogPolicy = chosen.backlogPolicy;
       tools.addAll(chosen.tools);
       methods.addAll(chosen.methods);
@@ -169,6 +174,11 @@ final class BuilderSteps {
 
     Chosen<I, F> inputRenderer(InputRenderer<I> inputRenderer) {
       this.renderer = Objects.requireNonNull(inputRenderer, "inputRenderer");
+      return this;
+    }
+
+    Chosen<I, F> inputLabel(Stringifier<I> inputLabel) {
+      this.label = Objects.requireNonNull(inputLabel, "label");
       return this;
     }
 
@@ -358,6 +368,12 @@ final class BuilderSteps {
       this.inputType = inputType;
       this.factType = factType;
       this.chosen = chosen.instructions(instructions);
+    }
+
+    @Override
+    public HarnessBuilder.Settings<I, F> inputLabel(Stringifier<I> label) {
+      chosen.inputLabel(label);
+      return this;
     }
 
     @Override

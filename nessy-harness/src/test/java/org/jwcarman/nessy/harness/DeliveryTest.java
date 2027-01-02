@@ -1699,6 +1699,32 @@ class DeliveryTest {
 
   @ParameterizedTest
   @MethodSource("hiddenFailures")
+  void a_label_that_spoils_the_transaction_ends_the_turn_as_the_renderer_does(Runnable failure) {
+    var recipients = waiting(agent, "one", "two", "three");
+
+    started()
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .inputLabel(input -> {
+          if (input.equals("two")) {
+            failure.run();
+          }
+          return "note";
+        })
+        .deliver(Ref.class, outcomes)
+        .build();
+
+    assertThat(reasonOf(outcomes.of(recipients.get(1))))
+        .isEqualTo(UNUSABLE + UnexpectedRollbackException.class.getName());
+    assertThat(outcomes.of(recipients.get(2))).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(modelWasAsked()).containsExactly("one", "three");
+  }
+
+  @ParameterizedTest
+  @MethodSource("hiddenFailures")
   void an_ask_whose_own_input_spoils_the_transaction_says_so_and_saves_nothing(Runnable failure) {
     var looks = new AtomicInteger();
     var harness =

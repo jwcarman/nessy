@@ -71,8 +71,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
 
   private static final Logger LOG = LoggerFactory.getLogger(RunningTellHarness.class);
 
-  private static final int LABEL_CAP = 256;
-
   /** What the history holds of an input that was asked and could not be used. */
   private static final String UNUSABLE_NOTE = "(This input could not be used.)";
 
@@ -81,6 +79,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private final Class<I> inputType;
   private final Codec<I> codec;
   private final InputRenderer<I> renderer;
+  private final InputLabels<I> labels;
   private final Backlog backlog;
 
   /** What decides which inputs wait, or null if every one is kept in order. */
@@ -116,6 +115,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     this.inputType = inputType;
     this.codec = StoredJson.CODECS.create(inputType);
     this.renderer = config.renderer;
+    this.labels = new InputLabels<>(type, Optional.ofNullable(config.label));
     this.backlog = tables.backlog();
     this.backlogPolicy = config.backlogPolicy;
     this.contents = tables.contents();
@@ -688,7 +688,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private void endAsUnusable(AgentId agentId, TurnId turn, Backlog.Waiting front, NotBegun why) {
     var note = contents.put(agentId, List.of(new Block.Text(UNUSABLE_NOTE)));
     var command =
-        new AgentCommand.StartTurn(note, label(inputType), front.arrivedAt(), Instant.now());
+        new AgentCommand.StartTurn(
+            note, InputLabels.classNamed(inputType), front.arrivedAt(), Instant.now());
     if (begin(agentId, turn, front, command).isEmpty()) {
       return;
     }
@@ -733,11 +734,13 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       AgentId agentId, TurnId turn, Backlog.Waiting front, TransactionStatus status) {
     I input;
     List<Block.InputContent> content;
+    String label;
     Consumer<Seq> facts;
     boolean spoiled = status.isRollbackOnly();
     try {
       input = codec.decode(front.input());
       content = content(input);
+      label = labels.of(input);
       // Looked at before the facts are, whose statements would fail and seem to be at fault.
       requireSound(front, status, spoiled);
       facts = knowledge.fromInput(agentId, turn, input);
@@ -755,10 +758,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     // Stored before the command that points to it.
     return new Start(
         new AgentCommand.StartTurn(
-            contents.put(agentId, content),
-            label(input.getClass()),
-            front.arrivedAt(),
-            Instant.now()),
+            contents.put(agentId, content), label, front.arrivedAt(), Instant.now()),
         facts);
   }
 
@@ -782,12 +782,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     }
     // A null among them is found here, while it is still this input's fault.
     return List.copyOf(content);
-  }
-
-  private static String label(Class<?> input) {
-    var simple = input.getSimpleName();
-    var name = simple.isBlank() ? input.getName() : simple;
-    return Truncator.dropTail().truncate(name, LABEL_CAP);
   }
 
   private void report(AgentId agentId, NotBegun e) {

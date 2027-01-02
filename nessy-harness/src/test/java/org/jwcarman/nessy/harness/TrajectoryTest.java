@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.BacklogPolicy;
 import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnDecision;
 import org.jwcarman.nessy.api.TurnPolicy;
@@ -155,6 +156,49 @@ class TrajectoryTest {
     assertThat(awaitRows(child, 1))
         .extracting(Row::outcome, Row::label)
         .containsExactly(tuple("ANSWERED", "Check"));
+  }
+
+  @Test
+  void a_row_has_the_label_of_its_input() {
+    factory
+        .harness(type.value())
+        .input(Check.class)
+        .instructions("You check.")
+        .inference(answering(), OPTIONS)
+        .inputLabel(check -> "check:" + check.order())
+        .build()
+        .tell(agent, new Check("A1"));
+
+    assertThat(awaitRows(type, 1)).extracting(Row::label).containsExactly("check:A1");
+  }
+
+  @Test
+  void inputs_that_were_merged_have_the_label_of_the_merged_one() {
+    var gate = new CountDownLatch(1);
+    var model =
+        new ScriptedModel(_ -> {
+          pass(gate);
+          return Samples.answer("done");
+        });
+    var harness =
+        factory
+            .harness(type.value())
+            .input(Check.class)
+            .instructions("You check.")
+            .inference(model, OPTIONS)
+            .inputLabel(Check::order)
+            .backlogPolicy(
+                BacklogPolicy.mergeBy(
+                    check -> "all", (a, b) -> new Check(a.order() + "+" + b.order())))
+            .build();
+    harness.tell(agent, new Check("one"));
+    await().atMost(LIMIT).until(() -> !model.shown.isEmpty());
+    harness.tell(agent, new Check("two"));
+    harness.tell(agent, new Check("three"));
+
+    gate.countDown();
+
+    assertThat(awaitRows(type, 2)).extracting(Row::label).containsExactly("one", "two+three");
   }
 
   @Test

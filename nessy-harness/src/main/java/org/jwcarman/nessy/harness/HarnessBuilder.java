@@ -21,6 +21,7 @@ import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.BacklogPolicy;
 import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.Stringifier;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -94,6 +95,30 @@ public interface HarnessBuilder {
    * @param <F> their family of facts, or {@link Void}
    */
   interface Settings<I, F> extends Finish<TellHarness<I>> {
+
+    /**
+     * A short label for each input, written on the start of the turn that takes it up.
+     *
+     * <p><b>A label is a category, never content.</b> Name the kind of work the input asks for, one
+     * of a small set of values such as {@code invoice:PRICE_VARIANCE}, not what the input says: it
+     * is written to the turn's row in plain text, so a query can group turns by it, and the row is
+     * not encrypted, whatever {@link #encryption} says. It is not part of the trajectory, so one
+     * behavior under two labels is one trajectory.
+     *
+     * <p><b>A label over 256 characters is cut to 256, silently.</b> It is made one line first,
+     * then cut to its first 253 characters followed by {@code ...}. Nothing is logged and nothing
+     * fails when the cut happens. So put the parts that tell labels apart first: {@code
+     * price-variance:invoice}, not a long shared prefix with the discriminator last. Two labels
+     * over 256 characters that agree in their first 253 become one category, in the turn rows, in
+     * trajectory statistics and in novelty. A label that long is a misuse in any case: it is a
+     * category from a small closed set, never content, ids, names or free text.
+     *
+     * <p>Defaults to the input's simple class name, which is also what is written when this label
+     * throws, returns null or returns a blank string. A label that fails never fails the turn; a
+     * warning names the agent type. One that leaves the transaction unable to commit is treated as
+     * an input renderer is that does so.
+     */
+    Settings<I, F> inputLabel(Stringifier<I> label);
 
     /** The model, and the options it is called with. */
     Settings<I, F> inference(InferenceProvider model, InferenceOptions settings);

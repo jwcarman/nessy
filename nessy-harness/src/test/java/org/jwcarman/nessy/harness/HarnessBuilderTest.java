@@ -35,6 +35,7 @@ import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.Section;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -148,6 +149,36 @@ class HarnessBuilderTest {
     assertThat(calling.shown.getFirst().state())
         .containsExactly(
             new Section("knowledge", new ClaimFact.ReasonGiven("it was dropped").toString()));
+  }
+
+  @Test
+  void an_input_label_of_null_is_refused() {
+    var path = factory.harness(name).input(String.class).instructions("You answer.");
+
+    assertThatThrownBy(() -> path.inputLabel(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("label");
+  }
+
+  @Test
+  void the_last_input_label_given_is_the_one_used() {
+    factory
+        .harness(name)
+        .input(String.class)
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .inputLabel(said -> "first")
+        .inputLabel(said -> "last")
+        .build()
+        .tell(agent, "hello");
+
+    var labels =
+        JdbcClient.create(Harnesses.dataSource())
+            .sql("SELECT label FROM nessy_agent_turn WHERE agent_type = ?")
+            .param(name)
+            .query(String.class);
+    await().atMost(Harnesses.LIMIT).until(() -> !labels.list().isEmpty());
+    assertThat(labels.list()).containsExactly("last");
   }
 
   @Test
