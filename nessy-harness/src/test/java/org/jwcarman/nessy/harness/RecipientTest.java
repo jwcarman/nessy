@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -38,9 +40,12 @@ class RecipientTest {
 
   record Email(String address) {}
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Channel {
+    @JsonTypeName("mail")
     record Mail(String address) implements Channel {}
 
+    @JsonTypeName("ticket")
     record Ticket(int number) implements Channel {}
   }
 
@@ -56,13 +61,16 @@ class RecipientTest {
     static final class Only extends Abstract {}
   }
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Doubled {}
 
   static final class First {
+    @JsonTypeName("same")
     record Same() implements Doubled {}
   }
 
   static final class Second {
+    @JsonTypeName("same")
     record Same() implements Doubled {}
   }
 

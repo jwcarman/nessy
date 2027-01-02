@@ -86,8 +86,8 @@ class AskedThenToldTest {
     JdbcClient.create(Harnesses.dataSource())
         .sql(
             "INSERT INTO nessy_backlog"
-                + " (agent_type, agent_id, input, arrived_at, recipient_type, recipient)"
-                + " VALUES (?, ?, convert_to('\"well?\"', 'UTF8'), now(), 'Ref', ?)")
+                + " (agent_type, agent_id, input, arrived_at, recipient_kind, recipient)"
+                + " VALUES (?, ?, convert_to('\"well?\"', 'UTF8'), now(), 'application', ?)")
         .params(type.value(), agent.value(), StoredJson.FACTS.create(Ref.class).encode(recipient))
         .update();
     return recipient;

@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import static org.jwcarman.nessy.harness.Harnesses.running;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -53,11 +55,15 @@ import org.jwcarman.varve.tool.annotation.ToolMethod;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class KnowledgeExampleTest {
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface ReturnFact {
+    @JsonTypeName("reason-given")
     record ReasonGiven(String reason) implements ReturnFact {} // the customer said so
 
+    @JsonTypeName("order-confirmed")
     record OrderConfirmed(OrderId order) implements ReturnFact {} // the system said so
 
+    @JsonTypeName("customer-verified")
     record CustomerVerified() implements ReturnFact {}
   }
 

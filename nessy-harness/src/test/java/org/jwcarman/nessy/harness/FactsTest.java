@@ -131,13 +131,12 @@ class FactsTest {
       var saved =
           JdbcClient.create(Harnesses.dataSource())
               .sql(
-                  "SELECT agent_type, fact_type, body, turn, call_id, established_at"
+                  "SELECT agent_type, body, turn, call_id, established_at"
                       + " FROM nessy_fact WHERE agent_id = ? ORDER BY id")
               .param(agent.value())
               .query((row, n) ->
                   List.of(
                       row.getString("agent_type"),
-                      row.getString("fact_type"),
                       new String(row.getBytes("body"), UTF_8),
                       row.getLong("turn"),
                       String.valueOf(row.getString("call_id")),
@@ -146,8 +145,18 @@ class FactsTest {
 
       assertThat(saved)
           .containsExactly(
-              List.of(type.value(), "OrderConfirmed", "{\"order\":\"A-1\"}", 4L, "call-9", 6L),
-              List.of(type.value(), "ReasonGiven", "{\"reason\":\"damaged\"}", 4L, "null", 7L));
+              List.of(
+                  type.value(),
+                  "{\"type\":\"order-confirmed\",\"order\":\"A-1\"}",
+                  4L,
+                  "call-9",
+                  6L),
+              List.of(
+                  type.value(),
+                  "{\"type\":\"reason-given\",\"reason\":\"damaged\"}",
+                  4L,
+                  "null",
+                  7L));
     }
 
     @Test
@@ -361,7 +370,8 @@ class FactsTest {
 
     private void spoil() {
       JdbcClient.create(Harnesses.dataSource())
-          .sql("UPDATE nessy_fact SET fact_type = 'NoSuchFact' WHERE agent_id = ?")
+          .sql(
+              "UPDATE nessy_fact SET body = convert_to('{\"type\":\"no-such-fact\"}', 'UTF8') WHERE agent_id = ?")
           .param(agent.value())
           .update();
     }

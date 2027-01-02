@@ -28,6 +28,8 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -105,12 +107,16 @@ class KnowledgeTest {
   }
 
   /** A family of facts that this harness does not have. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface OtherFact {
+    @JsonTypeName("noted")
     record Noted() implements OtherFact {}
   }
 
   /** A fact that is not equal to itself once it has been written and read. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface ScanFact {
+    @JsonTypeName("scanned")
     record Scanned(int[] pages) implements ScanFact {}
   }
 
@@ -414,7 +420,8 @@ class KnowledgeTest {
               } else {
                 // What is known can no longer be read, so nothing can be added to it.
                 database()
-                    .sql("UPDATE nessy_fact SET fact_type = 'Gone' WHERE agent_id = ?")
+                    .sql(
+                        "UPDATE nessy_fact SET body = convert_to('{\"type\":\"gone\"}', 'UTF8') WHERE agent_id = ?")
                     .param(agent.value())
                     .update();
                 context.establish(VERIFIED);
@@ -580,7 +587,8 @@ class KnowledgeTest {
           .executeWithoutResult(status ->
               facts.save(agent, Seq.of(1), TurnId.of(1), Optional.of(CallId.of("z")), changes));
       database()
-          .sql("UPDATE nessy_fact SET fact_type = 'Gone' WHERE agent_id = ?")
+          .sql(
+              "UPDATE nessy_fact SET body = convert_to('{\"type\":\"gone\"}', 'UTF8') WHERE agent_id = ?")
           .param(agent.value())
           .update();
       listen();
@@ -594,7 +602,7 @@ class KnowledgeTest {
           .allMatch(line ->
               line.contains(agent.value().toString())
                   && line.contains("act")
-                  && line.contains("Gone"));
+                  && line.contains("ReturnFact"));
     }
   }
 
@@ -610,7 +618,8 @@ class KnowledgeTest {
               }
               // Its work is done, and then the attempt fails and what is known cannot be read.
               database()
-                  .sql("UPDATE nessy_fact SET fact_type = 'Gone' WHERE agent_id = ?")
+                  .sql(
+                      "UPDATE nessy_fact SET body = convert_to('{\"type\":\"gone\"}', 'UTF8') WHERE agent_id = ?")
                   .param(agent.value())
                   .update();
               throw new IllegalStateException("boom");
@@ -729,7 +738,9 @@ class KnowledgeTest {
   }
 
   /** A fact with a component that whoever made it can still change. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface PartsFact {
+    @JsonTypeName("parts-found")
     record PartsFound(List<String> parts) implements PartsFact {}
   }
 
@@ -1191,7 +1202,8 @@ class KnowledgeTest {
           .executeWithoutResult(status ->
               facts.save(agent, Seq.of(1), TurnId.of(1), Optional.of(CallId.of("z")), changes));
       database()
-          .sql("UPDATE nessy_fact SET fact_type = 'Gone' WHERE agent_id = ?")
+          .sql(
+              "UPDATE nessy_fact SET body = convert_to('{\"type\":\"gone\"}', 'UTF8') WHERE agent_id = ?")
           .param(agent.value())
           .update();
     }

@@ -23,6 +23,8 @@ import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import static org.jwcarman.nessy.harness.Harnesses.QUICK;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -68,7 +70,9 @@ class SubagentHarnessTest {
   record Check(String order) {}
 
   /** The facts of a subagent that has them. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Seen {
+    @JsonTypeName("order")
     record Order(String order) implements Seen {}
   }
 

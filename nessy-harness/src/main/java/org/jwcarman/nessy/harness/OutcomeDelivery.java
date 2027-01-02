@@ -112,7 +112,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
 
   /** Logs that an outcome is for a server that runs these agents as another kind. */
   private static IllegalStateException elsewhere(AgentType type, StoredRecipient recipient) {
-    if (CallRecipient.TYPE.equals(recipient.type())) {
+    if (StoredRecipient.CALL.equals(recipient.kind())) {
       return warned(
           type,
           new AgentType(CallRecipient.read(recipient).agentType()),
@@ -134,7 +134,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
       AnswerReading<?> reading,
       Function<AgentType, RunningTellHarness<?>> harnesses) {
     return (delivery, recipient, stored, settled) -> {
-      if (!CallRecipient.TYPE.equals(recipient.type())) {
+      if (!StoredRecipient.CALL.equals(recipient.kind())) {
         throw elsewhere(type, recipient);
       }
       var call = CallRecipient.read(recipient);
@@ -160,7 +160,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
    */
   static Destination toDeliveries(AgentType type, Consumer<Delivery> handOver) {
     return (delivery, recipient, stored, settled) -> {
-      if (CallRecipient.TYPE.equals(recipient.type())) {
+      if (StoredRecipient.CALL.equals(recipient.kind())) {
         throw elsewhere(type, recipient);
       }
       handOver.accept(delivery);
@@ -178,7 +178,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
       OutcomeHandler<R, O> handler,
       TransactionTemplate transactions) {
     return (delivery, recipient, stored, settled) -> {
-      if (CallRecipient.TYPE.equals(recipient.type())) {
+      if (StoredRecipient.CALL.equals(recipient.kind())) {
         throw elsewhere(type, recipient);
       }
       try {
@@ -194,7 +194,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
 
   private static <R> R read(AgentType type, RecordFamily<R> recipients, StoredRecipient stored) {
     try {
-      return recipients.read(stored.type(), stored.body());
+      return recipients.read(stored.body());
     } catch (RecordFamily.UnreadableRecord e) {
       // It says the type's name and nothing of what was stored.
       LOG.error(

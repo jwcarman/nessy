@@ -30,6 +30,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -71,9 +73,12 @@ class LoggingTest {
   private final HarnessFactory factory = Harnesses.factory();
   private final Turns turns = new Turns();
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface HeldFact {
+    @JsonTypeName("said")
     record Said(String word) implements HeldFact {}
 
+    @JsonTypeName("scanned")
     record Scanned(String word, int[] pages) implements HeldFact {}
   }
 
@@ -361,10 +366,13 @@ class LoggingTest {
     JdbcClient.create(Harnesses.dataSource())
         .sql(
             """
-            INSERT INTO nessy_fact (agent_type, agent_id, fact_type, body, turn, established_at)
-            VALUES (?, ?, 'Gone', ?, 1, 1)
+            INSERT INTO nessy_fact (agent_type, agent_id, body, turn, established_at)
+            VALUES (?, ?, ?, 1, 1)
             """)
-        .params(type.value(), agent.value(), "{\"word\":\"SECRET-fact\"}".getBytes(UTF_8))
+        .params(
+            type.value(),
+            agent.value(),
+            "{\"type\":\"gone\",\"word\":\"SECRET-fact\"}".getBytes(UTF_8))
         .update();
   }
 
@@ -394,7 +402,7 @@ class LoggingTest {
     assertThat(said)
         .anyMatch(line ->
             line.contains("The model gave no answer.")
-                && line.contains("HeldFact has no fact named Gone"));
+                && line.contains("a stored HeldFact could not be read"));
     assertThat(said).noneMatch(line -> line.contains("SECRET"));
   }
 
@@ -424,7 +432,7 @@ class LoggingTest {
     assertThat(said)
         .anyMatch(line ->
             line.contains("gave up asking about a call to pay")
-                && line.contains("HeldFact has no fact named Gone"));
+                && line.contains("a stored HeldFact could not be read"));
     assertThat(said).noneMatch(line -> line.contains("SECRET"));
   }
 

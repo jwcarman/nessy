@@ -20,6 +20,8 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.jwcarman.nessy.harness.Harnesses.ask;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -87,7 +89,9 @@ class AnthropicModelTest {
       "I lost the number of an invoice. It is INV- and then four digits: the smallest odd number"
           + " above 1000 whose digits add up to 6 and which can be divided by 15.";
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface InvoiceFact {
+    @JsonTypeName("invoice-read")
     record InvoiceRead(String number, String supplier, BigDecimal amount) implements InvoiceFact {}
   }
 

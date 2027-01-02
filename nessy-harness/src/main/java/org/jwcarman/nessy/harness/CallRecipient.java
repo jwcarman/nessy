@@ -24,20 +24,17 @@ import org.jwcarman.codec.Codec;
  */
 record CallRecipient(String agentType, UUID key) {
 
-  /** No application's recipient is stored under this, as it is not the name of a class. */
-  static final String TYPE = "(call)";
-
   private static final Codec<CallRecipient> CODEC = StoredJson.CODECS.create(CallRecipient.class);
 
   StoredRecipient stored() {
-    return new StoredRecipient(TYPE, CODEC.encode(this));
+    return new StoredRecipient(StoredRecipient.CALL, CODEC.encode(this));
   }
 
   /**
    * @throws IllegalStateException if what is stored is not a call
    */
   static CallRecipient read(StoredRecipient stored) {
-    if (!TYPE.equals(stored.type())) {
+    if (!StoredRecipient.CALL.equals(stored.kind())) {
       throw new IllegalStateException("the recipient is not a call");
     }
     return CODEC.decode(stored.body());

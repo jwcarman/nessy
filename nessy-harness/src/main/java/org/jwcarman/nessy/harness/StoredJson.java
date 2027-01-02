@@ -16,7 +16,15 @@
 package org.jwcarman.nessy.harness;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.stream.Stream;
+import org.jwcarman.codec.Codec;
 import org.jwcarman.codec.CodecFactory;
 import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.nessy.api.Tokens;
@@ -64,16 +72,115 @@ final class StoredJson {
   static final CodecFactory CODECS = new JacksonCodecFactory(MAPPER);
 
   /**
-   * For facts, which are read strictly: a body with a property too many or a component too few is
-   * not the record. A record is written as its components, whatever other methods it has.
+   * For facts and recipients, which are read strictly: a body with a property too many or a
+   * component too few is not the record. A record is written as its components, whatever other
+   * methods it has.
    */
-  static final CodecFactory FACTS =
-      new JacksonCodecFactory(
-          mapper()
-              .annotationIntrospector(new ComponentsOnly())
-              .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-              .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
-              .build());
+  static final CodecFactory FACTS = new JacksonCodecFactory(strict().build());
+
+  private static JsonMapper.Builder strict() {
+    return mapper()
+        .annotationIntrospector(new ComponentsOnly())
+        .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES);
+  }
+
+  /** A record that is saved as the type it is, so that no name for it is written. */
+  static <R> Codec<R> oneRecord(Class<R> type) {
+    return new JacksonCodecFactory(strict().addMixIn(type, Nameless.class).build()).create(type);
+  }
+
+  /**
+   * The records of a sealed interface, each saved with the name the interface gives it with
+   * Jackson's annotations, as Nessy's own types are. The name of a class is never what is saved, so
+   * an interface that would have Jackson fall back on it is refused.
+   *
+   * @param type a sealed interface that permits only records
+   * @throws IllegalArgumentException if the interface does not say that its records are told apart
+   *     by name, has a default record, leaves a record without a name, gives two records one name,
+   *     or if a record has a component called as the property that holds the name
+   */
+  static <F> Codec<F> namedRecords(Class<F> type) {
+    var info = type.getAnnotation(JsonTypeInfo.class);
+    if (info == null || info.use() != JsonTypeInfo.Id.NAME) {
+      throw new IllegalArgumentException(
+          type.getName()
+              + " needs @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = \"type\"), so that"
+              + " each of its records is saved with a name");
+    }
+    if (info.defaultImpl() != JsonTypeInfo.class) {
+      throw new IllegalArgumentException(
+          type.getName()
+              + " may not have a defaultImpl, as a record with an unknown name would be read as"
+              + " that one");
+    }
+    var property =
+        info.property().isEmpty() ? info.use().getDefaultPropertyName() : info.property();
+    var named = new HashMap<String, Class<?>>();
+    for (Class<?> record : type.getPermittedSubclasses()) {
+      var names = names(type, record);
+      if (names.isEmpty()) {
+        throw new IllegalArgumentException(
+            record.getName()
+                + " needs a name: add @JsonTypeName to it, or name it in @JsonSubTypes on "
+                + type.getSimpleName());
+      }
+      for (String name : names) {
+        var other = named.put(name, record);
+        if (other != null && other != record) {
+          throw new IllegalArgumentException(
+              other.getName()
+                  + " and "
+                  + record.getName()
+                  + " are both named "
+                  + name
+                  + ": give each a name of its own");
+        }
+      }
+      if (writtenBeside(info.include()) && hasComponent(record, property)) {
+        throw new IllegalArgumentException(
+            record.getName()
+                + " has a component called "
+                + property
+                + ", which is where its name is saved: call one of them something else");
+      }
+    }
+    return FACTS.create(type);
+  }
+
+  /** The names given to a record, by the interface or else by the record itself. */
+  private static List<String> names(Class<?> type, Class<?> record) {
+    var listed = type.getAnnotation(JsonSubTypes.class);
+    var given =
+        Stream.ofNullable(listed)
+            .flatMap(subtypes -> Arrays.stream(subtypes.value()))
+            .filter(entry -> entry.value() == record)
+            .flatMap(entry -> Stream.concat(Stream.of(entry.name()), Arrays.stream(entry.names())))
+            .filter(name -> !name.isBlank())
+            .toList();
+    if (!given.isEmpty()) {
+      return given;
+    }
+    var own = record.getAnnotation(JsonTypeName.class);
+    return own == null || own.value().isBlank() ? List.of() : List.of(own.value());
+  }
+
+  private static boolean writtenBeside(JsonTypeInfo.As include) {
+    return include == JsonTypeInfo.As.PROPERTY || include == JsonTypeInfo.As.EXISTING_PROPERTY;
+  }
+
+  private static boolean hasComponent(Class<?> record, String property) {
+    return Arrays.stream(record.getRecordComponents())
+        .anyMatch(component -> {
+          var renamed = component.getAccessor().getAnnotation(JsonProperty.class);
+          var name =
+              renamed == null || renamed.value().isEmpty() ? component.getName() : renamed.value();
+          return name.equals(property);
+        });
+  }
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NONE)
+  private interface Nameless {}
 
   private static JsonMapper.Builder mapper() {
     return JsonMapper.builder(FACTORY)

@@ -37,22 +37,22 @@ final class Owed {
   void add(AgentId agentId, TurnId turn, StoredRecipient recipient) {
     jdbc.sql(
             """
-            INSERT INTO nessy_owed (agent_type, agent_id, turn, recipient_type, recipient)
+            INSERT INTO nessy_owed (agent_type, agent_id, turn, recipient_kind, recipient)
             VALUES (?, ?, ?, ?, ?)
             """)
-        .params(type.value(), agentId.value(), turn.value(), recipient.type(), recipient.body())
+        .params(type.value(), agentId.value(), turn.value(), recipient.kind(), recipient.body())
         .update();
   }
 
   Optional<StoredRecipient> find(AgentId agentId, TurnId turn) {
     return jdbc.sql(
             """
-            SELECT recipient_type, recipient FROM nessy_owed
+            SELECT recipient_kind, recipient FROM nessy_owed
             WHERE agent_type = ? AND agent_id = ? AND turn = ?
             """)
         .params(type.value(), agentId.value(), turn.value())
         .query((row, n) ->
-            new StoredRecipient(row.getString("recipient_type"), row.getBytes("recipient")))
+            new StoredRecipient(row.getString("recipient_kind"), row.getBytes("recipient")))
         .optional();
   }
 
@@ -65,25 +65,24 @@ final class Owed {
 
   /** How many outcomes that the application is to be handed are still owed, or to be owed. */
   int owedToApplication() {
-    return outstanding("<>");
+    return outstanding(StoredRecipient.APPLICATION);
   }
 
   /** How many outcomes that calls of other agents are to be given are still owed, or to be owed. */
   int owedToCalls() {
-    return outstanding("=");
+    return outstanding(StoredRecipient.CALL);
   }
 
-  private int outstanding(String compared) {
+  private int outstanding(String kind) {
     return jdbc.sql(
             """
             SELECT (SELECT count(*) FROM nessy_backlog
-                    WHERE agent_type = :type AND recipient_type %1$s :call)
+                    WHERE agent_type = :type AND recipient_kind = :kind)
                  + (SELECT count(*) FROM nessy_owed
-                    WHERE agent_type = :type AND recipient_type %1$s :call)
-            """
-                .formatted(compared))
+                    WHERE agent_type = :type AND recipient_kind = :kind)
+            """)
         .param("type", type.value())
-        .param("call", CallRecipient.TYPE)
+        .param("kind", kind)
         .query(Integer.class)
         .single();
   }

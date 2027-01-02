@@ -53,7 +53,7 @@ final class Facts<F> {
     return new FactLog<>(
         jdbc.sql(
                 """
-                SELECT fact_type, body, established_at, refuted_at, cleared_at
+                SELECT body, established_at, refuted_at, cleared_at
                 FROM nessy_fact WHERE agent_type = ? AND agent_id = ? ORDER BY id
                 """)
             .params(type.value(), agentId.value())
@@ -89,10 +89,9 @@ final class Facts<F> {
   }
 
   private FactLog.Row<F> row(ResultSet row) throws SQLException {
-    String name = row.getString("fact_type");
     byte[] body = row.getBytes("body");
     return new FactLog.Row<>(
-        () -> family.read(name, body),
+        () -> family.read(body),
         Seq.of(row.getLong("established_at")),
         event(row, "refuted_at"),
         event(row, "cleared_at"));
@@ -117,14 +116,12 @@ final class Facts<F> {
   private List<Open<F>> open(AgentId agentId) {
     return jdbc.sql(
             """
-            SELECT id, fact_type, body FROM nessy_fact
+            SELECT id, body FROM nessy_fact
             WHERE agent_type = ? AND agent_id = ? AND refuted_at IS NULL AND cleared_at IS NULL
             ORDER BY id
             """)
         .params(type.value(), agentId.value())
-        .query((row, n) ->
-            new Open<>(
-                row.getLong("id"), family.read(row.getString("fact_type"), row.getBytes("body"))))
+        .query((row, n) -> new Open<>(row.getLong("id"), family.read(row.getBytes("body"))))
         .list();
   }
 
@@ -137,13 +134,12 @@ final class Facts<F> {
     jdbc.sql(
             """
             INSERT INTO nessy_fact
-              (agent_type, agent_id, fact_type, body, turn, call_id, established_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+              (agent_type, agent_id, body, turn, call_id, established_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """)
         .params(
             type.value(),
             agentId.value(),
-            fact.name(),
             fact.body(),
             turn.value(),
             callId.map(CallId::value).orElse(null),

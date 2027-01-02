@@ -20,6 +20,8 @@ import static org.jwcarman.nessy.harness.Harnesses.QUICK;
 import static org.jwcarman.nessy.harness.Harnesses.call;
 import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import com.zaxxer.hikari.HikariDataSource;
 import java.time.Duration;
 import java.util.List;
@@ -73,7 +75,9 @@ final class DoomedAgent {
   }
 
   /** What paying establishes. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface PaymentFact {
+    @JsonTypeName("paid")
     record Paid(String bill) implements PaymentFact {}
   }
 

@@ -20,8 +20,8 @@
         https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
   <!--
-    What each agent knows, and knew, oldest first by id. A row holds one fact: the simple name of
-    its record, the record as it was written down, and the turn and call it came from. An input's
+    What each agent knows, and knew, oldest first by id. A row holds one fact: the record as it was
+    written down, with its name inside, and the turn and call it came from. An input's
     fact has no call.
 
     established_at, refuted_at and cleared_at are the numbers of the agent's events, not times. A
@@ -39,9 +39,6 @@
         <constraints nullable="false"/>
       </column>
       <column name="agent_id" type="UUID">
-        <constraints nullable="false"/>
-      </column>
-      <column name="fact_type" type="VARCHAR(255)">
         <constraints nullable="false"/>
       </column>
       <column name="body" type="BYTEA">

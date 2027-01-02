@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
@@ -42,7 +44,9 @@ class HarnessBuilderTest {
 
   private record Claim(String what, String reason) {}
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   private sealed interface ClaimFact {
+    @JsonTypeName("reason-given")
     record ReasonGiven(String reason) implements ClaimFact {}
   }
 

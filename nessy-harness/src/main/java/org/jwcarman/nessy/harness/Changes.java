@@ -50,18 +50,12 @@ final class Changes<F> {
   /** A fact as it was written down, and whether it was established. */
   static final class Written {
 
-    private final String name;
     private final byte[] body;
     private final boolean established;
 
-    private Written(String name, byte[] body, boolean established) {
-      this.name = name;
+    private Written(byte[] body, boolean established) {
       this.body = body;
       this.established = established;
-    }
-
-    String name() {
-      return name;
     }
 
     byte[] body() {
@@ -144,14 +138,14 @@ final class Changes<F> {
   }
 
   private void put(F fact, boolean established) {
-    var next = new Written(family.nameOf(fact), family.write(fact), established);
+    var next = new Written(family.write(fact), established);
     F written = read(next);
     changes.removeIf(held -> read(held).equals(written));
     changes.add(next);
   }
 
   private F read(Written held) {
-    return family.read(held.name, held.body);
+    return family.read(held.body);
   }
 
   private static <F> Step<F> step(Change<F> change, List<F> known) {

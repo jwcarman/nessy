@@ -516,7 +516,7 @@ class DeliveryTest {
             List.copyOf(logged.list).stream()
                 .anyMatch(event -> event.getLevel().equals(Level.ERROR)));
     var said = List.copyOf(logged.list).getFirst().getFormattedMessage();
-    assertThat(said).contains(type.value(), "Ref").doesNotContain(recipient.name());
+    assertThat(said).contains(type.value(), "Elsewhere").doesNotContain(recipient.name());
     stop(second);
     assertThat(owed()).isEqualTo(1);
     assertThat(elsewhere).isEmpty();

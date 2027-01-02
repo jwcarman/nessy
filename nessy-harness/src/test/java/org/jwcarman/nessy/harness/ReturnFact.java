@@ -15,12 +15,19 @@
  */
 package org.jwcarman.nessy.harness;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
+
 /** The facts of a return, for tests. */
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 sealed interface ReturnFact {
 
+  @JsonTypeName("reason-given")
   record ReasonGiven(String reason) implements ReturnFact {}
 
+  @JsonTypeName("order-confirmed")
   record OrderConfirmed(String order) implements ReturnFact {}
 
+  @JsonTypeName("customer-verified")
   record CustomerVerified() implements ReturnFact {}
 }

@@ -15,15 +15,14 @@
  */
 package org.jwcarman.nessy.harness;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
 import org.jwcarman.codec.Codec;
 
 /**
  * The records of one kind that are saved and read back: an agent's family of facts, or what its
- * asks may name as a recipient. Each is saved under its simple name and read strictly, and one that
- * does not read back equal is refused.
+ * asks may name as a recipient. What is written is all there is: the name of a record is inside it,
+ * as {@link StoredJson} says. They are read strictly, and one that does not read back equal is
+ * refused.
  *
  * @param <F> what they all are
  */
@@ -47,48 +46,21 @@ final class RecordFamily<F> {
     }
   }
 
-  private record Member<R>(Class<R> type, Codec<R> codec) {
-
-    static <R> Member<R> of(Class<R> type) {
-      return new Member<>(type, StoredJson.FACTS.create(type));
-    }
-
-    /** The body, or an exception if it does not read back equal. */
-    byte[] write(Object fact) {
-      R record = type.cast(fact);
-      String refusal =
-          "a " + type.getSimpleName() + " does not read back equal to what was written";
-      byte[] body;
-      R read;
-      try {
-        body = codec.encode(record);
-        read = codec.decode(body);
-      } catch (RuntimeException e) {
-        // The cause is left off: its message may quote the fact.
-        throw new IllegalArgumentException(refusal + ": " + e.getClass().getSimpleName());
-      }
-      if (!record.equals(read)) {
-        throw new IllegalArgumentException(refusal);
-      }
-      return body;
-    }
-  }
-
   private final Class<F> type;
   private final String noun;
-  private final Map<String, Member<? extends F>> byName;
+  private final Codec<F> codec;
 
-  private RecordFamily(Class<F> type, String noun, Map<String, Member<? extends F>> byName) {
+  private RecordFamily(Class<F> type, String noun, Codec<F> codec) {
     this.type = type;
     this.noun = noun;
-    this.byName = Map.copyOf(byName);
+    this.codec = codec;
   }
 
   /**
    * A family of facts.
    *
-   * @throws IllegalArgumentException if the type is not sealed, permits anything but records, or
-   *     has two records of one name
+   * @throws IllegalArgumentException if the type is not sealed or permits anything but records, or
+   *     does not name them as {@link StoredJson#namedRecords} asks
    */
   static <F> RecordFamily<F> facts(Class<F> type) {
     if (!type.isSealed()) {
@@ -101,12 +73,13 @@ final class RecordFamily<F> {
    * What an ask may name as who hears how it turned out: one record, or a sealed interface of
    * records.
    *
-   * @throws IllegalArgumentException if the type is neither, or two of its records have one name
+   * @throws IllegalArgumentException if the type is neither, or is an interface that does not name
+   *     its records as {@link StoredJson#namedRecords} asks
    */
   static <F> RecordFamily<F> recipients(Class<F> type) {
     Objects.requireNonNull(type, "type");
     if (type.isRecord()) {
-      return new RecordFamily<>(type, "recipient", Map.of(type.getSimpleName(), Member.of(type)));
+      return new RecordFamily<>(type, "recipient", StoredJson.oneRecord(type));
     }
     if (!type.isInterface() || !type.isSealed()) {
       throw new IllegalArgumentException(
@@ -116,53 +89,58 @@ final class RecordFamily<F> {
   }
 
   private static <F> RecordFamily<F> permitted(Class<F> type, String noun) {
-    Map<String, Member<? extends F>> byName = new HashMap<>();
     for (Class<?> permitted : type.getPermittedSubclasses()) {
       if (!permitted.isRecord()) {
         throw new IllegalArgumentException(permitted.getName() + " is not a record");
       }
-      Member<? extends F> member = Member.of(permitted.asSubclass(type));
-      if (byName.put(permitted.getSimpleName(), member) != null) {
-        throw new IllegalArgumentException(
-            type.getName() + " has two records named " + permitted.getSimpleName());
-      }
     }
-    return new RecordFamily<>(type, noun, byName);
+    return new RecordFamily<>(type, noun, StoredJson.namedRecords(type));
   }
 
   Class<F> type() {
     return type;
   }
 
-  String nameOf(F record) {
-    return record.getClass().getSimpleName();
-  }
-
   /**
    * @throws IllegalArgumentException unless what is read back is equal to the record
    */
   byte[] write(F record) {
-    return byName.get(nameOf(record)).write(record);
+    F cast = type.cast(record);
+    String refusal =
+        "a " + cast.getClass().getSimpleName() + " does not read back equal to what was written";
+    byte[] body;
+    F read;
+    try {
+      body = codec.encode(cast);
+      read = codec.decode(body);
+    } catch (RuntimeException e) {
+      // The cause is left off: its message may quote the record.
+      throw new IllegalArgumentException(refusal + ": " + e.getClass().getSimpleName());
+    }
+    if (!cast.equals(read)) {
+      throw new IllegalArgumentException(refusal);
+    }
+    return body;
   }
 
   /**
-   * @throws UnreadableRecord if there is no record of that name, or the body is not one
+   * @throws UnreadableRecord if the body is not one of these records
    */
-  F read(String name, byte[] body) {
-    Member<? extends F> member = byName.get(name);
-    if (member == null) {
-      throw new UnreadableRecord(noun, type.getSimpleName() + " has no " + noun + " named " + name);
-    }
+  F read(byte[] body) {
     F read;
     try {
-      read = member.codec().decode(body);
+      read = codec.decode(body);
     } catch (RuntimeException e) {
       // The cause is left off: its message may quote what was stored.
       throw new UnreadableRecord(
-          noun, "a stored " + name + " could not be read: " + e.getClass().getSimpleName());
+          noun,
+          "a stored "
+              + type.getSimpleName()
+              + " could not be read: "
+              + e.getClass().getSimpleName());
     }
     if (read == null) {
-      throw new UnreadableRecord(noun, "a stored " + name + " holds null");
+      throw new UnreadableRecord(noun, "a stored " + type.getSimpleName() + " holds null");
     }
     return read;
   }

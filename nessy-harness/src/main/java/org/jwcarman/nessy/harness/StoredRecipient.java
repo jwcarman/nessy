@@ -15,5 +15,17 @@
  */
 package org.jwcarman.nessy.harness;
 
-/** A recipient as it is stored. */
-record StoredRecipient(String type, byte[] body) {}
+/**
+ * A recipient as it is stored.
+ *
+ * @param kind {@link #CALL} or {@link #APPLICATION}, which says who the outcome goes to and nothing
+ *     of what the body holds
+ */
+record StoredRecipient(String kind, byte[] body) {
+
+  /** A call of another agent. */
+  static final String CALL = "call";
+
+  /** The application's handler. */
+  static final String APPLICATION = "application";
+}

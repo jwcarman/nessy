@@ -112,7 +112,7 @@ final class Backlog {
     return jdbc.sql(
             """
             INSERT INTO nessy_backlog
-              (agent_type, agent_id, input, arrived_at, recipient_type, recipient)
+              (agent_type, agent_id, input, arrived_at, recipient_kind, recipient)
             VALUES (?, ?, ?, ?, ?, ?) RETURNING seq
             """)
         .params(
@@ -120,7 +120,7 @@ final class Backlog {
             agentId.value(),
             input,
             OffsetDateTime.ofInstant(arrivedAt, ZoneOffset.UTC),
-            recipient == null ? null : recipient.type(),
+            recipient == null ? null : recipient.kind(),
             recipient == null ? null : recipient.body())
         .query(Long.class)
         .single();
@@ -129,7 +129,7 @@ final class Backlog {
   Optional<Waiting> front(AgentId agentId) {
     return jdbc.sql(
             """
-            SELECT seq, input, arrived_at, recipient_type, recipient FROM nessy_backlog
+            SELECT seq, input, arrived_at, recipient_kind, recipient FROM nessy_backlog
             WHERE agent_type = ? AND agent_id = ? ORDER BY seq LIMIT 1
             """)
         .params(type.value(), agentId.value())
@@ -143,7 +143,7 @@ final class Backlog {
   }
 
   private static StoredRecipient recipientOf(ResultSet row) throws SQLException {
-    var named = row.getString("recipient_type");
+    var named = row.getString("recipient_kind");
     return named == null ? null : new StoredRecipient(named, row.getBytes("recipient"));
   }
 

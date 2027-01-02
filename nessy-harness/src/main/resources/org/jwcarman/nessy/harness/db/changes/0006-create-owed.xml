@@ -21,12 +21,12 @@
 
   <!--
     Who hears how a turn turns out. A waiting input that owes an outcome names its recipient, and a
-    row of nessy_owed is a turn that still owes it, which goes once it is delivered. The type is the
-    simple name of the application's record, or "(call)" for a call of another agent.
+    row of nessy_owed is a turn that still owes it, which goes once it is delivered. The kind is
+    "application" for the application's record, or "call" for a call of another agent.
   -->
   <changeSet id="nessy-harness-create-nessy_owed" author="nessy">
     <addColumn tableName="nessy_backlog">
-      <column name="recipient_type" type="VARCHAR(256)"/>
+      <column name="recipient_kind" type="VARCHAR(16)"/>
       <column name="recipient" type="BYTEA"/>
     </addColumn>
     <createTable tableName="nessy_owed">
@@ -39,7 +39,7 @@
       <column name="turn" type="BIGINT">
         <constraints primaryKey="true" primaryKeyName="pk_nessy_owed" nullable="false"/>
       </column>
-      <column name="recipient_type" type="VARCHAR(256)">
+      <column name="recipient_kind" type="VARCHAR(16)">
         <constraints nullable="false"/>
       </column>
       <column name="recipient" type="BYTEA">

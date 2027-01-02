@@ -61,8 +61,13 @@ public interface HarnessBuilder {
      * refute. What somebody said and what was looked up should be different records, and evidence
      * for an approval should come from what was looked up. Nothing checks this.
      *
-     * @param type the family of facts
+     * <p>Facts are saved with Jackson's type names, so the interface says {@code @JsonTypeInfo(use
+     * = Id.NAME, property = "type")} and names each record, with {@code @JsonSubTypes} or
+     * {@code @JsonTypeName}. A record can then be renamed or moved, as long as its name stays.
+     *
+     * @param type the family of facts: a sealed interface of records
      * @param facts how facts are found in an input, and how they are shown
+     * @throws IllegalArgumentException if the type is not such a family
      */
     <F> Instructions<I, F> facts(Class<F> type, Customizer<FactsConfig<I, F>> facts);
   }
@@ -157,7 +162,9 @@ public interface HarnessBuilder {
      *
      * @param recipientType what an ask names: a record, or a sealed interface of records
      * @param handler hears each outcome, as {@link OutcomeHandler} describes
-     * @throws IllegalArgumentException if the type is neither, or two of its records have one name
+     * @throws IllegalArgumentException if the type is neither, or is a sealed interface without
+     *     {@code @JsonTypeInfo(use = Id.NAME)} or with records that have no name of their own, as
+     *     {@link AskHarness#ask} says
      */
     <R> Finish<AskHarness<I, String, R>> deliver(
         Class<R> recipientType, BiConsumer<? super R, ? super AskOutcome<String>> handler);
@@ -192,7 +199,9 @@ public interface HarnessBuilder {
      *
      * @param recipientType what an ask names: a record, or a sealed interface of records
      * @param handler hears each outcome, as {@link OutcomeHandler} describes
-     * @throws IllegalArgumentException if the type is neither, or two of its records have one name
+     * @throws IllegalArgumentException if the type is neither, or is a sealed interface without
+     *     {@code @JsonTypeInfo(use = Id.NAME)} or with records that have no name of their own, as
+     *     {@link AskHarness#ask} says
      */
     <R> Finish<AskHarness<I, O, R>> deliver(
         Class<R> recipientType, BiConsumer<? super R, ? super AskOutcome<O>> handler);

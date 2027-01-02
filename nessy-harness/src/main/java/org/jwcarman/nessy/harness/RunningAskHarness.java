@@ -33,7 +33,7 @@ final class RunningAskHarness<I, O, R> implements AskHarness<I, O, R> {
   public void ask(AgentId agentId, I input, R recipient) {
     Objects.requireNonNull(recipient, "recipient");
     // Written first, so that one that cannot be read back is refused before anything is saved.
-    var stored = new StoredRecipient(recipients.nameOf(recipient), recipients.write(recipient));
+    var stored = new StoredRecipient(StoredRecipient.APPLICATION, recipients.write(recipient));
     agents.saveOwed(agentId, input, stored);
   }
 

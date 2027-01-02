@@ -26,6 +26,8 @@ import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 import static org.jwcarman.nessy.harness.Harnesses.running;
 import static org.jwcarman.nessy.harness.Harnesses.tool;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -675,9 +677,9 @@ class ApprovalTest {
             .build();
     JdbcClient.create(Harnesses.dataSource())
         .sql(
-            "INSERT INTO nessy_fact (agent_type, agent_id, fact_type, body, turn,"
-                + " established_at) VALUES (?, ?, 'Gone', ?, 1, 1)")
-        .params(type.value(), agent.value(), "{}".getBytes(StandardCharsets.UTF_8))
+            "INSERT INTO nessy_fact (agent_type, agent_id, body, turn, established_at)"
+                + " VALUES (?, ?, ?, 1, 1)")
+        .params(type.value(), agent.value(), "{\"type\":\"gone\"}".getBytes(StandardCharsets.UTF_8))
         .update();
 
     harness.tell(agent, "pay it");
@@ -688,9 +690,12 @@ class ApprovalTest {
   }
 
   /** What a customer said, and what was looked up. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface OrderFact {
+    @JsonTypeName("order-claimed")
     record OrderClaimed(String order) implements OrderFact {}
 
+    @JsonTypeName("order-confirmed")
     record OrderConfirmed(String order) implements OrderFact {}
   }
 

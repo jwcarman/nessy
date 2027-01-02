@@ -19,6 +19,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -40,17 +44,22 @@ class RecordFamilyTest {
     record Leaf() implements Inner {}
   }
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Doubled {}
 
   static final class First {
+    @JsonTypeName("same")
     record Same() implements Doubled {}
   }
 
   static final class Second {
+    @JsonTypeName("same")
     record Same() implements Doubled {}
   }
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Scored {
+    @JsonTypeName("scores")
     record Scores(int[] values) implements Scored {}
   }
 
@@ -58,11 +67,15 @@ class RecordFamilyTest {
 
   record Square(int side) implements Shape {}
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Drawn {
+    @JsonTypeName("drawing")
     record Drawing(Shape shape) implements Drawn {}
   }
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Noted {
+    @JsonTypeName("note")
     record Note(String text, Optional<String> by) implements Noted {}
   }
 
@@ -72,7 +85,9 @@ class RecordFamilyTest {
     }
   }
 
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Helped {
+    @JsonTypeName("amount")
     record Amount(int cents, boolean isFinal) implements Helped {
       public boolean isLarge() {
         return cents > 100;
@@ -83,6 +98,7 @@ class RecordFamilyTest {
       }
     }
 
+    @JsonTypeName("paid")
     record Paid(Money money) implements Helped {}
   }
 
@@ -122,8 +138,9 @@ class RecordFamilyTest {
     private final RecordFamily<ReturnFact> family = RecordFamily.facts(ReturnFact.class);
 
     @Test
-    void is_named_for_its_record() {
-      assertThat(family.nameOf(new ReasonGiven("damaged"))).isEqualTo("ReasonGiven");
+    void is_saved_with_its_name_inside() {
+      assertThat(new String(family.write(new ReasonGiven("damaged")), UTF_8))
+          .isEqualTo("{\"type\":\"reason-given\",\"reason\":\"damaged\"}");
     }
 
     @Test
@@ -132,7 +149,7 @@ class RecordFamilyTest {
           List.of(new ReasonGiven("damaged"), new OrderConfirmed("7"), new CustomerVerified());
 
       for (ReturnFact fact : facts) {
-        assertThat(family.read(family.nameOf(fact), family.write(fact))).isEqualTo(fact);
+        assertThat(family.read(family.write(fact))).isEqualTo(fact);
       }
     }
 
@@ -159,45 +176,43 @@ class RecordFamilyTest {
 
     @Test
     void cannot_be_read_under_a_name_the_family_has_not() {
-      byte[] body = "{}".getBytes(UTF_8);
+      byte[] body = "{\"type\":\"gone\"}".getBytes(UTF_8);
 
-      assertThatThrownBy(() -> family.read("Gone", body))
+      assertThatThrownBy(() -> family.read(body))
           .isInstanceOf(RecordFamily.UnreadableRecord.class)
-          .hasMessageContaining("Gone");
+          .hasMessageContaining("ReturnFact");
     }
 
     @Test
     void that_cannot_be_read_is_named_and_its_body_is_not_shown() {
-      byte[] body = "{\"reason\":hush".getBytes(UTF_8);
+      byte[] body = "{\"type\":\"reason-given\",\"reason\":hush".getBytes(UTF_8);
 
-      assertThatThrownBy(() -> family.read("ReasonGiven", body))
+      assertThatThrownBy(() -> family.read(body))
           .isInstanceOf(RecordFamily.UnreadableRecord.class)
-          .hasMessageContaining("ReasonGiven")
+          .hasMessageContaining("ReturnFact")
           .hasMessageNotContaining("hush")
           .hasNoCause();
     }
 
     @Test
     void a_body_of_another_shape_is_unreadable() {
-      byte[] body = "{\"why\":\"damaged\"}".getBytes(UTF_8);
+      byte[] body = "{\"type\":\"reason-given\",\"why\":\"damaged\"}".getBytes(UTF_8);
 
-      assertThatThrownBy(() -> family.read("ReasonGiven", body))
-          .isInstanceOf(RecordFamily.UnreadableRecord.class);
+      assertThatThrownBy(() -> family.read(body)).isInstanceOf(RecordFamily.UnreadableRecord.class);
     }
 
     @Test
     void a_null_body_is_unreadable() {
       byte[] body = "null".getBytes(UTF_8);
 
-      assertThatThrownBy(() -> family.read("ReasonGiven", body))
-          .isInstanceOf(RecordFamily.UnreadableRecord.class);
+      assertThatThrownBy(() -> family.read(body)).isInstanceOf(RecordFamily.UnreadableRecord.class);
     }
 
     @Test
     void a_body_with_an_unknown_property_is_unreadable() {
       byte[] body = "{\"reason\":\"damaged\",\"why\":\"hush\"}".getBytes(UTF_8);
 
-      assertThatThrownBy(() -> family.read("ReasonGiven", body))
+      assertThatThrownBy(() -> family.read(body))
           .isInstanceOf(RecordFamily.UnreadableRecord.class)
           .hasMessageNotContaining("hush");
     }
@@ -205,10 +220,9 @@ class RecordFamilyTest {
     @Test
     void a_body_that_lacks_a_component_is_unreadable() {
       var noted = RecordFamily.facts(Noted.class);
-      byte[] body = "{\"text\":\"late\"}".getBytes(UTF_8);
+      byte[] body = "{\"type\":\"note\",\"text\":\"late\"}".getBytes(UTF_8);
 
-      assertThatThrownBy(() -> noted.read("Note", body))
-          .isInstanceOf(RecordFamily.UnreadableRecord.class);
+      assertThatThrownBy(() -> noted.read(body)).isInstanceOf(RecordFamily.UnreadableRecord.class);
     }
 
     @Test
@@ -219,7 +233,7 @@ class RecordFamilyTest {
               new Noted.Note(null, Optional.of("dana")), new Noted.Note("late", Optional.empty()));
 
       for (Noted note : notes) {
-        assertThat(noted.read("Note", noted.write(note))).isEqualTo(note);
+        assertThat(noted.read(noted.write(note))).isEqualTo(note);
       }
     }
 
@@ -230,8 +244,9 @@ class RecordFamilyTest {
 
       byte[] body = helped.write(amount);
 
-      assertThat(new String(body, UTF_8)).isEqualTo("{\"cents\":500,\"isFinal\":true}");
-      assertThat(helped.read("Amount", body)).isEqualTo(amount);
+      assertThat(new String(body, UTF_8))
+          .isEqualTo("{\"type\":\"amount\",\"cents\":500,\"isFinal\":true}");
+      assertThat(helped.read(body)).isEqualTo(amount);
     }
 
     @Test
@@ -241,8 +256,154 @@ class RecordFamilyTest {
 
       byte[] body = helped.write(paid);
 
-      assertThat(new String(body, UTF_8)).isEqualTo("{\"money\":{\"cents\":5}}");
-      assertThat(helped.read("Paid", body)).isEqualTo(paid);
+      assertThat(new String(body, UTF_8)).isEqualTo("{\"type\":\"paid\",\"money\":{\"cents\":5}}");
+      assertThat(helped.read(body)).isEqualTo(paid);
+    }
+  }
+
+  /** As a family was when something was saved with it. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  sealed interface Before {
+    @JsonTypeName("letter")
+    record Mail(String address) implements Before {}
+
+    @JsonTypeName("case")
+    record Ticket(int number) implements Before {}
+  }
+
+  /** The same family, its classes renamed and their names kept. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  @JsonSubTypes({
+    @JsonSubTypes.Type(value = After.Post.class, name = "letter"),
+    @JsonSubTypes.Type(value = After.Case.class, name = "case")
+  })
+  sealed interface After {
+    record Post(String address) implements After {}
+
+    record Case(int number) implements After {}
+  }
+
+  sealed interface Untagged {
+    @JsonTypeName("one")
+    record One() implements Untagged {}
+  }
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS)
+  sealed interface ByClass {
+    @JsonTypeName("one")
+    record One() implements ByClass {}
+  }
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  sealed interface Unnamed {
+    @JsonTypeName("one")
+    record One() implements Unnamed {}
+
+    record Forgotten() implements Unnamed {}
+  }
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type", defaultImpl = Lenient.One.class)
+  sealed interface Lenient {
+    @JsonTypeName("one")
+    record One() implements Lenient {}
+  }
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  sealed interface Clashing {
+    @JsonTypeName("one")
+    record One(String type) implements Clashing {}
+  }
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  sealed interface RenamedClash {
+    @JsonTypeName("one")
+    record One(@JsonProperty("type") String sort) implements RenamedClash {}
+  }
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+  sealed interface Elsewhere {
+    @JsonTypeName("one")
+    record One(String type) implements Elsewhere {}
+  }
+
+  record Alone(String type) {}
+
+  @Nested
+  class Names {
+
+    @Test
+    void let_a_class_be_renamed() {
+      var before = RecordFamily.recipients(Before.class);
+      var after = RecordFamily.recipients(After.class);
+      byte[] letter = before.write(new Before.Mail("a@b"));
+
+      assertThat(after.read(letter)).isEqualTo(new After.Post("a@b"));
+      assertThat(after.read(before.write(new Before.Ticket(7)))).isEqualTo(new After.Case(7));
+    }
+
+    @Test
+    void are_what_is_saved_and_never_that_of_a_class() {
+      var family = RecordFamily.recipients(After.class);
+
+      assertThat(new String(family.write(new After.Case(7)), UTF_8))
+          .isEqualTo("{\"type\":\"case\",\"number\":7}");
+    }
+
+    @Test
+    void are_not_written_for_a_record_that_is_the_whole_type() {
+      var alone = RecordFamily.recipients(Alone.class);
+      var value = new Alone("x");
+
+      byte[] body = alone.write(value);
+
+      assertThat(new String(body, UTF_8)).isEqualTo("{\"type\":\"x\"}");
+      assertThat(alone.read(body)).isEqualTo(value);
+    }
+
+    @Test
+    void leave_a_component_called_type_alone_where_the_name_is_saved_under_another() {
+      var family = RecordFamily.facts(Elsewhere.class);
+      var value = new Elsewhere.One("x");
+
+      byte[] body = family.write(value);
+
+      assertThat(new String(body, UTF_8)).isEqualTo("{\"kind\":\"one\",\"type\":\"x\"}");
+      assertThat(family.read(body)).isEqualTo(value);
+    }
+  }
+
+  @Nested
+  class A_family_without_names {
+
+    private void refused(Class<?> family, String... said) {
+      assertThatThrownBy(() -> RecordFamily.facts(family))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContainingAll(said);
+      assertThatThrownBy(() -> RecordFamily.recipients(family))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContainingAll(said);
+    }
+
+    @Test
+    void is_refused_if_it_does_not_say_how_its_records_are_told_apart() {
+      refused(Untagged.class, "Untagged", "@JsonTypeInfo");
+      refused(ByClass.class, "ByClass", "Id.NAME");
+    }
+
+    @Test
+    void is_refused_if_one_of_its_records_has_no_name() {
+      refused(Unnamed.class, "Forgotten", "@JsonTypeName", "@JsonSubTypes");
+    }
+
+    @Test
+    void is_refused_if_an_unknown_name_would_be_read_as_one_of_its_records() {
+      refused(Lenient.class, "Lenient", "defaultImpl");
+    }
+
+    @Test
+    void is_refused_if_a_component_is_saved_where_the_name_is() {
+      refused(Clashing.class, "Clashing$One", "type");
+      refused(RenamedClash.class, "RenamedClash$One", "type");
     }
   }
 }

@@ -56,8 +56,7 @@ class FactLogTest {
   /** A row whose body no longer says what it did. */
   private static Row<ReturnFact> unreadable(Optional<Seq> cleared) {
     var family = RecordFamily.facts(ReturnFact.class);
-    return new Row<>(
-        () -> family.read("NoSuchFact", new byte[0]), Seq.of(2), Optional.empty(), cleared);
+    return new Row<>(() -> family.read(new byte[0]), Seq.of(2), Optional.empty(), cleared);
   }
 
   private static FactLog.Span span(long began, long last) {
@@ -224,7 +223,7 @@ class FactLogTest {
       var log =
           log(
               new Row<>(
-                  () -> family.read("NoSuchFact", new byte[0]),
+                  () -> family.read(new byte[0]),
                   Seq.of(2),
                   Optional.of(Seq.of(4)),
                   Optional.empty()));

@@ -17,6 +17,8 @@ package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
@@ -43,7 +45,9 @@ class HarnessPathsTest {
   record Reading(String sensor, String summary) {}
 
   /** The facts of the snippets' agents. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   sealed interface Seen {
+    @JsonTypeName("high")
     record High(String sensor) implements Seen {}
   }
 
