@@ -90,14 +90,19 @@ context-pipeline reform.)
 
 **Say what happened, never what was said.**
 
-- Never in any of the three: inputs, prompts, answers, tool arguments and results, facts, files.
+- Nessy itself never writes content to any of the three, at any level: inputs, prompts, answers,
+  tool arguments and results, facts, files, recipients, memory.
 - Agent types, tool names, outcomes, error types, counts, times and usage: in all three.
-- Ids and trajectory fingerprints: in logs and traces, never on a metric. Labels: in traces only.
+- Ids, trajectory fingerprints and labels: in logs and traces, never on a metric. A label is the
+  application's own word for an input, made to be seen.
 - A metric's tags take only values from a small, fixed set. A name that a model made up is not one.
-- Whoever throws an exception owns its message. Nessy's own messages never hold the data: they say
-  the kind of failure and the id. What an application's code throws (a tool, an approver, a
-  listener, a renderer) is reported as it is, with its message and causes.
-- Add nothing to protect an application from what its own code logs or throws.
+- Nessy's own messages say the kind of failure and the id, and so does what it reports when a
+  codec cannot read what was stored.
+- What others say went wrong is reported as it is, with message and causes: an application's code
+  (a tool, an approver, a listener, a renderer), whatever that code calls, and a model vendor.
+  These may quote content.
+- Nessy puts nothing in baggage, and adds nothing to protect an application from what its own
+  code logs or throws.
 
 ## Design of record
 
