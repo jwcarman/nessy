@@ -150,7 +150,8 @@ final class WaitingInputs<I> implements Coalescing<I> {
     // All of them first, so that one that cannot be saved leaves what waits as it was.
     var savings = items.stream().map(this::saving).toList();
     var left = new ArrayList<>(backlog.waiting(agentId));
-    long place = 0;
+    // From where the first row is, so that taking from the front does not move all that are left.
+    long place = left.isEmpty() ? 0 : left.getFirst().place() - 1;
     for (Saving saving : savings) {
       place++;
       note(put(saving, place, left), saving);

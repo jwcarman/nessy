@@ -32,10 +32,13 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -380,6 +383,94 @@ class BacklogPolicyTest {
               .flatMap(text -> Arrays.stream(text.substring("ann: ".length()).split(" ")))
               .toList();
       assertThat(heard).containsExactlyInAnyOrderElementsOf(told);
+    }
+
+    /** Each item is checked by its input and its time, after each of many changes. */
+    @Test
+    void keeps_the_order_it_gave_through_any_run_of_changes() {
+      var random = new Random(42);
+      var wrong = new CopyOnWriteArrayList<String>();
+      BacklogPolicy<Note> changing =
+          (backlog, incoming) -> {
+            if (incoming.input().body().equals("start")) {
+              backlog.append(incoming);
+              return;
+            }
+            var base = Instant.parse("2026-01-01T00:00:00Z");
+            var expected = new ArrayList<BacklogItem<Note>>();
+            for (int step = 0; step < 400; step++) {
+              // Few inputs and two times, so that equal ones meet.
+              var item =
+                  new BacklogItem<>(
+                      ann("" + random.nextInt(4)), base.plusSeconds(random.nextInt(2)));
+              switch (random.nextInt(5)) {
+                case 0 -> {
+                  backlog.append(item);
+                  expected.add(item);
+                }
+                case 1 -> {
+                  backlog.prepend(item);
+                  expected.addFirst(item);
+                }
+                case 2 -> {
+                  backlog.dropOldest(1);
+                  if (!expected.isEmpty()) {
+                    expected.removeFirst();
+                  }
+                }
+                default -> {
+                  var next = new ArrayList<>(backlog.all());
+                  Collections.shuffle(next, random);
+                  if (next.size() > 3) {
+                    next.subList(0, random.nextInt(3)).clear();
+                  }
+                  next.add(random.nextInt(next.size() + 1), item);
+                  if (random.nextBoolean()) {
+                    next.add(next.getFirst());
+                  }
+                  backlog.rewrite(next);
+                  expected = next;
+                }
+              }
+              if (!backlog.all().equals(expected) || backlog.size() != expected.size()) {
+                wrong.add("step " + step);
+              }
+            }
+            backlog.replaceAll(incoming);
+          };
+      var harness = busy(changing);
+
+      harness.tell(agent, ann("1"));
+
+      assertThat(wrong).isEmpty();
+      assertThat(shown()).containsExactly("ann: start", "ann: 1");
+    }
+
+    @Test
+    void writes_only_what_it_changes_when_the_front_has_been_taken() {
+      var harness = busy(BacklogPolicy.replaceBy(Note::author));
+      harness.tell(agent, ann("1"));
+      harness.tell(agent, bob("2"));
+      harness.tell(agent, note("cat", "3"));
+      harness.tell(agent, note("dan", "4"));
+      var jdbc = JdbcClient.create(Harnesses.dataSource());
+      // As its turn leaves it.
+      jdbc.sql("DELETE FROM nessy_backlog WHERE id = ?").param(rows().getFirst()).update();
+      var before = versions();
+
+      harness.tell(agent, note("dan", "5"));
+
+      assertThat(versions()).startsWith(before.get(0), before.get(1));
+    }
+
+    /** Changes for each row that is written, even as it was. */
+    private List<String> versions() {
+      return JdbcClient.create(Harnesses.dataSource())
+          .sql(
+              "SELECT xmin::text || '/' || id FROM nessy_backlog WHERE agent_id = ? ORDER BY place, id")
+          .param(agent.value())
+          .query(String.class)
+          .list();
     }
 
     @Test
