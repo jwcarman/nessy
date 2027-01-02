@@ -209,8 +209,6 @@ The first three ship together as `0.3.0`, in this order.
 
 ## Platform & developer experience
 
-- **`nessy-testing`** — bring the test-support module back onto the current
-  engine (scripted providers, recorded trajectories).
 - **Tool-input validation, two layers** — JSON Schema validation of raw
   tool-call arguments before binding plus Jakarta validation on the bound
   input object, failures compacted into `ToolResult.error` for model

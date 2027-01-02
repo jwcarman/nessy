@@ -37,8 +37,7 @@
     <dependencyManagement>
         <dependencies>
             <!-- Every library the reactor publishes, in reactor order. Examples are not
-                 libraries and are not here; a module held out of the reactor (nessy-testing,
-                 today) comes back here the day it comes back to the build. -->
+                 libraries and are not here. -->
             <dependency>
                 <groupId>org.jwcarman.nessy</groupId>
                 <artifactId>nessy-api</artifactId>
@@ -62,6 +61,11 @@
             <dependency>
                 <groupId>org.jwcarman.nessy</groupId>
                 <artifactId>nessy-summaries</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jwcarman.nessy</groupId>
+                <artifactId>nessy-test</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -66,6 +66,11 @@
     </dependency>
     <dependency>
       <groupId>org.jwcarman.nessy</groupId>
+      <artifactId>nessy-test</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jwcarman.nessy</groupId>
       <artifactId>nessy-prompt</artifactId>
       <version>${project.version}</version>
     </dependency>

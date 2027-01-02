@@ -64,6 +64,7 @@
     <module>nessy-core</module>
     <module>nessy-harness</module>
     <module>nessy-summaries</module>
+    <module>nessy-test</module>
     <module>nessy-prompt</module>
     <module>nessy-embedding</module>
     <module>nessy-inference</module>
@@ -74,13 +75,6 @@
     <module>nessy-approval</module>
     <module>nessy-examples</module>
     <module>nessy-coverage</module>
-
-    <!-- Held out of the reactor while the new engine is transplanted in. Each is written
-         against the api that was just replaced, so each comes back as it is rewired rather than
-         all at once: a reactor that cannot build tells you nothing about which module is wrong.
-
-    <module>nessy-testing</module>
-    -->
   </modules>
 
   <properties>
@@ -230,16 +224,9 @@
     <sonar.organization>jwcarman</sonar.organization>
     <sonar.host.url>https://sonarcloud.io</sonar.host.url>
     <sonar.projectKey>jwcarman_nessy</sonar.projectKey>
-    <sonar.coverage.exclusions>nessy-examples/**,nessy-testing/**</sonar.coverage.exclusions>
+    <sonar.coverage.exclusions>nessy-examples/**</sonar.coverage.exclusions>
     <!-- nessy-examples are console demo apps where stdout/stderr IS the product;
-         excluded from analysis rather than suppressing individual S106 issues.
-
-         nessy-testing is test scaffolding that happens to ship as main sources, so
-         other modules can depend on it: MemoryContractTest, TestDatabase, the
-         scripted doubles. It is EXERCISED constantly and covered nowhere, because
-         jacoco attributes execution to the module that ran it. Holding it to a
-         coverage number would mean writing tests for test helpers to satisfy an
-         arithmetic that never described them. -->
+         excluded from analysis rather than suppressing individual S106 issues. -->
     <sonar.exclusions>nessy-examples/**</sonar.exclusions>
     <!-- Coverage is attributed to the module whose tests exercised the line, whichever module
          owns it: the api and spi are exercised by the engine's tests, and this is where that
@@ -375,7 +362,7 @@
       </dependency>
       <dependency>
         <groupId>org.jwcarman.nessy</groupId>
-        <artifactId>nessy-testing</artifactId>
+        <artifactId>nessy-test</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

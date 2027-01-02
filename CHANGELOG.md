@@ -126,6 +126,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SummariesContributor` says what is told of the others. The default is
   `HistoryContributor.capped(100_000)` input tokens. The whole history is stored, and each model
   call records what it was shown, so that the calls of one turn are shown the same past.
+- **`nessy-test`**, a new module for testing agents with no model, no key and no network:
+  `ScriptedModel` is a model that does what the test says, and `TestAgent` waits for an agent and
+  answers its approvals. Use it in test scope.
 - **`nessy-summaries`**, a new module: `SummarizedHistory` has a model, or your own `Summarizer`,
   summarize older turns after a turn ends. It keeps its own tables.
 - **A failed tool result is kept whole**, images and files included, in the new `result` of

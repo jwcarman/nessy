@@ -360,6 +360,7 @@ To use this branch, build it with Java 25 (`./mvnw install -DskipTests`), then d
 |---|---|
 | `nessy-harness` | the harness: tell, ask, subagents, approvals, facts, listeners |
 | `nessy-summaries` | summaries of long conversations |
+| `nessy-test` | testing agents: a scripted model, and an agent to wait for |
 | `nessy-memory-notebook` | notes an agent keeps and recalls |
 | `nessy-planning` | a plan an agent writes and works through |
 | `nessy-narration-odyssey` | turn events as resumable streams, for a browser |
