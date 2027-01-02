@@ -122,12 +122,11 @@ public final class PlanTools {
                 description =
                     "The complete task list, in order. Send every task every time, including the"
                         + " ones that have not changed. An empty list clears the plan.")
-            @Nullable List<PlannedTask> tasks) {
+            List<PlannedTask> tasks) {
       try {
-        List<PlannedTask> sent = tasks == null ? List.of() : tasks;
         Plan plan =
             new Plan(
-                sent.stream().map(task -> new Plan.Task(task.title(), task.status())).toList());
+                tasks.stream().map(task -> new Plan.Task(task.title(), task.status())).toList());
         store.save(context.agentId(), plan);
         return ToolResult.of(call, confirm(plan));
       } catch (IllegalArgumentException invalid) {

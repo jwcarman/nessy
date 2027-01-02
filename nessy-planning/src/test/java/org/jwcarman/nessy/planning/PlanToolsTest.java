@@ -153,24 +153,24 @@ class PlanToolsTest {
     }
 
     /**
-     * A model that omits the field entirely (rather than sending {@code []}) must clear the plan
-     * the same way.
+     * Only an empty list clears. A model that leaves the list out, or sends null, is told, so that
+     * it does not wipe its plan by accident.
      */
     @Test
-    @DisplayName("an absent tasks field is treated as an empty list, not a null pointer")
-    void a_null_tasks_list_clears_the_plan_like_an_empty_one() {
+    @DisplayName("a missing or null tasks list is a failed call, and the plan stays")
+    void a_missing_or_null_tasks_list_is_refused_and_the_plan_stays() {
       update(sending(task("First", Plan.Status.PENDING)));
 
       ToolResult omitted = update("{}");
-
-      assertThat(omitted.failed()).isFalse();
-      assertThat(plans.find(thisAgent)).isEmpty();
-
-      update(sending(task("Again", Plan.Status.PENDING)));
       ToolResult nulled = update("{\"tasks\":null}");
 
-      assertThat(nulled.failed()).isFalse();
-      assertThat(plans.find(thisAgent)).isEmpty();
+      assertThat(List.of(omitted, nulled))
+          .allSatisfy(result -> {
+            assertThat(result.failed()).isTrue();
+            assertThat(said(result)).isEqualTo("Missing: tasks.");
+          });
+      assertThat(plans.find(thisAgent).orElseThrow().tasks())
+          .containsExactly(new Plan.Task("First", Plan.Status.PENDING));
     }
 
     @Test
@@ -181,6 +181,8 @@ class PlanToolsTest {
       assertThat(tools).hasSize(1);
       assertThat(tools.getFirst().arguments().json())
           .contains("\"tasks\"", "\"title\"", "\"status\"", "PENDING", "IN_PROGRESS", "DONE");
+      assertThat(tools.getFirst().arguments().json())
+          .contains("\"tasks\":{\"type\":\"array\"", "\"required\":[\"tasks\"]");
       assertThat(tools.getFirst().name()).isEqualTo("update_plan");
       assertThat(tools.getFirst().description()).contains("COMPLETE list");
     }

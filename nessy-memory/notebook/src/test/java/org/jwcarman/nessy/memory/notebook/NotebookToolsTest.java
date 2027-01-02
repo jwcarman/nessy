@@ -52,6 +52,10 @@ class NotebookToolsTest {
     chat.close();
   }
 
+  private ToolDescriptor offered(String name) {
+    return chat.tools().stream().filter(tool -> tool.name().equals(name)).findFirst().orElseThrow();
+  }
+
   private ToolResult remember(String hook, String body) {
     return chat.call(
         thisAgent, "remember", "{\"hook\":\"" + hook + "\",\"body\":\"" + body + "\"}");
@@ -87,7 +91,7 @@ class NotebookToolsTest {
      */
     @Test
     void the_description_says_what_a_note_is_for_and_what_it_is_not() {
-      String description = chat.tools().getFirst().description();
+      String description = offered("remember").description();
 
       assertThat(description).contains("the user").contains("never").contains("own answers");
     }
@@ -122,9 +126,8 @@ class NotebookToolsTest {
     @Test
     @DisplayName("revising is a different tool, so an id cannot be invented here")
     void remember_takes_no_id_at_all() {
-      ToolDescriptor remember = chat.tools().getFirst();
+      ToolDescriptor remember = offered("remember");
 
-      assertThat(remember.name()).isEqualTo("remember");
       assertThat(remember.arguments().json())
           .contains("\"hook\"", "\"body\"")
           .doesNotContain("\"id\"");
@@ -205,7 +208,7 @@ class NotebookToolsTest {
       assertThat(shown.state()).hasSize(1);
       assertThat(shown.tools())
           .extracting(ToolDescriptor::name)
-          .containsExactly("remember", "revise", "recall", "forget");
+          .containsExactlyInAnyOrder("remember", "revise", "recall", "forget");
     }
   }
 

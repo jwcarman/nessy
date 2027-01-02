@@ -62,10 +62,7 @@ public final class NotebookTools {
     return config -> {
       config
           .state(KIND, (agentId, _) -> render(notebook.headings(agentId)))
-          .toolMethods(new Remember(notebook), Approver.allow())
-          .toolMethods(new Revise(notebook), Approver.allow())
-          .toolMethods(new Recall(notebook), Approver.allow())
-          .toolMethods(new Forget(notebook), Approver.allow());
+          .toolMethods(new Tools(notebook), Approver.allow());
       // Says so, because a tool nobody wired by hand is otherwise a mystery in the logs.
       log.info(
           "NESSY NOTEBOOK: agent type '{}' keeps notes (remember, revise, recall, forget)",
@@ -97,18 +94,19 @@ public final class NotebookTools {
         call, "no note with id '" + id + "' -- check the notebook index in your context");
   }
 
-  /**
-   * Files a new note, always. The model can name a note only by an id it reads in the index, so it
-   * is never invited to invent one.
-   */
-  private static final class Remember {
+  /** What the model does with its notebook. */
+  private static final class Tools {
 
     private final Notebook notebook;
 
-    private Remember(Notebook notebook) {
+    private Tools(Notebook notebook) {
       this.notebook = notebook;
     }
 
+    /**
+     * Files a new note, always. The model can name a note only by an id it reads in the index, so
+     * it is never invited to invent one.
+     */
     @ToolMethod(
         name = "remember",
         value =
@@ -131,17 +129,8 @@ public final class NotebookTools {
         return ToolResult.failed(call, invalid.getMessage());
       }
     }
-  }
 
-  /** Replaces a note that the model has an id for. */
-  private static final class Revise {
-
-    private final Notebook notebook;
-
-    private Revise(Notebook notebook) {
-      this.notebook = notebook;
-    }
-
+    /** Replaces a note that the model has an id for. */
     @ToolMethod(
         name = "revise",
         value =
@@ -164,17 +153,8 @@ public final class NotebookTools {
         return ToolResult.failed(call, invalid.getMessage());
       }
     }
-  }
 
-  /** Reads one note back. */
-  private static final class Recall {
-
-    private final Notebook notebook;
-
-    private Recall(Notebook notebook) {
-      this.notebook = notebook;
-    }
-
+    /** Reads one note back. */
     @ToolMethod(
         name = "recall",
         value = "Read one of your notes in full, by the id shown in your notebook index.")
@@ -189,17 +169,8 @@ public final class NotebookTools {
           // An error the model can act on: it can see the index, so it can correct itself.
           .orElseGet(() -> unknown(call, id));
     }
-  }
 
-  /** Drops a note. */
-  private static final class Forget {
-
-    private final Notebook notebook;
-
-    private Forget(Notebook notebook) {
-      this.notebook = notebook;
-    }
-
+    /** Drops a note. */
     @ToolMethod(name = "forget", value = "Delete one of your notes by id.")
     public ToolResult forget(
         ToolContext<?> context,
