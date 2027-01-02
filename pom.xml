@@ -86,7 +86,7 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>25</maven.compiler.release>
-    <varve.version>0.1.0</varve.version>
+    <varve.version>0.2.0</varve.version>
     <!-- Guava, pinned only because google-genai brings it in transitively (via
          google-auth-library-oauth2-http) at 33.4.0-android, inside the range of a deserialization
          memory-allocation advisory fixed in 33.7.2. The -jre flavour because Nessy runs only on a

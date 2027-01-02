@@ -336,7 +336,7 @@ What an application that asks must know:
 
 To use this branch, build it with Java 25 (`./mvnw install -DskipTests`), then depend on
 `org.jwcarman.nessy:nessy-harness:0.9.0-SNAPSHOT` and one Varve provider, such as
-`org.jwcarman.varve:varve-anthropic:0.1.0`.
+`org.jwcarman.varve:varve-anthropic:0.2.0`.
 
 | Module | What it is for |
 |---|---|

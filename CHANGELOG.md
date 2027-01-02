@@ -127,6 +127,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The harness uses Varve 0.2.0** (was 0.1.0), which sends each vendor the files it takes, sends
+  what is text as text, and puts a note in place of a file the vendor does not take, where such a
+  file used to fail the call. An application can change that on the provider with `media.send`,
+  `media.send-as-text` and `media.omit`.
 - **`AgentWork.status` includes the waiting approvals of an agent's subagents**, and each list of
   waiting approvals has at most 500, the oldest first.
 - **migratory 0.2.0**, which declares itself to [mimeo](https://github.com/jwcarman/mimeo) so a
