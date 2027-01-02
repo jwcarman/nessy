@@ -62,6 +62,7 @@ import org.jwcarman.codec.TransientCodecException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.engine.core.AgentState;
@@ -1759,7 +1760,9 @@ class DeliveryTest {
     assertThat(unusable).isNotEmpty();
     var turn = unusable.getFirst().turnId();
     assertThat(unusable)
-        .containsSubsequence(new TurnEvent.TurnStarted(turn), new TurnEvent.TurnEnded(turn));
+        .containsSubsequence(
+            new TurnEvent.TurnStarted(turn),
+            new TurnEvent.TurnEnded(turn, EndedTurn.withoutCalls(TurnOutcome.FAILED)));
   }
 
   /** What a renderer throws that quotes its input, in a transaction that joins the open one. */

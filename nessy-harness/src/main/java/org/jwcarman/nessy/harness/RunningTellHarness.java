@@ -37,6 +37,7 @@ import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TellOutcome;
 import org.jwcarman.nessy.api.Truncator;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
@@ -702,7 +703,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                 Optional.empty())));
     // No model call is to tell of this turn, so both ends of it are told from here, in order.
     audience.tellAfterCommit(agentId, () -> new TurnEvent.TurnStarted(turn));
-    audience.tellAfterCommit(agentId, () -> new TurnEvent.TurnEnded(turn));
+    audience.tellAfterCommit(
+        agentId, () -> new TurnEvent.TurnEnded(turn, EndedTurn.withoutCalls(TurnOutcome.FAILED)));
     afterCommit(() ->
         LOG.error(
             "{}/{}: an input that was asked cannot be read, rendered or made into facts ({}); its"

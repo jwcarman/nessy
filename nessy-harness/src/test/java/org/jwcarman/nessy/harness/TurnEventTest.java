@@ -23,7 +23,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.nessy.api.Fingerprint;
+import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,6 +38,18 @@ class TurnEventTest {
 
   private static final CallId CALL = CallId.of("a");
   private static final ToolName PAY = ToolName.of("pay");
+
+  private static final Trajectory TWO_ROUNDS =
+      new Trajectory(
+          List.of(
+              new Trajectory.Round(
+                  List.of(
+                      new Trajectory.Call(PAY, Trajectory.CallOutcome.SUCCESS),
+                      new Trajectory.Call(PAY, Trajectory.CallOutcome.DENIED))),
+              new Trajectory.Round(
+                  List.of(new Trajectory.Call(PAY, Trajectory.CallOutcome.FAILED)))),
+          TurnOutcome.ANSWERED,
+          new Fingerprint((short) 1, "ab".repeat(32)));
 
   /** A mapper that has been told nothing, as an application's may be. */
   private final JsonMapper mapper = JsonMapper.builder().build();
@@ -54,7 +69,8 @@ class TurnEventTest {
               CALL,
               new TurnEvent.SubagentEvent(
                   TURN, CALL, new TurnEvent.ToolCallCompleted(TURN, CALL, PAY, false))),
-          new TurnEvent.TurnEnded(TURN));
+          new TurnEvent.TurnEnded(TURN, TWO_ROUNDS),
+          new TurnEvent.SubagentEvent(TURN, CALL, new TurnEvent.TurnEnded(TURN, TWO_ROUNDS)));
 
   @Test
   void no_event_but_a_delta_carries_content() {
@@ -67,7 +83,13 @@ class TurnEventTest {
 
     assertThat(others)
         .isNotEmpty()
-        .isSubsetOf(TurnId.class, CallId.class, ToolName.class, boolean.class, TurnEvent.class);
+        .isSubsetOf(
+            TurnId.class,
+            CallId.class,
+            ToolName.class,
+            boolean.class,
+            TurnEvent.class,
+            Trajectory.class);
   }
 
   @Test

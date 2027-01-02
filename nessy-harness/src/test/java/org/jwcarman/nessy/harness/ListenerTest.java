@@ -39,8 +39,10 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnDecision;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
@@ -68,7 +70,19 @@ class ListenerTest {
 
   private static final TurnEvent STARTED = new TurnEvent.TurnStarted(FIRST);
   private static final TurnEvent MODEL_CALLED = new TurnEvent.ModelCalled(FIRST);
-  private static final TurnEvent ANSWERED = new TurnEvent.TurnEnded(FIRST);
+
+  /** The end of a first turn that was answered with no call made. */
+  private static final TurnEvent ANSWERED = new TurnEvent.TurnEnded(FIRST, Paths.answered());
+
+  /** The end of a first turn that was answered after one call that gave a result. */
+  private static TurnEvent answeredAfter(String tool) {
+    return after(Paths.ok(tool));
+  }
+
+  /** The end of a first turn that was answered after one round of these calls. */
+  private static TurnEvent after(Trajectory.Call... calls) {
+    return new TurnEvent.TurnEnded(FIRST, Paths.answeredAfter(calls));
+  }
 
   private record Heard(AgentId agentId, TurnEvent event) {}
 
@@ -264,11 +278,12 @@ class ListenerTest {
               MODEL_CALLED,
               thought,
               text,
-              ANSWERED);
+              answeredAfter("pay"));
       // One call's words, and what is saved one after another, are heard in their order.
-      assertThat(events()).containsSubsequence(STARTED, requested, completed, ANSWERED);
+      assertThat(events()).containsSubsequence(STARTED, requested, completed, answeredAfter("pay"));
       assertThat(events())
-          .containsSubsequence(MODEL_CALLED, thought, text, MODEL_CALLED, thought, text, ANSWERED);
+          .containsSubsequence(
+              MODEL_CALLED, thought, text, MODEL_CALLED, thought, text, answeredAfter("pay"));
       assertThat(heard).extracting(Heard::agentId).containsOnly(agent);
     }
 
@@ -312,7 +327,7 @@ class ListenerTest {
       await().atMost(LIMIT).until(() -> events().contains(waiting));
       assertThat(events())
           .containsSubsequence(requested(PAY), waiting)
-          .doesNotContain(ANSWERED)
+          .noneMatch(TurnEvent.TurnEnded.class::isInstance)
           .noneMatch(TurnEvent.ToolCallCompleted.class::isInstance);
 
       // A denial that comes later completes the call.
@@ -320,8 +335,9 @@ class ListenerTest {
           .replies()
           .approve(type, agent, inbox.getFirst().idempotencyKey(), ApprovalResult.denied("no"));
 
-      await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
-      assertThat(events()).containsSubsequence(waiting, failed(PAY), ANSWERED);
+      await().atMost(LIMIT).until(() -> events().contains(after(Paths.deniedCall("pay"))));
+      assertThat(events())
+          .containsSubsequence(waiting, failed(PAY), after(Paths.deniedCall("pay")));
     }
 
     @Test
@@ -394,6 +410,86 @@ class ListenerTest {
     }
 
     @Test
+    void the_end_of_a_turn_says_the_path_it_took() {
+      var erase = call("d", "erase");
+      var pay = call("b", "pay");
+      Approver no = _ -> Awaited.ready(ApprovalResult.denied("never"));
+      var harness =
+          told(
+              new ScriptedModel(callingThenAnswering(pay, erase)),
+              config ->
+                  config
+                      .tool(Harnesses.echo("erase"), no)
+                      .tool(Harnesses.echo("pay"), Approver.allow())
+                      .listener(hearing(heard)));
+
+      harness.tell(agent, "pay it");
+
+      awaitEnded(heard);
+      assertThat(events())
+          .filteredOn(TurnEvent.TurnEnded.class::isInstance)
+          .containsExactly(after(Paths.deniedCall("erase"), Paths.ok("pay")));
+    }
+
+    @Test
+    void the_end_of_a_turn_whose_input_cannot_be_used_says_it_failed() {
+      server = Harnesses.server();
+      var outcomes = new Outcomes<String>();
+      // The input is rendered when it is asked, and again when its turn starts, which is when
+      // this one cannot be used.
+      var rendered = new AtomicInteger();
+      InputRenderer<String> renderer =
+          input -> {
+            if (input.equals("two") && rendered.incrementAndGet() > 1) {
+              throw new IllegalStateException("cannot");
+            }
+            return List.of(new Block.Text(input));
+          };
+      var model =
+          new ScriptedModel(_ -> {
+            pass(gate);
+            return Samples.answer("done");
+          });
+      var harness =
+          server
+              .factory
+              .harness(type.value())
+              .input(String.class, renderer)
+              .instructions("You answer.")
+              .inference(model, OPTIONS)
+              .listener(hearing(heard))
+              .deliver(Ref.class, outcomes)
+              .build();
+      ask(harness, agent, "one");
+      // Waits for the turn of the first, and is looked at only once that is over.
+      var second = ask(harness, agent, "two");
+
+      gate.countDown();
+
+      assertThat(outcomes.of(second)).isInstanceOf(AskOutcome.Failed.class);
+      // Of the first turn, and of the one that failed, whose end may be told twice.
+      await()
+          .atMost(LIMIT)
+          .until(() ->
+              events().stream()
+                      .filter(TurnEvent.TurnEnded.class::isInstance)
+                      .map(TurnEvent::turnId)
+                      .distinct()
+                      .count()
+                  == 2);
+      var ends =
+          events().stream()
+              .filter(TurnEvent.TurnEnded.class::isInstance)
+              .map(TurnEvent.TurnEnded.class::cast)
+              .filter(end -> !end.turnId().equals(FIRST))
+              .toList();
+      assertThat(ends)
+          .isNotEmpty()
+          .extracting(TurnEvent.TurnEnded::trajectory)
+          .containsOnly(EndedTurn.withoutCalls(TurnOutcome.FAILED));
+    }
+
+    @Test
     void every_ending_is_told() {
       factory = Harnesses.factory();
       TurnPolicy stops = (stats, now) -> new TurnDecision.FailTurn("enough");
@@ -427,7 +523,9 @@ class ListenerTest {
           .build()
           .tell(AgentId.random(), "pay it");
       awaitEnded(its);
-      return events(its).stream().filter(ANSWERED::equals).count();
+      return events(its).stream()
+          .filter(event -> event instanceof TurnEvent.TurnEnded && event.turnId().equals(FIRST))
+          .count();
     }
 
     @Test
@@ -480,7 +578,7 @@ class ListenerTest {
           .build()
           .tell(agent, "refund it");
 
-      await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
+      await().atMost(LIMIT).until(() -> events().contains(after(Paths.failedCall("pay"))));
       assertThat(events()).containsOnlyOnce(failed(asks));
     }
 
@@ -503,11 +601,15 @@ class ListenerTest {
       parent.tell(agent, "refund it");
 
       var completed = succeeded(asks);
-      await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
+      await().atMost(LIMIT).until(() -> events().contains(answeredAfter("check_fraud")));
       var word = new TurnEvent.TextDelta(FIRST, "clean");
       assertThat(events())
           .containsSubsequence(
-              requested(asks), inside(asks, STARTED), inside(asks, ANSWERED), completed, ANSWERED)
+              requested(asks),
+              inside(asks, STARTED),
+              inside(asks, ANSWERED),
+              completed,
+              answeredAfter("check_fraud"))
           .containsSubsequence(
               inside(asks, MODEL_CALLED), inside(asks, word), inside(asks, ANSWERED), completed);
       assertThat(heard).extracting(Heard::agentId).containsOnly(agent);
@@ -536,14 +638,14 @@ class ListenerTest {
 
       parent.tell(agent, "refund it");
 
-      await().atMost(LIMIT).until(() -> events().contains(ANSWERED));
+      await().atMost(LIMIT).until(() -> events().contains(answeredAfter("check_fraud")));
       assertThat(events())
           .containsSubsequence(
               twice(outer, inner, MODEL_CALLED),
               twice(outer, inner, new TurnEvent.TextDelta(FIRST, "deep")),
               twice(outer, inner, ANSWERED),
-              inside(outer, ANSWERED),
-              ANSWERED)
+              inside(outer, answeredAfter("check_card")),
+              answeredAfter("check_fraud"))
           .contains(inside(outer, requested(inner)), twice(outer, inner, STARTED));
       assertThat(heard).extracting(Heard::agentId).containsOnly(agent);
     }
@@ -571,11 +673,12 @@ class ListenerTest {
       awaitEnded(heard);
       await()
           .atMost(LIMIT)
-          .until(() -> everyones.stream().anyMatch(one -> one.event().equals(ANSWERED)));
-      assertThat(events()).contains(STARTED, ANSWERED, inside(asks, STARTED));
+          .until(() ->
+              everyones.stream().anyMatch(one -> one.event().equals(answeredAfter("check_fraud"))));
+      assertThat(events()).contains(STARTED, answeredAfter("check_fraud"), inside(asks, STARTED));
       // Those of every harness hear the subagent itself, so nothing is wrapped for them.
       assertThat(events(everyones))
-          .contains(STARTED, ANSWERED)
+          .contains(STARTED, answeredAfter("check_fraud"))
           .noneMatch(TurnEvent.SubagentEvent.class::isInstance);
     }
 
@@ -720,7 +823,7 @@ class ListenerTest {
             .containsExactlyInAnyOrder(
                 new TurnEvent.TurnStarted(turn),
                 new TurnEvent.ModelCalled(turn),
-                new TurnEvent.TurnEnded(turn))
+                new TurnEvent.TurnEnded(turn, Paths.answered()))
             .containsSubsequence(new TurnEvent.TurnStarted(turn), new TurnEvent.ModelCalled(turn));
       }
     }
@@ -740,7 +843,9 @@ class ListenerTest {
       harness.tell(agent, "one");
 
       awaitEnded(heard);
-      assertThat(events()).containsExactly(STARTED, ANSWERED);
+      assertThat(events())
+          .containsExactly(
+              STARTED, new TurnEvent.TurnEnded(FIRST, EndedTurn.withoutCalls(TurnOutcome.FAILED)));
     }
 
     @Test

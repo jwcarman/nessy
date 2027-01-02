@@ -25,7 +25,10 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Fingerprint;
+import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.harness.TurnEvent;
@@ -54,7 +57,10 @@ class OdysseyTurnListenerTest {
           new TurnEvent.ApprovalRequested(TURN, CALL, PAY),
           new TurnEvent.ToolCallCompleted(TURN, CALL, PAY, false),
           new TurnEvent.SubagentEvent(TURN, CALL, new TurnEvent.TurnStarted(TURN)),
-          new TurnEvent.TurnEnded(TURN));
+          new TurnEvent.TurnEnded(
+              TURN,
+              new Trajectory(
+                  List.of(), TurnOutcome.ANSWERED, new Fingerprint((short) 1, "0".repeat(64)))));
 
   private final JsonMapper mapper = JsonMapper.builder().build();
   private final RecordingOdyssey odyssey = new RecordingOdyssey();

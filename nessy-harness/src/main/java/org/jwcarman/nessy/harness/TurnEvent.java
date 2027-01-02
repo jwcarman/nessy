@@ -18,6 +18,7 @@ package org.jwcarman.nessy.harness;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.Objects;
+import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
@@ -27,7 +28,8 @@ import org.jwcarman.nessy.api.tool.ToolName;
  * nothing depends on them: an event may be lost, or told twice. The reply goes to the recipient.
  *
  * <p>An event says what happened and no more. Apart from the deltas it carries no content: no
- * arguments, results, inputs or reasons. Those are in the saved turn.
+ * arguments, results, inputs or reasons. Those are in the saved turn. The end of a turn does name
+ * the tools it called.
  *
  * <p>In JSON, each kind is named by its {@code type}.
  */
@@ -131,10 +133,16 @@ public sealed interface TurnEvent {
     }
   }
 
-  /** The turn is over, however it ended. */
-  record TurnEnded(TurnId turnId) implements TurnEvent {
+  /**
+   * The turn is over, however it ended.
+   *
+   * @param trajectory the path it took: the calls in their rounds, what each came to, and how the
+   *     turn ended
+   */
+  record TurnEnded(TurnId turnId, Trajectory trajectory) implements TurnEvent {
     public TurnEnded {
       Objects.requireNonNull(turnId, "turnId");
+      Objects.requireNonNull(trajectory, "trajectory");
     }
   }
 }

@@ -38,7 +38,10 @@ import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Fingerprint;
+import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
@@ -272,7 +275,14 @@ class ResumedPageTest {
     String lastSeen = seen.getLast().id();
 
     model.release.countDown();
-    var ended = new TurnEvent.TurnEnded(TURN);
+    var paid = new Trajectory.Call(ToolName.of("pay"), Trajectory.CallOutcome.SUCCESS);
+    var path =
+        new Trajectory(
+            List.of(new Trajectory.Round(List.of(paid))),
+            TurnOutcome.ANSWERED,
+            new Fingerprint(
+                (short) 1, "3442e4602320409b3846d0446929c80248099bcb8edaaa27a8eb41c3ec903813"));
+    var ended = new TurnEvent.TurnEnded(TURN, path);
     await().atMost(LIMIT).until(() -> events(frames(page)).contains(ended));
     MvcResult resumed = open(lastSeen);
     // Ends both connections once each has been sent all there is.

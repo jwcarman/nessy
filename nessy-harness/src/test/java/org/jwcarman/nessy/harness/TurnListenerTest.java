@@ -26,7 +26,10 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.Fingerprint;
+import org.jwcarman.nessy.api.Trajectory;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.TurnOutcome;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.ToolName;
 
@@ -49,7 +52,10 @@ class TurnListenerTest {
           new TurnEvent.ApprovalRequested(TURN, CALL, PAY),
           new TurnEvent.ToolCallCompleted(TURN, CALL, PAY, false),
           new TurnEvent.SubagentEvent(TURN, CALL, new TurnEvent.TurnStarted(TURN)),
-          new TurnEvent.TurnEnded(TURN));
+          new TurnEvent.TurnEnded(
+              TURN,
+              new Trajectory(
+                  List.of(), TurnOutcome.ANSWERED, new Fingerprint((short) 1, "0".repeat(64)))));
 
   @Test
   void every_kind_has_a_method_of_its_own_and_each_hears_only_its_kind() {

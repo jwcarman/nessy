@@ -154,6 +154,48 @@ class NestedSubagentTest {
   }
 
   @Test
+  void a_parents_listener_hears_the_path_its_subagent_took_and_not_its_own() {
+    var server = start();
+    var child =
+        server
+            .factory
+            .harness(fraud.value())
+            .input(Return.class)
+            .instructions("You check for fraud.")
+            .inference(callingThen("look_up", "{}", "{\"fraud\":false}"), OPTIONS)
+            .tool(Harnesses.tool("look_up", call -> ToolResult.of(call, "clean")), Approver.allow())
+            .answer(Verdict.class)
+            .subagent("check_fraud", "Checks.")
+            .build();
+    server
+        .factory
+        .harness(desk.value())
+        .input(String.class)
+        .instructions("You decide.")
+        .inference(callingThen("check_fraud", "{\"order\":\"A1\"}", "done"), OPTIONS)
+        .tool(child, Approver.allow())
+        .listener((id, event) -> heard.add(new Heard(id, event)))
+        .build()
+        .tell(agent, "refund it");
+
+    await()
+        .atMost(LIMIT)
+        .until(() -> heard.stream().anyMatch(one -> one.event() instanceof TurnEvent.TurnEnded));
+    assertThat(heard)
+        .extracting(Heard::event)
+        .filteredOn(TurnEvent.SubagentEvent.class::isInstance)
+        .extracting(event -> ((TurnEvent.SubagentEvent) event).event())
+        .filteredOn(TurnEvent.TurnEnded.class::isInstance)
+        .extracting(event -> ((TurnEvent.TurnEnded) event).trajectory())
+        .containsExactly(Paths.answeredAfter(Paths.ok("look_up")));
+    assertThat(heard)
+        .extracting(Heard::event)
+        .filteredOn(TurnEvent.TurnEnded.class::isInstance)
+        .extracting(event -> ((TurnEvent.TurnEnded) event).trajectory())
+        .containsExactly(Paths.answeredAfter(Paths.ok("check_fraud")));
+  }
+
+  @Test
   void an_answer_comes_up_through_two_agents_though_everything_restarts_on_the_way() {
     var first = start();
     var recipient = ask(desk(first), agent, new Return("A1"));

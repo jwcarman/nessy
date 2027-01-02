@@ -247,7 +247,13 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         // Before the delivery, while a parent's call still waits for a subagent: so the end is
         // heard within the call. A delivery made again does not tell it again.
         if (context.attempt() == 1) {
-          audience.voice(agentId).tell(new TurnEvent.TurnEnded(turn));
+          // No transaction is open here, so this is told at once. The history is read only if
+          // somebody listens, and a failure to read it does not hold up the delivery.
+          audience.tellAfterCommit(
+              agentId,
+              () ->
+                  new TurnEvent.TurnEnded(
+                      turn, EndedTurn.of(history.apply(agentId), turn).trajectory()));
         }
         deliverOutcome.accept(agentId, turn);
         yield TaskOutcome.done();
