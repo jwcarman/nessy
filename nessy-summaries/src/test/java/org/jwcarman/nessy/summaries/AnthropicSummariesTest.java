@@ -230,7 +230,7 @@ class AnthropicSummariesTest {
   /** Summaries start at the first turn, so once there is one, the first turn is summarized. */
   private boolean summarized() {
     return !new SummaryStore(Database.jdbc(), Database.transactions())
-        .read(type, agent)
+        .read(type, agent, Pasts.AS_WRITTEN)
         .summaries()
         .isEmpty();
   }

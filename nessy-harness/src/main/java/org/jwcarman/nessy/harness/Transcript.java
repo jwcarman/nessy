@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.function.Function;
+import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.TurnId;
@@ -201,5 +202,10 @@ final class Transcript {
       request = null;
       results.clear();
     }
+  }
+
+  /** The encryption of the agents whose turns these are. */
+  BoundCodecFactory<Saved, byte[]> encryption() {
+    return contents.encryption();
   }
 }

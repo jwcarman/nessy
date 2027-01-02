@@ -65,6 +65,11 @@ final class Codecs {
     return encryption.create(saved);
   }
 
+  /** The encryption of this kind of agent, for whoever else saves something about it. */
+  BoundCodecFactory<Saved, byte[]> factory() {
+    return this::encryption;
+  }
+
   byte[] seal(Saved saved, byte[] written) {
     return encryption(saved).encode(written);
   }

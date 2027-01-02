@@ -15,8 +15,6 @@
  */
 package org.jwcarman.nessy.summaries;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -24,13 +22,19 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import org.jwcarman.codec.BoundCodecFactory;
+import org.jwcarman.codec.Codec;
+import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.Usage;
+import org.jwcarman.nessy.harness.Saved;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Where summaries are kept.
@@ -41,6 +45,19 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 final class SummaryStore {
 
+  /** How a summary is written down, before it is encrypted. */
+  private static final Codec<String> TEXT =
+      new JacksonCodecFactory(JsonMapper.builder().build()).create(String.class);
+
+  /** A summary as it lies in its row. */
+  private record Row(UUID id, TurnId from, TurnId through, byte[] body, Usage usage) {}
+
+  /** A summary ready to be saved, its row's id made and its text encrypted for that row. */
+  private record Sealed(UUID id, Written summary, byte[] body) {}
+
+  /** The rows of the summaries shown, and their version. */
+  private record Rows(List<Row> shown, long version) {}
+
   private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
 
@@ -49,39 +66,63 @@ final class SummaryStore {
     this.transactions = transactions;
   }
 
-  /** The summaries shown now and their version, both as of one moment. */
-  Timeline read(AgentType type, AgentId agentId) {
-    return jdbc.sql(
-            """
-            SELECT v.version, s.from_turn, s.through_turn, s.body, s.model, s.input_tokens,
-                   s.output_tokens, s.cache_read_tokens, s.cache_write_tokens, s.reasoning_tokens
-            FROM nessy_summarized v
-            LEFT JOIN nessy_summary s
-              ON s.agent_type = v.agent_type AND s.agent_id = v.agent_id AND s.folded_into IS NULL
-            WHERE v.agent_type = ? AND v.agent_id = ?
-            ORDER BY s.from_turn
-            """)
-        .params(type.value(), agentId.value())
-        .query(SummaryStore::timeline);
+  /**
+   * The summaries shown now and their version, both as of one moment.
+   *
+   * @param encryption the encryption of the agent's type
+   */
+  Timeline read(AgentType type, AgentId agentId, BoundCodecFactory<Saved, byte[]> encryption) {
+    var rows =
+        jdbc.sql(
+                """
+                SELECT v.version, s.id, s.from_turn, s.through_turn, s.body, s.model,
+                       s.input_tokens, s.output_tokens, s.cache_read_tokens, s.cache_write_tokens,
+                       s.reasoning_tokens
+                FROM nessy_summarized v
+                LEFT JOIN nessy_summary s
+                  ON s.agent_type = v.agent_type AND s.agent_id = v.agent_id
+                  AND s.folded_into IS NULL
+                WHERE v.agent_type = ? AND v.agent_id = ?
+                ORDER BY s.from_turn
+                """)
+            .params(type.value(), agentId.value())
+            .query(SummaryStore::rows);
+    // Decrypted here, with no connection held.
+    var bodies = TEXT.andThenBound(encryption);
+    return new Timeline(
+        rows.shown().stream()
+            .map(row ->
+                new Written(
+                    row.from(),
+                    row.through(),
+                    bodies.create(saved(type, agentId, row.id())).decode(row.body()),
+                    row.usage()))
+            .toList(),
+        rows.version());
   }
 
-  private static Timeline timeline(ResultSet rows) throws SQLException {
-    var summaries = new ArrayList<Written>();
+  private static Saved saved(AgentType type, AgentId agentId, UUID id) {
+    return new Saved.Summary(type.value(), agentId.value(), id);
+  }
+
+  private static Rows rows(ResultSet rows) throws SQLException {
+    var shown = new ArrayList<Row>();
     long version = 0;
     while (rows.next()) {
       version = rows.getLong("version");
       if (rows.getObject("from_turn") != null) {
-        summaries.add(written(rows));
+        shown.add(row(rows));
       }
     }
-    return new Timeline(summaries, version);
+    return new Rows(shown, version);
   }
 
-  private static Written written(ResultSet row) throws SQLException {
-    return new Written(
+  private static Row row(ResultSet row) throws SQLException {
+    return new Row(
+        row.getObject("id", UUID.class),
         TurnId.of(row.getLong("from_turn")),
         TurnId.of(row.getLong("through_turn")),
-        new String(row.getBytes("body"), UTF_8),
+        row.getBytes("body"),
         new Usage(
             row.getString("model"),
             row.getObject("input_tokens", Integer.class),
@@ -94,6 +135,7 @@ final class SummaryStore {
   /**
    * Saves what was written over the timeline it was written from, all of it or none of it.
    *
+   * @param encryption the encryption of the agent's type
    * @param read the timeline as it was read
    * @param summaries new summaries
    * @param fold one summary in place of every summary shown that lies within its turns, those saved
@@ -103,17 +145,28 @@ final class SummaryStore {
   boolean save(
       AgentType type,
       AgentId agentId,
+      BoundCodecFactory<Saved, byte[]> encryption,
       Timeline read,
       List<Written> summaries,
       Optional<Written> fold) {
+    // Before the transaction, so that no lock is held while a key service is asked.
+    var bodies = TEXT.andThenBound(encryption);
+    Function<Written, Sealed> seal =
+        summary -> {
+          var id = Ids.next();
+          return new Sealed(
+              id, summary, bodies.create(saved(type, agentId, id)).encode(summary.text()));
+        };
+    var sealed = summaries.stream().map(seal).toList();
+    var sealedFold = fold.map(seal);
     return Objects.requireNonNull(
         transactions.execute(status -> {
           // First, so that of two writers the second waits here and then changes no row.
           if (!raiseVersion(type, agentId, read.version())) {
             return false;
           }
-          summaries.forEach(summary -> add(type, agentId, summary));
-          fold.ifPresent(summary -> addFold(type, agentId, summary));
+          sealed.forEach(summary -> add(type, agentId, summary));
+          sealedFold.ifPresent(summary -> addFold(type, agentId, summary));
           return true;
         }));
   }
@@ -136,9 +189,9 @@ final class SummaryStore {
     return raise.update() == 1;
   }
 
-  private UUID add(AgentType type, AgentId agentId, Written summary) {
+  private void add(AgentType type, AgentId agentId, Sealed sealed) {
+    var summary = sealed.summary();
     var usage = summary.usage();
-    var id = Ids.next();
     jdbc.sql(
             """
             INSERT INTO nessy_summary (id, agent_type, agent_id, from_turn, through_turn, body, model,
@@ -147,12 +200,12 @@ final class SummaryStore {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             """)
         .params(
-            id,
+            sealed.id(),
             type.value(),
             agentId.value(),
             summary.from().value(),
             summary.through().value(),
-            summary.text().getBytes(UTF_8),
+            sealed.body(),
             usage.model(),
             usage.inputTokens().asReported(),
             usage.outputTokens().asReported(),
@@ -160,11 +213,12 @@ final class SummaryStore {
             usage.cacheWriteTokens().asReported(),
             usage.reasoningTokens().asReported())
         .update();
-    return id;
   }
 
-  private void addFold(AgentType type, AgentId agentId, Written fold) {
-    var id = add(type, agentId, fold);
+  private void addFold(AgentType type, AgentId agentId, Sealed sealed) {
+    add(type, agentId, sealed);
+    var id = sealed.id();
+    var fold = sealed.summary();
     jdbc.sql(
             """
             UPDATE nessy_summary SET folded_into = ?

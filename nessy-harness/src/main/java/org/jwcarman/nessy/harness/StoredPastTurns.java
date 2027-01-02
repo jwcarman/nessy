@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -111,5 +112,10 @@ final class StoredPastTurns implements PastTurns {
   @Override
   public OptionalInt lastInput() {
     return sizes.lastInput();
+  }
+
+  @Override
+  public BoundCodecFactory<Saved, byte[]> encryption() {
+    return transcript.encryption();
   }
 }

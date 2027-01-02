@@ -177,7 +177,7 @@ public final class SummarizedHistory {
   }
 
   private Timeline timeline(PastTurns past) {
-    return store.read(past.agentType(), past.agentId());
+    return store.read(past.agentType(), past.agentId(), past.encryption());
   }
 
   /** What one call after a turn has written, to be saved together. */
@@ -283,7 +283,13 @@ public final class SummarizedHistory {
     // Waiting for a connection gives up on an interrupted thread, so the flag is set aside.
     boolean interrupted = Thread.interrupted();
     try {
-      if (!store.save(past.agentType(), past.agentId(), timeline, round.summaries, round.fold)) {
+      if (!store.save(
+          past.agentType(),
+          past.agentId(),
+          past.encryption(),
+          timeline,
+          round.summaries,
+          round.fold)) {
         LOG.info(
             "{}/{}: somebody else saved summaries first, so these are dropped",
             past.agentType().value(),

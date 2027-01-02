@@ -22,11 +22,14 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
+import org.jwcarman.codec.BoundCodecFactory;
+import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.harness.PastTurn;
 import org.jwcarman.nessy.harness.PastTurns;
+import org.jwcarman.nessy.harness.Saved;
 import org.jwcarman.varve.Turn;
 
 /** A past made up by a test: turns numbered from 1, and what the last call was told. */
@@ -130,6 +133,26 @@ record Pasts(
 
   static List<Long> range(long from, long through) {
     return LongStream.rangeClosed(from, through).boxed().toList();
+  }
+
+  /** No encryption: what is saved is what was written down. */
+  static final BoundCodecFactory<Saved, byte[]> AS_WRITTEN =
+      saved ->
+          new Codec<>() {
+            @Override
+            public byte[] encode(byte[] value) {
+              return value;
+            }
+
+            @Override
+            public byte[] decode(byte[] bytes) {
+              return bytes;
+            }
+          };
+
+  @Override
+  public BoundCodecFactory<Saved, byte[]> encryption() {
+    return AS_WRITTEN;
   }
 
   @Override

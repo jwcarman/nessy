@@ -47,6 +47,11 @@
       <groupId>com.fasterxml.uuid</groupId>
       <artifactId>java-uuid-generator</artifactId>
     </dependency>
+    <!-- How a summary is written down. -->
+    <dependency>
+      <groupId>org.jwcarman.codec</groupId>
+      <artifactId>codec-jackson</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-core</artifactId>
@@ -69,6 +74,12 @@
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
+    </dependency>
+    <!-- The encryption an application may add, with a key made in the test. -->
+    <dependency>
+      <groupId>org.jwcarman.codec</groupId>
+      <artifactId>codec-crypto</artifactId>
+      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.jwcarman.mimeo</groupId>

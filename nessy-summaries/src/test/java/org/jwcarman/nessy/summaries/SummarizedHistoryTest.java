@@ -106,7 +106,8 @@ class SummarizedHistoryTest {
   }
 
   private Timeline stored(AgentType of, AgentId agentId) {
-    return new SummaryStore(Database.jdbc(), Database.transactions()).read(of, agentId);
+    return new SummaryStore(Database.jdbc(), Database.transactions())
+        .read(of, agentId, Pasts.AS_WRITTEN);
   }
 
   private Timeline stored(Pasts past) {

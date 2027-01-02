@@ -34,6 +34,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.PayloadRef;
@@ -66,6 +67,11 @@ class CappedHistoryTest {
 
   private record FakePast(List<PastTurn> turns, Optional<TurnId> shownFrom, OptionalInt lastInput)
       implements PastTurns {
+
+    @Override
+    public BoundCodecFactory<Saved, byte[]> encryption() {
+      throw new UnsupportedOperationException("a history contributor saves nothing here");
+    }
 
     @Override
     public AgentType agentType() {

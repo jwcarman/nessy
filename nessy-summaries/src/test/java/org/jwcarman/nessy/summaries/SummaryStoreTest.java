@@ -58,15 +58,15 @@ class SummaryStoreTest {
   }
 
   private Timeline read() {
-    return store.read(type, agentId);
+    return store.read(type, agentId, Pasts.AS_WRITTEN);
   }
 
   private boolean save(Timeline read, Written... summaries) {
-    return store.save(type, agentId, read, List.of(summaries), Optional.empty());
+    return store.save(type, agentId, Pasts.AS_WRITTEN, read, List.of(summaries), Optional.empty());
   }
 
   private boolean fold(Timeline read, Written fold, Written... summaries) {
-    return store.save(type, agentId, read, List.of(summaries), Optional.of(fold));
+    return store.save(type, agentId, Pasts.AS_WRITTEN, read, List.of(summaries), Optional.of(fold));
   }
 
   private int rows() {
@@ -127,7 +127,8 @@ class SummaryStoreTest {
       var summaries = List.of(written(1, 2, "a"), tooLong);
       Optional<Written> fold = Optional.empty();
 
-      assertThatThrownBy(() -> store.save(type, agentId, timeline, summaries, fold))
+      assertThatThrownBy(
+              () -> store.save(type, agentId, Pasts.AS_WRITTEN, timeline, summaries, fold))
           .isInstanceOf(DataAccessException.class);
 
       assertThat(read().version()).isZero();
@@ -177,9 +178,9 @@ class SummaryStoreTest {
     private List<String> foldedInto(String fold) {
       return jdbc.queryForList(
           """
-          SELECT convert_from(s.body, 'UTF8') FROM nessy_summary s
+          SELECT convert_from(s.body, 'UTF8')::jsonb #>> '{}' FROM nessy_summary s
           JOIN nessy_summary f ON f.id = s.folded_into
-          WHERE s.agent_type = ? AND s.agent_id = ? AND convert_from(f.body, 'UTF8') = ?
+          WHERE s.agent_type = ? AND s.agent_id = ? AND convert_from(f.body, 'UTF8')::jsonb #>> '{}' = ?
           ORDER BY s.from_turn
           """,
           String.class,
@@ -197,16 +198,21 @@ class SummaryStoreTest {
       var other = AgentId.random();
       save(read(), written(1, 2, "mine"));
       store.save(
-          type, other, store.read(type, other), List.of(written(1, 2, "theirs")), Optional.empty());
+          type,
+          other,
+          Pasts.AS_WRITTEN,
+          store.read(type, other, Pasts.AS_WRITTEN),
+          List.of(written(1, 2, "theirs")),
+          Optional.empty());
 
       fold(read(), written(1, 2, "my fold"));
 
       assertThat(read().summaries()).extracting(Written::text).containsExactly("my fold");
       assertThat(read().version()).isEqualTo(2);
-      assertThat(store.read(type, other).summaries())
+      assertThat(store.read(type, other, Pasts.AS_WRITTEN).summaries())
           .extracting(Written::text)
           .containsExactly("theirs");
-      assertThat(store.read(type, other).version()).isEqualTo(1);
+      assertThat(store.read(type, other, Pasts.AS_WRITTEN).version()).isEqualTo(1);
     }
   }
 
@@ -333,7 +339,8 @@ class SummaryStoreTest {
       store.save(
           other,
           agentId,
-          store.read(other, agentId),
+          Pasts.AS_WRITTEN,
+          store.read(other, agentId, Pasts.AS_WRITTEN),
           List.of(written(1, 2, "theirs")),
           Optional.empty());
 
@@ -341,10 +348,10 @@ class SummaryStoreTest {
 
       assertThat(read().summaries()).extracting(Written::text).containsExactly("my fold");
       assertThat(read().version()).isEqualTo(2);
-      assertThat(store.read(other, agentId).summaries())
+      assertThat(store.read(other, agentId, Pasts.AS_WRITTEN).summaries())
           .extracting(Written::text)
           .containsExactly("theirs");
-      assertThat(store.read(other, agentId).version()).isEqualTo(1);
+      assertThat(store.read(other, agentId, Pasts.AS_WRITTEN).version()).isEqualTo(1);
     }
   }
 }

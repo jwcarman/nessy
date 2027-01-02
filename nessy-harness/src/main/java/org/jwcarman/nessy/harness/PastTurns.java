@@ -18,6 +18,7 @@ package org.jwcarman.nessy.harness;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -57,4 +58,12 @@ public interface PastTurns {
    * counted.
    */
   OptionalInt lastInput();
+
+  /**
+   * What encrypts what is saved about this agent, as {@link HarnessConfig#encryption} set it for
+   * its type, and one that changes nothing where none is set. What a contributor saves about the
+   * agent is written with it, each value under the {@link Saved} that it belongs to, so that it is
+   * no use anywhere else.
+   */
+  BoundCodecFactory<Saved, byte[]> encryption();
 }

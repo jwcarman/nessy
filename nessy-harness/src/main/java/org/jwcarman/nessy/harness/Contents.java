@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
+import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -60,6 +61,10 @@ final class Contents {
     this.codecs = codecs;
     this.type = codecs.type();
     this.transactions = transactions;
+  }
+
+  BoundCodecFactory<Saved, byte[]> encryption() {
+    return codecs.factory();
   }
 
   PayloadRef put(AgentId agentId, List<? extends Block> content) {
