@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.crypto.KeyGenerator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -475,8 +476,11 @@ class EncryptionTest {
     letTheToldFinish();
 
     // Two turns each of the parent, its subagent and the told agent.
-    await().atMost(LIMIT).until(() -> rowsOfTurns().size() == 6);
+    await().atMost(LIMIT).until(() -> rowsOf("nessy_agent_turn").size() == 6);
 
+    // A known path is written with the first turn that takes it, so the turns' rows are enough.
+    var known = rowsOf("nessy_known_trajectory");
+    assertThat(known).isNotEmpty();
     var rows = rowsOfTurns();
     assertThat(rows).isNotEmpty();
     assertThat(rows).noneMatch(row -> row.contains(marker));
@@ -486,9 +490,15 @@ class EncryptionTest {
 
   /** Every row of a turn and of a known path, of these agents, as text. */
   private List<String> rowsOfTurns() {
+    return Stream.concat(
+            rowsOf("nessy_agent_turn").stream(), rowsOf("nessy_known_trajectory").stream())
+        .toList();
+  }
+
+  private List<String> rowsOf(String table) {
     var jdbc = JdbcClient.create(Harnesses.dataSource());
     var types = List.of(parentType.value(), childType.value(), toldType.value());
-    return jdbc.sql("SELECT t::text FROM nessy_agent_turn t WHERE t.agent_type IN (:types)")
+    return jdbc.sql("SELECT t::text FROM " + table + " t WHERE t.agent_type IN (:types)")
         .param("types", types)
         .query(String.class)
         .list();

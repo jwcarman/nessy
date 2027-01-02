@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 
@@ -23,6 +24,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -335,6 +337,76 @@ class TurnRowsTest {
     second.orTimeout(LIMIT.toSeconds(), TimeUnit.SECONDS).join();
 
     assertThat(saved(type)).extracting(Row::novel).containsExactly(true, false);
+    assertThat(known(type)).hasSize(1);
+  }
+
+  @Test
+  void a_row_tells_apart_the_calls_that_succeeded_failed_and_were_denied() {
+    var tool = ToolName.of("read");
+    var state = TurnTrajectory.State.opened(ARRIVED, "note");
+    List<Trajectory.Call> calls = new ArrayList<>();
+    // One that succeeded, two that failed and three that were denied.
+    for (int i = 0; i < 6; i++) {
+      var name = i == 0 ? "SUCCESS" : i < 3 ? "FAILED" : "DENIED";
+      state = state.settled(tool, TurnTrajectory.CallOutcome.valueOf(name));
+      calls.add(new Trajectory.Call(tool, Trajectory.CallOutcome.valueOf(name)));
+    }
+    state = state.roundClosed();
+    var usual = turn(1);
+    var path =
+        new Trajectory(
+            List.of(new Trajectory.Round(calls)),
+            TurnOutcome.ANSWERED,
+            TurnTrajectory.fingerprint(state, TurnOutcome.ANSWERED));
+
+    rows(type)
+        .save(
+            agent,
+            new EndedTurn(
+                usual.turn(),
+                usual.endingSeq(),
+                usual.arrivedAt(),
+                usual.startedAt(),
+                usual.endedAt(),
+                usual.label(),
+                path,
+                TurnTrajectory.json(state, TurnOutcome.ANSWERED),
+                2,
+                0));
+
+    assertThat(saved(type))
+        .extracting(Row::calls, Row::successes, Row::failures, Row::denials)
+        .containsExactly(tuple(6, 1, 2, 3));
+  }
+
+  /** As when an attempt that was given up as lost is still saving while the next one saves. */
+  @Test
+  void a_turn_saved_twice_at_the_same_moment_has_one_row_which_is_new() {
+    var atCommit = new CountDownLatch(1);
+    var go = new CountDownLatch(1);
+    var held =
+        new DataSourceTransactionManager(Harnesses.dataSource()) {
+          private static final long serialVersionUID = 1L;
+
+          @Override
+          protected void doCommit(DefaultTransactionStatus status) {
+            atCommit.countDown();
+            pass(go);
+            super.doCommit(status);
+          }
+        };
+    var first =
+        CompletableFuture.runAsync(
+            () -> rows(type, new TransactionTemplate(held)).save(agent, turn(1)), threads);
+    pass(atCommit);
+    var second = CompletableFuture.runAsync(() -> rows(type).save(agent, turn(1)), threads);
+    await().atMost(LIMIT).until(() -> waitingForALock() > 0);
+
+    go.countDown();
+    first.orTimeout(LIMIT.toSeconds(), TimeUnit.SECONDS).join();
+    second.orTimeout(LIMIT.toSeconds(), TimeUnit.SECONDS).join();
+
+    assertThat(saved(type)).extracting(Row::novel).containsExactly(true);
     assertThat(known(type)).hasSize(1);
   }
 
