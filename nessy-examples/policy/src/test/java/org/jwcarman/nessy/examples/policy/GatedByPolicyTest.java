@@ -36,6 +36,7 @@ import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.approval.policy.PolicyApprover;
+import org.jwcarman.nessy.approval.policy.PolicyEnricher;
 import org.jwcarman.nessy.approval.policy.opa.OpaPolicyEngine;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -47,8 +48,9 @@ import org.testcontainers.utility.MountableFile;
  * The whole stack, wired the way an application would wire it.
  *
  * <p>This is what the example is FOR now. The pieces are library code — {@code OpaPolicyEngine}
- * asks OPA, {@code PolicyApprover} carries out the verdict — so what is left here is the only part
- * that is about a particular deployment: WHICH policy, and WHO the policy is allowed to name.
+ * asks OPA, {@code PolicyEnricher} adds its verdict, {@code PolicyApprover} carries it out — so
+ * what is left here is the only part that is about a particular deployment: WHICH policy, and WHO
+ * the policy is allowed to name.
  *
  * <p>The example used to carry its own copy of the adapter. It does not any more, which is the
  * point: an example that reimplements the library is not showing you how to use the library.
@@ -80,11 +82,6 @@ class GatedByPolicyTest {
   private final List<Duration> terms = new ArrayList<>();
 
   private PolicyApprover gate() {
-    var opa =
-        OpaPolicyEngine.of(policy ->
-            policy
-                .url("http://" + OPA.getHost() + ":" + OPA.getMappedPort(8181))
-                .decisionPath("nessy/tools/decision"));
     Approver humans =
         request -> {
           desk.add(request);
@@ -98,7 +95,7 @@ class GatedByPolicyTest {
           terms.add(term);
           return Awaited.deferred();
         };
-    return PolicyApprover.of(config -> config.engine(opa).delegate("humans", humans));
+    return PolicyApprover.of(config -> config.delegate("humans", humans));
   }
 
   private static ApprovalRequest asking(String agentType, String tool, String target) {
@@ -119,11 +116,15 @@ class GatedByPolicyTest {
     return ((Awaited.Ready<ApprovalResult>) answer).value();
   }
 
-  /** Asks the gate as a harness does: as the call's enricher, and then as its approver. */
+  /** Asks the gate as a harness does: the call's enricher, and then its approver. */
   private Awaited<ApprovalResult> decide(ApprovalRequest request) {
-    var gate = gate();
-    gate.enrich(request);
-    return gate.approve(request);
+    var opa =
+        OpaPolicyEngine.of(policy ->
+            policy
+                .url("http://" + OPA.getHost() + ":" + OPA.getMappedPort(8181))
+                .decisionPath("nessy/tools/decision"));
+    new PolicyEnricher(opa).enrich(request);
+    return gate().approve(request);
   }
 
   @Test

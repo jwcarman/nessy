@@ -40,8 +40,8 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.api.tool.ToolName;
-import org.jwcarman.nessy.approval.policy.PolicyApprover;
 import org.jwcarman.nessy.approval.policy.PolicyEngine;
+import org.jwcarman.nessy.approval.policy.PolicyEnricher;
 import org.jwcarman.nessy.approval.policy.Verdict;
 
 /**
@@ -228,7 +228,7 @@ class OpaPolicyEngineFailureTest {
   /** What comes out of the policy's enricher, with its causes, as a harness would report it. */
   private static String thrownBy(PolicyEngine engine, String arguments) {
     Instant asked = Instant.parse("2026-09-02T12:00:00Z");
-    var approver = PolicyApprover.of(policy -> policy.engine(engine));
+    var enricher = new PolicyEnricher(engine);
     var request =
         new ApprovalRequest(
             new AgentType("watchman"),
@@ -241,7 +241,7 @@ class OpaPolicyEngineFailureTest {
             "prune_images",
             asked,
             asked.plusSeconds(3600));
-    var thrown = catchThrowable(() -> approver.enrich(request));
+    var thrown = catchThrowable(() -> enricher.enrich(request));
     assertThat(thrown).isNotNull();
     var trace = new StringWriter();
     thrown.printStackTrace(new PrintWriter(trace));

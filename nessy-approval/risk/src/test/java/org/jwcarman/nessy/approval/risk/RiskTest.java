@@ -37,6 +37,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -83,19 +84,23 @@ class RiskTest {
     };
   }
 
-  private static RiskApprover gate(RiskLevel assessed, Approver desk) {
+  private static ApprovalEnricher assessing(RiskLevel assessed) {
     return Risk.assessing(
-            RiskAssessor.always(
-                new RiskAssessment(
-                    Likelihood.MODERATE, Impact.MODERATE, assessed, java.util.Set.of())))
-        .approvingBelow(RiskLevel.MODERATE)
+        RiskAssessor.always(
+            new RiskAssessment(
+                Likelihood.MODERATE, Impact.MODERATE, assessed, java.util.Set.of())));
+  }
+
+  private static Approver gate(Approver desk) {
+    return Risk.approvingBelow(RiskLevel.MODERATE)
         .denyingAtOrAbove(RiskLevel.VERY_HIGH)
         .otherwiseAsking(desk);
   }
 
   /** Enriches, closes the evidence as a harness does, and asks. */
-  private static Awaited<ApprovalResult> decide(RiskApprover gate, ApprovalRequest request) {
-    gate.enrich(request);
+  private static Awaited<ApprovalResult> decide(
+      RiskLevel assessed, Approver gate, ApprovalRequest request) {
+    assessing(assessed).enrich(request);
     return gate.approve(closed(request));
   }
 
@@ -125,7 +130,8 @@ class RiskTest {
 
       Awaited<ApprovalResult> answer =
           decide(
-              gate(RiskLevel.LOW, counting(asked, ApprovalResult.denied("should not be reached"))),
+              RiskLevel.LOW,
+              gate(counting(asked, ApprovalResult.denied("should not be reached"))),
               asking());
 
       assertThat(answer).isEqualTo(Awaited.ready(ApprovalResult.approved()));
@@ -141,7 +147,7 @@ class RiskTest {
       AtomicInteger asked = new AtomicInteger();
 
       Awaited<ApprovalResult> answer =
-          decide(gate(RiskLevel.VERY_HIGH, counting(asked, ApprovalResult.approved())), asking());
+          decide(RiskLevel.VERY_HIGH, gate(counting(asked, ApprovalResult.approved())), asking());
 
       assertThat(answer)
           .isInstanceOfSatisfying(
@@ -154,7 +160,7 @@ class RiskTest {
     @DisplayName("the denial names the severity, so a reader knows which threshold bit")
     void the_reason_says_what_was_assessed() {
       Awaited<ApprovalResult> answer =
-          decide(gate(RiskLevel.VERY_HIGH, Approver.allow()), asking());
+          decide(RiskLevel.VERY_HIGH, gate(Approver.allow()), asking());
 
       ApprovalResult result = ((Awaited.Ready<ApprovalResult>) answer).value();
       assertThat(((ApprovalResult.Denied) result).reason())
@@ -172,7 +178,7 @@ class RiskTest {
       AtomicInteger asked = new AtomicInteger();
 
       Awaited<ApprovalResult> answer =
-          decide(gate(RiskLevel.HIGH, counting(asked, ApprovalResult.approved())), asking());
+          decide(RiskLevel.HIGH, gate(counting(asked, ApprovalResult.approved())), asking());
 
       assertThat(asked).hasValue(1);
       assertThat(answer).isEqualTo(Awaited.ready(ApprovalResult.approved()));
@@ -183,7 +189,7 @@ class RiskTest {
     void the_assessment_is_recorded_on_the_request_before_anyone_is_asked() {
       ApprovalRequest request = asking();
 
-      gate(RiskLevel.HIGH, Approver.allow()).enrich(request);
+      assessing(RiskLevel.HIGH).enrich(request);
 
       assertThat(request.evidence(Risk.EVIDENCE)).map(JsonNode::asString).contains("HIGH");
     }
@@ -195,9 +201,7 @@ class RiskTest {
     @Test
     @DisplayName("a ceiling below the floor would deny calls it also approves")
     void they_are_refused_when_they_are_configured() {
-      Risk.Denying half =
-          Risk.assessing(RiskAssessor.always(RiskAssessment.of(Likelihood.LOW, Impact.LOW)))
-              .approvingBelow(RiskLevel.HIGH);
+      Risk.Denying half = Risk.approvingBelow(RiskLevel.HIGH);
 
       assertThatThrownBy(() -> half.denyingAtOrAbove(RiskLevel.LOW))
           .isInstanceOf(IllegalArgumentException.class)
@@ -208,19 +212,12 @@ class RiskTest {
     @DisplayName("equal thresholds are allowed: everything is either approved or denied")
     void a_gate_with_no_middle_band_never_asks_anybody() {
       AtomicInteger asked = new AtomicInteger();
-      RiskApprover gate =
-          Risk.assessing(
-                  RiskAssessor.always(
-                      new RiskAssessment(
-                          Likelihood.MODERATE,
-                          Impact.MODERATE,
-                          RiskLevel.MODERATE,
-                          java.util.Set.of())))
-              .approvingBelow(RiskLevel.MODERATE)
+      Approver gate =
+          Risk.approvingBelow(RiskLevel.MODERATE)
               .denyingAtOrAbove(RiskLevel.MODERATE)
               .otherwiseAsking(counting(asked, ApprovalResult.approved()));
 
-      Awaited<ApprovalResult> answer = decide(gate, asking());
+      Awaited<ApprovalResult> answer = decide(RiskLevel.MODERATE, gate, asking());
 
       assertThat(asked).hasValue(0);
       assertThat(((Awaited.Ready<ApprovalResult>) answer).value())
@@ -234,36 +231,33 @@ class RiskTest {
     @Test
     @DisplayName("it sees the request, so a policy can turn on the tool and what it was asked")
     void it_is_given_the_whole_approval_request() {
-      RiskApprover gate =
-          Risk.assessing(
-                  request -> {
-                    assertThat(request.toolName()).isEqualTo(new ToolName("prune_images"));
-                    assertThat(request.action()).isEqualTo("docker image prune -af");
-                    return RiskAssessment.of(Likelihood.LOW, Impact.LOW);
-                  })
-              .approvingBelow(RiskLevel.MODERATE)
-              .denyingAtOrAbove(RiskLevel.VERY_HIGH)
-              .otherwiseAsking(Approver.allow());
+      ApprovalEnricher rating =
+          Risk.assessing(request -> {
+            assertThat(request.toolName()).isEqualTo(new ToolName("prune_images"));
+            assertThat(request.action()).isEqualTo("docker image prune -af");
+            return RiskAssessment.of(Likelihood.LOW, Impact.LOW);
+          });
 
-      gate.enrich(asking());
+      rating.enrich(asking());
     }
   }
 
   @Nested
   class ARequestWithoutALevel {
 
-    private final Logger logger = (Logger) LoggerFactory.getLogger(RiskApprover.class);
+    private final Logger logger = (Logger) LoggerFactory.getLogger(Risk.class);
     private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
     private final AtomicInteger assessed = new AtomicInteger();
     private final AtomicInteger asked = new AtomicInteger();
 
-    private final RiskApprover gate =
-        Risk.assessing(
-                request -> {
-                  assessed.incrementAndGet();
-                  return RiskAssessment.of(Likelihood.LOW, Impact.LOW);
-                })
-            .approvingBelow(RiskLevel.MODERATE)
+    private final ApprovalEnricher rating =
+        Risk.assessing(request -> {
+          assessed.incrementAndGet();
+          return RiskAssessment.of(Likelihood.LOW, Impact.LOW);
+        });
+
+    private final Approver gate =
+        Risk.approvingBelow(RiskLevel.MODERATE)
             .denyingAtOrAbove(RiskLevel.VERY_HIGH)
             .otherwiseAsking(counting(asked, ApprovalResult.approved()));
 
@@ -279,18 +273,17 @@ class RiskTest {
     }
 
     @Test
-    void it_is_denied_and_the_assessor_is_not_called() {
+    void it_is_denied() {
       Awaited<ApprovalResult> answer = gate.approve(closed(asking()));
 
       assertThat(answer)
           .isEqualTo(
               Awaited.ready(ApprovalResult.denied("the risk of this call was not assessed")));
-      assertThat(assessed).hasValue(0);
       assertThat(asked).hasValue(0);
     }
 
     @Test
-    void the_error_says_to_give_the_approver_as_an_enricher_and_names_the_call() {
+    void the_error_names_the_enricher_to_give_and_the_call() {
       ApprovalRequest request = asking();
 
       gate.approve(request);
@@ -300,7 +293,8 @@ class RiskTest {
           .satisfies(line -> {
             assertThat(line.getLevel()).isEqualTo(Level.ERROR);
             assertThat(line.getFormattedMessage())
-                .contains("enricher", "ops", request.agentId().value().toString(), "prune_images");
+                .contains(
+                    "Risk.assessing", "ops", request.agentId().value().toString(), "prune_images");
           });
     }
 
@@ -320,7 +314,7 @@ class RiskTest {
     void a_level_already_on_the_request_is_not_taken_over() {
       ApprovalRequest request = asking().evidence(Risk.EVIDENCE, "LOW");
 
-      assertThatThrownBy(() -> gate.enrich(request))
+      assertThatThrownBy(() -> rating.enrich(request))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("already");
       assertThat(assessed).hasValue(0);

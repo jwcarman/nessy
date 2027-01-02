@@ -36,27 +36,28 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.approval.policy.PolicyApprover;
-import org.jwcarman.nessy.approval.policy.PolicyEngine;
+import org.jwcarman.nessy.approval.policy.PolicyEnricher;
 import org.jwcarman.nessy.approval.policy.Verdict;
 import org.jwcarman.nessy.approval.risk.Impact;
 import org.jwcarman.nessy.approval.risk.Likelihood;
 import org.jwcarman.nessy.approval.risk.Risk;
-import org.jwcarman.nessy.approval.risk.RiskApprover;
 import org.jwcarman.nessy.approval.risk.RiskAssessment;
 import org.jwcarman.nessy.approval.risk.RiskAssessor;
 import org.jwcarman.nessy.approval.risk.RiskLevel;
 import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
+import org.jwcarman.varve.tool.Tool;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-/** The approvers that are also enrichers of their tools, on a harness. */
+/** The risk and policy gates, each an enricher and an approver, on a harness. */
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class GatesTest {
@@ -75,21 +76,23 @@ class GatesTest {
     factory.close();
   }
 
+  private Tool counted(String name) {
+    return tool(
+        name,
+        it -> {
+          paid.incrementAndGet();
+          return ToolResult.of(it, "paid");
+        });
+  }
+
   private TellHarness<String> pay(Approver approver, Customizer<ToolsConfig<Void>> tools) {
-    var pay =
-        tool(
-            "pay",
-            it -> {
-              paid.incrementAndGet();
-              return ToolResult.of(it, "paid");
-            });
     var harness =
         factory
             .harness(type.value())
             .input(String.class)
             .instructions("You pay bills.")
             .inference(new ScriptedModel(callingThenAnswering(PAY)), OPTIONS)
-            .tool(pay, approver, tools::customize)
+            .tool(counted("pay"), approver, tools::customize)
             .listener(turns.of(factory, type))
             .build();
     harness.tell(agent, "pay it");
@@ -100,19 +103,23 @@ class GatesTest {
     return turns.atLeast(1).getFirst().exchanges().getLast().results();
   }
 
-  private static RiskApprover risk(Likelihood likelihood, Impact impact, Approver next) {
-    return Risk.assessing(RiskAssessor.always(RiskAssessment.of(likelihood, impact)))
-        .approvingBelow(RiskLevel.MODERATE)
+  /** An assessor of one level for every call. */
+  private static ApprovalEnricher assessing(Likelihood likelihood, Impact impact) {
+    return Risk.assessing(RiskAssessor.always(RiskAssessment.of(likelihood, impact)));
+  }
+
+  private static ApprovalEnricher moderateRisk() {
+    return assessing(Likelihood.MODERATE, Impact.MODERATE);
+  }
+
+  private static Approver riskGate(Approver next) {
+    return Risk.approvingBelow(RiskLevel.MODERATE)
         .denyingAtOrAbove(RiskLevel.VERY_HIGH)
         .otherwiseAsking(next);
   }
 
-  private static RiskApprover moderateRisk(Approver next) {
-    return risk(Likelihood.MODERATE, Impact.MODERATE, next);
-  }
-
-  private static PolicyApprover policy(PolicyEngine engine, Approver humans) {
-    return PolicyApprover.of(config -> config.engine(engine).delegate("humans", humans));
+  private static Approver policyGate(Approver humans) {
+    return PolicyApprover.of(config -> config.delegate("humans", humans));
   }
 
   private Approver deferring() {
@@ -142,9 +149,10 @@ class GatesTest {
 
   @Test
   void a_call_of_little_risk_runs_without_anybody_being_asked() {
-    var gate = risk(Likelihood.VERY_LOW, Impact.VERY_LOW, approving());
-
-    var harness = pay(gate, tools -> tools.enricher(gate));
+    var harness =
+        pay(
+            riskGate(approving()),
+            tools -> tools.enricher(assessing(Likelihood.VERY_LOW, Impact.VERY_LOW)));
 
     assertThat(results()).containsExactly(ToolResult.of(PAY, "paid"));
     assertThat(desk).isEmpty();
@@ -153,9 +161,9 @@ class GatesTest {
 
   @Test
   void a_call_of_too_much_risk_is_denied() {
-    var gate = risk(Likelihood.VERY_HIGH, Impact.VERY_HIGH, approving());
-
-    pay(gate, tools -> tools.enricher(gate));
+    pay(
+        riskGate(approving()),
+        tools -> tools.enricher(assessing(Likelihood.VERY_HIGH, Impact.VERY_HIGH)));
 
     assertThat(results())
         .containsExactly(
@@ -168,9 +176,7 @@ class GatesTest {
 
   @Test
   void a_call_in_between_waits_for_the_next_approver_who_reads_the_level() {
-    var gate = moderateRisk(deferring());
-
-    var harness = pay(gate, tools -> tools.enricher(gate));
+    var harness = pay(riskGate(deferring()), tools -> tools.enricher(moderateRisk()));
 
     await().atMost(LIMIT).until(() -> !factory.work().waitingApprovals(type).isEmpty());
     var waiting = factory.work().waitingApprovals(type).getFirst();
@@ -186,10 +192,45 @@ class GatesTest {
   }
 
   @Test
-  void a_policy_can_approve_a_call() {
-    var gate = policy(request -> Verdict.approve(), approving());
+  void one_assessor_for_the_harness_serves_tools_that_each_judge_by_their_own_thresholds() {
+    var refund = call("b", "refund");
+    var lax =
+        Risk.approvingBelow(RiskLevel.HIGH)
+            .denyingAtOrAbove(RiskLevel.VERY_HIGH)
+            .otherwiseAsking(approving());
+    var strict =
+        Risk.approvingBelow(RiskLevel.LOW)
+            .denyingAtOrAbove(RiskLevel.MODERATE)
+            .otherwiseAsking(approving());
+    var harness =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You pay bills.")
+            .inference(new ScriptedModel(callingThenAnswering(PAY, refund)), OPTIONS)
+            .enricher(moderateRisk())
+            .tool(counted("pay"), lax)
+            .tool(counted("refund"), strict)
+            .listener(turns.of(factory, type))
+            .build();
 
-    pay(gate, tools -> tools.enricher(gate));
+    harness.tell(agent, "pay it and refund it");
+
+    assertThat(results())
+        .containsExactlyInAnyOrder(
+            ToolResult.of(PAY, "paid"),
+            ToolResult.failed(
+                refund,
+                "Not done: risk assessed MODERATE, at or above the MODERATE this tool refuses"));
+    assertThat(paid).hasValue(1);
+    assertThat(desk).isEmpty();
+  }
+
+  @Test
+  void a_policy_can_approve_a_call() {
+    pay(
+        policyGate(approving()),
+        tools -> tools.enricher(new PolicyEnricher(request -> Verdict.approve())));
 
     assertThat(results()).containsExactly(ToolResult.of(PAY, "paid"));
     assertThat(desk).isEmpty();
@@ -197,9 +238,9 @@ class GatesTest {
 
   @Test
   void a_policy_can_deny_a_call() {
-    var gate = policy(request -> Verdict.deny("never here"), approving());
-
-    pay(gate, tools -> tools.enricher(gate));
+    pay(
+        policyGate(approving()),
+        tools -> tools.enricher(new PolicyEnricher(request -> Verdict.deny("never here"))));
 
     assertThat(results()).containsExactly(ToolResult.failed(PAY, "Not done: never here"));
     assertThat(paid).hasValue(0);
@@ -208,9 +249,9 @@ class GatesTest {
   @Test
   void a_policy_can_delegate_a_call_with_evidence_of_its_own() {
     ObjectNode carried = JsonNodeFactory.instance.objectNode().put("policy.term", "PT72H");
-    var gate = policy(request -> new Verdict.Delegate("humans", carried), approving());
+    var policy = new PolicyEnricher(request -> new Verdict.Delegate("humans", carried));
 
-    var harness = pay(gate, tools -> tools.enricher(gate));
+    var harness = pay(policyGate(approving()), tools -> tools.enricher(policy));
 
     assertThat(results()).containsExactly(ToolResult.of(PAY, "paid"));
     assertThat(desk)
@@ -221,31 +262,47 @@ class GatesTest {
   }
 
   @Test
-  void a_policy_can_hand_over_to_a_risk_approver_when_both_are_enrichers() {
-    var risk = moderateRisk(approving());
-    var gate = policy(request -> Verdict.delegate("humans"), risk);
+  void what_a_delegating_policy_carries_does_not_replace_the_assessed_risk() {
+    ObjectNode carried = JsonNodeFactory.instance.objectNode().put(Risk.EVIDENCE, "VERY_LOW");
+    var policy = new PolicyEnricher(request -> new Verdict.Delegate("humans", carried));
 
-    pay(gate, tools -> tools.enricher(gate).enricher(risk));
+    pay(
+        riskGate(policyGate(deferring())),
+        tools ->
+            tools.enricher(assessing(Likelihood.VERY_HIGH, Impact.VERY_HIGH)).enricher(policy));
+
+    turns.atLeast(1);
+    assertThat(paid).hasValue(0);
+  }
+
+  @Test
+  void a_policy_can_name_a_risk_approver_when_both_enrichers_are_given() {
+    pay(
+        policyGate(riskGate(approving())),
+        tools ->
+            tools
+                .enricher(new PolicyEnricher(request -> Verdict.delegate("humans")))
+                .enricher(moderateRisk()));
 
     assertThat(results()).containsExactly(ToolResult.of(PAY, "paid"));
     assertThat(desk).hasSize(1);
   }
 
   @Test
-  void a_risk_approver_can_ask_a_policy_when_both_are_enrichers() {
-    var policy = policy(request -> Verdict.deny("not today"), approving());
-    var gate = moderateRisk(policy);
-
-    pay(gate, tools -> tools.enricher(gate).enricher(policy));
+  void a_risk_approver_can_ask_a_policy_approver_when_both_enrichers_are_given() {
+    pay(
+        riskGate(policyGate(approving())),
+        tools ->
+            tools
+                .enricher(moderateRisk())
+                .enricher(new PolicyEnricher(request -> Verdict.deny("not today"))));
 
     assertThat(results()).containsExactly(ToolResult.failed(PAY, "Not done: not today"));
   }
 
   @Test
-  void a_risk_approver_that_is_not_an_enricher_denies_the_call() {
-    var gate = risk(Likelihood.VERY_LOW, Impact.VERY_LOW, approving());
-
-    pay(gate, Customizer.<ToolsConfig<Void>>withDefaults());
+  void a_tool_with_a_risk_approver_and_no_enricher_anywhere_is_denied() {
+    pay(riskGate(approving()), Customizer.<ToolsConfig<Void>>withDefaults());
 
     assertThat(results())
         .containsExactly(
@@ -254,10 +311,8 @@ class GatesTest {
   }
 
   @Test
-  void a_policy_approver_that_is_not_an_enricher_denies_the_call() {
-    var gate = policy(request -> Verdict.approve(), approving());
-
-    pay(gate, Customizer.<ToolsConfig<Void>>withDefaults());
+  void a_tool_with_a_policy_approver_and_no_enricher_anywhere_is_denied() {
+    pay(policyGate(approving()), Customizer.<ToolsConfig<Void>>withDefaults());
 
     assertThat(results())
         .containsExactly(ToolResult.failed(PAY, "Not done: no policy decided this call"));
@@ -267,17 +322,15 @@ class GatesTest {
   @Test
   void an_engine_that_fails_once_is_asked_again_and_its_answer_stands() {
     var asked = new AtomicInteger();
-    var gate =
-        policy(
-            request -> {
-              if (asked.incrementAndGet() == 1) {
-                throw new IllegalStateException("the policy server is down");
-              }
-              return Verdict.approve();
-            },
-            approving());
+    var policy =
+        new PolicyEnricher(request -> {
+          if (asked.incrementAndGet() == 1) {
+            throw new IllegalStateException("the policy server is down");
+          }
+          return Verdict.approve();
+        });
 
-    pay(gate, tools -> tools.enricher(gate));
+    pay(policyGate(approving()), tools -> tools.enricher(policy));
 
     assertThat(results()).containsExactly(ToolResult.of(PAY, "paid"));
     assertThat(asked).hasValue(2);
@@ -286,15 +339,13 @@ class GatesTest {
   @Test
   void an_engine_that_keeps_failing_leaves_the_call_unapproved() {
     var asked = new AtomicInteger();
-    var gate =
-        policy(
-            request -> {
-              asked.incrementAndGet();
-              throw new IllegalStateException("the policy server is down");
-            },
-            approving());
+    var policy =
+        new PolicyEnricher(request -> {
+          asked.incrementAndGet();
+          throw new IllegalStateException("the policy server is down");
+        });
 
-    pay(gate, tools -> tools.enricher(gate));
+    pay(policyGate(approving()), tools -> tools.enricher(policy));
 
     turns.atLeast(1);
     assertThat(asked).hasValue(3);

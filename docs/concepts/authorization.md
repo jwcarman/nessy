@@ -245,20 +245,22 @@ is it" is a blunt way to decide. `nessy-approval-risk` splits that into two
 decisions that belong to different people:
 
 ```java
-var risk = Risk.assessing(assessor)
-    .approvingBelow(RiskLevel.MODERATE)
-    .denyingAtOrAbove(RiskLevel.VERY_HIGH)
-    .otherwiseAsking(desk);
-
-harness.tool(payments, risk, tools -> tools.enricher(risk));
+harness
+    .enricher(Risk.assessing(assessor))
+    .tool(payments, Risk.approvingBelow(RiskLevel.MODERATE)
+        .denyingAtOrAbove(RiskLevel.VERY_HIGH)
+        .otherwiseAsking(desk));
 ```
 
-**Both lines are needed.** A harness saves and closes a request's evidence
-before it asks the approver, so what is on record is what the approver was
-given. `risk` is therefore two things: an enricher of the tool, which assesses
-the call and adds the level to its evidence, and the tool's approver, which
-reads that level and acts on it. An approver that finds no level denies the
-call and logs an `ERROR`; it never assesses a call itself.
+**Both are needed.** A harness saves and closes a request's evidence before it
+asks the approver, so what is on record is what the approver was given. The two
+jobs are therefore two objects: `Risk.assessing` is an enricher, which assesses
+the call and adds the level to its evidence, and `Risk.approvingBelow` starts
+the tool's approver, which reads that level and acts on it. The approver holds
+no assessor: one that finds no level denies the call and logs an `ERROR`. The
+enricher can be the harness's, where one assessor serves every tool and each
+tool has thresholds of its own, or a tool's alone:
+`.tool(payments, approver, tools -> tools.enricher(Risk.assessing(assessor)))`.
 
 Below the floor runs unasked. At or above the ceiling is refused without
 waking anybody. Everything between is what a person is for, and the middle
@@ -301,11 +303,11 @@ danger does not vary with its input. It is **not** asked whether to allow
 the call; the thresholds turn its answer into one.
 
 The level is recorded on the request as the `risk` evidence before anyone is
-asked, so a desk can show *why* it is asking. One risk approver decides a
-call: asked to enrich a request that already has a level, it throws. The next
-approver is given the request as it is, so one that works out evidence of its
-own, such as a policy, is given as an enricher too:
-`tools.enricher(risk).enricher(policy)`. A ceiling below the floor is
+asked, so a desk can show *why* it is asking. A call has one rating: a risk
+enricher throws on a request that already has a level. The next approver is
+given the request as it is, so one that reads evidence of its own, such as a
+policy approver, needs its enricher given too:
+`.enricher(Risk.assessing(assessor)).enricher(new PolicyEnricher(opa))`. A ceiling below the floor is
 refused when configured; equal thresholds are allowed and mean nobody is
 ever asked.
 
@@ -320,18 +322,16 @@ PolicyEngine opa = OpaPolicyEngine.of(policy -> policy
     .url("http://localhost:8181")
     .decisionPath("nessy/tools/decision"));
 
-PolicyApprover gate = PolicyApprover.of(config -> config
-    .engine(opa)
-    .delegate("humans", desk));
-
-harness.tool(payments, gate, tools -> tools.enricher(gate));
+harness
+    .enricher(new PolicyEnricher(opa))
+    .tool(payments, PolicyApprover.of(policy -> policy.delegate("humans", desk)));
 ```
 
-**Both lines are needed**, as with the risk gate. As an enricher the gate asks
-the engine and adds the verdict, and whatever a delegating verdict carries, to
-the call's evidence. As the approver it reads the verdict and carries it out.
-It never asks the engine then, so without the first of the two it denies the
-call and logs an `ERROR`.
+**Both are needed**, as with the risk gate. `PolicyEnricher` asks the engine and
+adds the verdict, and whatever a delegating verdict carries, to the call's
+evidence. `PolicyApprover` reads the verdict and carries it out. It holds no
+engine, only the approvers a policy may name, so without the enricher it denies
+the call and logs an `ERROR`.
 
 A gate written in Java ships when the application ships. A gate written in
 Rego is data: reviewed by whoever owns the risk, versioned on its own, and
@@ -366,12 +366,13 @@ decision := {"effect": "delegate", "to": "humans", "term": "PT72H"} if productio
 
 There is deliberately no `ask`. A desk that parks a call and waits **is** an
 approver, so asking a person was never a kind of answer, only delegation to
-a particular one. `Delegate` resolves against an **allowlist** given at
-construction. The delegate is given the request as it is, so one that works out
-its own evidence, such as a risk gate, is given as an enricher of the tool too.
-One policy decides a call: asked to enrich a request that already has a
-verdict, a policy approver throws, so a policy does not hand over to another
-policy.
+a particular one. `Delegate` resolves against an **allowlist** given when the
+approver is built. The delegate is given the request as it is, so one that reads
+evidence of its own, such as a risk approver, needs its enricher too. One
+policy decides a call: a policy enricher throws on a request that already has a
+verdict, so a policy does not hand over to another policy. What a policy
+attaches takes the place of nothing: evidence with a name that is already on the
+request, or the verdict's own, throws, and the call is not approved.
 
 ### The rules a gate has to get right
 
@@ -394,9 +395,9 @@ policy.
 PolicyEngine rules = request ->
     READ_ONLY.contains(request.toolName()) ? new Verdict.Approve() : new Verdict.Delegate("humans");
 
-PolicyApprover gate = PolicyApprover.of(config -> config.engine(rules).delegate("humans", desk));
-
-harness.tool(payments, gate, tools -> tools.enricher(gate));
+harness
+    .enricher(new PolicyEnricher(rules))
+    .tool(payments, PolicyApprover.of(policy -> policy.delegate("humans", desk)));
 ```
 
 You give up rules-as-data and keep everything else. `nessy-approval-policy`

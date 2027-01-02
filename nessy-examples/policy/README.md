@@ -2,7 +2,7 @@
 
 Wiring, and nothing else. The pieces live in the library now:
 
-- `nessy-approval-policy` — `Verdict`, `PolicyEngine`, `PolicyApprover`
+- `nessy-approval-policy` — `Verdict`, `PolicyEngine`, `PolicyEnricher`, `PolicyApprover`
 - `nessy-approval-policy-opa` — `OpaPolicyEngine`, `InputDocumentRenderer`, `DecisionInterpreter`
 
 This example used to carry its own copy of the OPA adapter. It doesn't any
@@ -16,17 +16,15 @@ var opa = OpaPolicyEngine.of(policy -> policy
     .url("http://localhost:8181")
     .decisionPath("nessy/tools/decision"));
 
-PolicyApprover gate = PolicyApprover.of(config -> config
-    .engine(opa)
-    .delegate("humans", desk));
-
-harness.tool(payments, gate, tools -> tools.enricher(gate));
+harness
+    .enricher(new PolicyEnricher(opa))
+    .tool(payments, PolicyApprover.of(policy -> policy.delegate("humans", desk)));
 ```
 
-The last line gives the gate twice, and it has to be both. As an enricher of the
-tool it asks the engine and adds the verdict to the call's evidence, which the
-harness saves. As the tool's approver it reads that verdict and carries it out.
-An approver that finds no verdict denies the call.
+There are two objects, and both are needed. `PolicyEnricher` asks the engine and
+adds the verdict to the call's evidence, which the harness saves.
+`PolicyApprover`, the tool's approver, reads that verdict and carries it out. An
+approver that finds no verdict denies the call.
 
 `desk` is your own `Approver`, the one that parks a call for a person.
 

@@ -38,6 +38,7 @@ import org.jwcarman.nessy.api.tool.IdempotencyKey;
 import org.jwcarman.nessy.api.tool.ToolName;
 import org.jwcarman.nessy.approval.policy.PolicyApprover;
 import org.jwcarman.nessy.approval.policy.PolicyEngine;
+import org.jwcarman.nessy.approval.policy.PolicyEnricher;
 import org.jwcarman.nessy.approval.policy.Verdict;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -109,7 +110,7 @@ class RulesInJavaTest {
           terms.add(term);
           return Awaited.deferred();
         };
-    return PolicyApprover.of(config -> config.engine(RULES).delegate("humans", humans));
+    return PolicyApprover.of(config -> config.delegate("humans", humans));
   }
 
   private static ApprovalRequest asking(String agentType, String tool, String target) {
@@ -126,11 +127,10 @@ class RulesInJavaTest {
         NOW.plusSeconds(3600));
   }
 
-  /** Asks the gate as a harness does: as the call's enricher, and then as its approver. */
+  /** Asks the gate as a harness does: the call's enricher, and then its approver. */
   private Awaited<ApprovalResult> decide(ApprovalRequest request) {
-    var gate = gate();
-    gate.enrich(request);
-    return gate.approve(request);
+    new PolicyEnricher(RULES).enrich(request);
+    return gate().approve(request);
   }
 
   @Test
@@ -169,11 +169,11 @@ class RulesInJavaTest {
         request -> {
           throw new IllegalStateException("somebody dereferenced a null");
         };
-    var gate = PolicyApprover.of(config -> config.engine(broken));
+    var enricher = new PolicyEnricher(broken);
     var request = asking("watchman", "disk_usage", "staging-1");
 
-    assertThatThrownBy(() -> gate.enrich(request)).isInstanceOf(IllegalStateException.class);
-    assertThat(((Awaited.Ready<ApprovalResult>) gate.approve(request)).value())
+    assertThatThrownBy(() -> enricher.enrich(request)).isInstanceOf(IllegalStateException.class);
+    assertThat(((Awaited.Ready<ApprovalResult>) gate().approve(request)).value())
         .isInstanceOf(ApprovalResult.Denied.class);
   }
 }

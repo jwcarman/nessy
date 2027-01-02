@@ -57,10 +57,10 @@ public sealed interface Verdict {
    * @param to the name of a registered approver; resolved against an ALLOWLIST, because a policy
    *     that could name any approver in the process could name one that always says yes
    * @param evidence whatever else the policy attached — a term, a ticket, a reason. Added to the
-   *     request's evidence when {@link PolicyApprover} is its enricher, so it is saved with the
-   *     decision, and the delegate reads what it understands and ignores the rest. This rides
-   *     {@code ApprovalRequest.evidence} rather than widening {@code Approver}, an interface every
-   *     tool author sees.
+   *     request's evidence by {@link PolicyEnricher}, so it is saved with the decision, and the
+   *     delegate reads what it understands and ignores the rest. This rides {@code
+   *     ApprovalRequest.evidence} rather than widening {@code Approver}, an interface every tool
+   *     author sees.
    */
   record Delegate(String to, ObjectNode evidence) implements Verdict {
     public Delegate {

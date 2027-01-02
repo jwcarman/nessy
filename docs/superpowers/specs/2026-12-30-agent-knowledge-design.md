@@ -166,19 +166,19 @@ given to the approver, which can't add to it. If the approver fails, it is asked
 because a person may still answer the first request. So what is saved with a decision is what the approver was
 given, however early the answer comes. An approver explains itself in its answer: who decided, and why not.
 
-`PolicyApprover` adds evidence when it hands a request on, and the approver that `Risk` makes always does, so the
-new harness refuses that until they are changed. Each
-will be an enricher of its tools as well as their approver: it works out its verdict as evidence, and then acts on
-it. An approver that finds no verdict denies the call.
+**A gate is two objects** (James, 2027-01-02): an enricher, which works a verdict out and adds it as evidence, and
+an approver, which reads it and acts, so that an approver holds no engine and no assessor of its own that it could
+have skipped while it acted on what another object left. `Risk.assessing` and `PolicyEnricher` are the enrichers;
+`Risk.approvingBelow` and `PolicyApprover` are the approvers. An approver that finds no verdict denies the call.
 
 **Tools may have enrichers of their own** (James, 2026-12-30), for evidence that only their approver needs:
 
 ```java
 .enricher(principal)                                     // every call
-.tools(orders, Approver.allow())
-.tools(payments, policy, tools -> tools
-    .enricher(risk)                                      // these tools alone
-    .enricher(policy))
+.tool(orders, Approver.allow())
+.tool(payments, PolicyApprover.of(policy -> policy.delegate("humans", desk)), tools -> tools
+    .enricher(Risk.assessing(assessor))                  // this tool alone
+    .enricher(new PolicyEnricher(opa)))
 ```
 
 The harness's enrichers run first, in the order given, and then the tool's own, so a policy reads all that was

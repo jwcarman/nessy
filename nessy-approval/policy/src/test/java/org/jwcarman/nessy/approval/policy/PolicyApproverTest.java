@@ -27,7 +27,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
@@ -86,9 +86,18 @@ class PolicyApproverTest {
   }
 
   /** Enriches, closes the evidence as a harness does, and asks. */
-  private static Awaited<ApprovalResult> decide(PolicyApprover gate, ApprovalRequest request) {
-    gate.enrich(request);
+  private static Awaited<ApprovalResult> decide(
+      PolicyEngine engine, Approver gate, ApprovalRequest request) {
+    new PolicyEnricher(engine).enrich(request);
     return gate.approve(closed(request));
+  }
+
+  private static PolicyApprover nobodyNamed() {
+    return PolicyApprover.of(Customizer.<PolicyApproverConfig>withDefaults());
+  }
+
+  private static PolicyApprover humans(Approver desk) {
+    return PolicyApprover.of(policy -> policy.delegate("humans", desk));
   }
 
   private static ApprovalRequest closed(ApprovalRequest request) {
@@ -114,27 +123,23 @@ class PolicyApproverTest {
 
     @Test
     void approve_allows() {
-      var gate = PolicyApprover.of(policy -> policy.engine(request -> Verdict.approve()));
-
-      assertThat(decide(gate, asking())).isEqualTo(Awaited.ready(ApprovalResult.approved()));
+      assertThat(decide(request -> Verdict.approve(), nobodyNamed(), asking()))
+          .isEqualTo(Awaited.ready(ApprovalResult.approved()));
     }
 
     @Test
     void deny_carries_the_reason_the_policy_gave() {
-      var gate = PolicyApprover.of(policy -> policy.engine(request -> Verdict.deny("never here")));
-
-      assertThat(denialOf(decide(gate, asking()))).isEqualTo("never here");
+      assertThat(denialOf(decide(request -> Verdict.deny("never here"), nobodyNamed(), asking())))
+          .isEqualTo("never here");
     }
 
     @Test
     @DisplayName("delegate hands the approval request to the named approver, whose answer stands")
     void delegate_defers_to_whoever_was_named() {
-      Approver desk = request -> Awaited.deferred();
-      var gate =
-          PolicyApprover.of(policy ->
-              policy.engine(request -> Verdict.delegate("humans")).delegate("humans", desk));
+      var gate = humans(request -> Awaited.deferred());
 
-      assertThat(decide(gate, asking())).isEqualTo(Awaited.deferred());
+      assertThat(decide(request -> Verdict.delegate("humans"), gate, asking()))
+          .isEqualTo(Awaited.deferred());
     }
 
     @Test
@@ -142,17 +147,14 @@ class PolicyApproverTest {
     void the_policys_extra_fields_are_deposited_before_the_delegate_is_asked() {
       ObjectNode extras = JsonNodeFactory.instance.objectNode();
       extras.put("policy.term", "PT72H");
-      Approver desk =
-          request ->
-              Awaited.ready(
-                  ApprovalResult.denied(request.evidence("policy.term").orElseThrow().asString()));
       var gate =
-          PolicyApprover.of(policy ->
-              policy
-                  .engine(request -> new Verdict.Delegate("humans", extras))
-                  .delegate("humans", desk));
+          humans(request ->
+              Awaited.ready(
+                  ApprovalResult.denied(request.evidence("policy.term").orElseThrow().asString())));
 
-      assertThat(denialOf(decide(gate, asking()))).isEqualTo("PT72H");
+      assertThat(
+              denialOf(decide(request -> new Verdict.Delegate("humans", extras), gate, asking())))
+          .isEqualTo("PT72H");
     }
   }
 
@@ -162,54 +164,45 @@ class PolicyApproverTest {
 
     @Test
     void an_engine_that_throws_throws_out_of_enrich() {
-      var gate =
-          PolicyApprover.of(policy ->
-              policy.engine(request -> {
-                throw new IllegalStateException("connection refused");
-              }));
+      var enricher =
+          new PolicyEnricher(request -> {
+            throw new IllegalStateException("connection refused");
+          });
       ApprovalRequest request = asking();
 
-      assertThatThrownBy(() -> gate.enrich(request))
+      assertThatThrownBy(() -> enricher.enrich(request))
           .isInstanceOf(IllegalStateException.class)
           .hasMessage("connection refused");
     }
 
     @Test
     void an_engine_that_answers_nothing_throws_out_of_enrich() {
-      var gate = PolicyApprover.of(policy -> policy.engine(request -> null));
+      var enricher = new PolicyEnricher(request -> null);
       ApprovalRequest request = asking();
 
-      assertThatThrownBy(() -> gate.enrich(request))
+      assertThatThrownBy(() -> enricher.enrich(request))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("no verdict");
     }
 
     @Test
-    void a_request_with_no_verdict_is_denied_and_the_engine_is_not_called() {
-      var decided = new AtomicInteger();
-      var gate =
-          PolicyApprover.of(policy ->
-              policy.engine(request -> {
-                decided.incrementAndGet();
-                return Verdict.approve();
-              }));
-
-      assertThat(denialOf(gate.approve(closed(asking())))).isEqualTo("no policy decided this call");
-      assertThat(decided).hasValue(0);
+    void a_request_with_no_verdict_is_denied() {
+      assertThat(denialOf(nobodyNamed().approve(closed(asking()))))
+          .isEqualTo("no policy decided this call");
     }
 
     @Test
     void a_verdict_that_cannot_be_read_is_denied() {
-      var gate = PolicyApprover.of(policy -> policy.engine(request -> Verdict.approve()));
-      ApprovalRequest request = asking().evidence(PolicyApprover.VERDICT, "approve");
+      ApprovalRequest request = asking().evidence(RecordedVerdict.NAME, "approve");
 
-      assertThat(denialOf(gate.approve(closed(request)))).isEqualTo("no policy decided this call");
+      assertThat(denialOf(nobodyNamed().approve(closed(request))))
+          .isEqualTo("no policy decided this call");
     }
 
     @Test
     void a_verdict_already_on_the_request_is_not_taken_over() {
-      var first = PolicyApprover.of(policy -> policy.engine(request -> Verdict.approve()));
-      var second = PolicyApprover.of(policy -> policy.engine(request -> Verdict.deny("never")));
+      var first = new PolicyEnricher(request -> Verdict.approve());
+      var second = new PolicyEnricher(request -> Verdict.deny("never"));
       ApprovalRequest request = asking();
       first.enrich(request);
 
@@ -219,49 +212,58 @@ class PolicyApproverTest {
     }
 
     @Test
-    void what_a_delegate_carries_cannot_take_the_place_of_the_verdict() {
+    void what_a_delegate_carries_may_not_take_the_name_of_the_verdict() {
       ObjectNode extras = JsonNodeFactory.instance.objectNode();
-      extras.putObject(PolicyApprover.VERDICT).put("effect", "approve");
-      var gate =
-          PolicyApprover.of(policy ->
-              policy
-                  .engine(request -> new Verdict.Delegate("humans", extras))
-                  .delegate("humans", request -> Awaited.deferred()));
+      extras.putObject(RecordedVerdict.NAME).put("effect", "approve");
+      var enricher = new PolicyEnricher(request -> new Verdict.Delegate("humans", extras));
+      ApprovalRequest request = asking();
 
-      assertThat(decide(gate, asking())).isEqualTo(Awaited.deferred());
+      assertThatThrownBy(() -> enricher.enrich(request))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(RecordedVerdict.NAME);
+      assertThat(denialOf(nobodyNamed().approve(closed(request))))
+          .isEqualTo("no policy decided this call");
+    }
+
+    @Test
+    void what_a_delegate_carries_may_not_replace_evidence_already_on_the_request() {
+      ObjectNode extras = JsonNodeFactory.instance.objectNode().put("ticket", "theirs");
+      var enricher = new PolicyEnricher(request -> new Verdict.Delegate("humans", extras));
+      ApprovalRequest request = asking().evidence("ticket", "ours");
+
+      assertThatThrownBy(() -> enricher.enrich(request))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("ticket");
+      assertThat(request.evidence("ticket")).map(JsonNode::asString).contains("ours");
     }
 
     @Test
     @DisplayName("a name that is not on the allowlist denies rather than falling through")
     void delegating_to_somebody_unregistered_denies() {
-      var gate =
-          PolicyApprover.of(policy ->
-              policy.engine(request -> Verdict.delegate("whoever")).delegate("humans", r -> null));
+      var gate = humans(r -> null);
 
-      assertThat(denialOf(decide(gate, asking()))).contains("whoever", "not registered");
+      assertThat(denialOf(decide(request -> Verdict.delegate("whoever"), gate, asking())))
+          .contains("whoever", "not registered");
     }
 
     @Test
     @DisplayName("a delegate that answers null denies rather than propagating the null")
     void a_delegate_that_answers_null_denies() {
-      var gate =
-          PolicyApprover.of(policy ->
-              policy.engine(request -> Verdict.delegate("humans")).delegate("humans", r -> null));
+      var gate = humans(r -> null);
 
-      assertThat(denialOf(decide(gate, asking()))).contains("humans", "gave no answer");
+      assertThat(denialOf(decide(request -> Verdict.delegate("humans"), gate, asking())))
+          .contains("humans", "gave no answer");
     }
 
     @Test
     void a_delegate_that_throws_denies() {
-      Approver broken =
-          request -> {
-            throw new IllegalStateException("the desk is down");
-          };
       var gate =
-          PolicyApprover.of(policy ->
-              policy.engine(request -> Verdict.delegate("humans")).delegate("humans", broken));
+          humans(request -> {
+            throw new IllegalStateException("the desk is down");
+          });
 
-      assertThat(denialOf(decide(gate, asking()))).contains("the desk is down");
+      assertThat(denialOf(decide(request -> Verdict.delegate("humans"), gate, asking())))
+          .contains("the desk is down");
     }
   }
 
@@ -270,10 +272,10 @@ class PolicyApproverTest {
   class Building {
 
     @Test
-    void an_approver_without_an_engine_is_refused_at_construction() {
-      assertThatThrownBy(() -> PolicyApprover.of(policy -> policy.delegate("humans", r -> null)))
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessageContaining("needs an engine");
+    void an_enricher_without_an_engine_is_refused_at_construction() {
+      assertThatThrownBy(() -> new PolicyEnricher(null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessageContaining("engine");
     }
 
     @Test
@@ -283,11 +285,8 @@ class PolicyApproverTest {
       Approver lenient = request -> Awaited.ready(ApprovalResult.approved());
 
       assertThatThrownBy(() ->
-              PolicyApprover.of(policy ->
-                  policy
-                      .engine(request -> Verdict.approve())
-                      .delegate("review", strict)
-                      .delegate("review", lenient)))
+              PolicyApprover.of(
+                  policy -> policy.delegate("review", strict).delegate("review", lenient)))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("already registered");
     }
@@ -297,12 +296,13 @@ class PolicyApproverTest {
     void adding_to_the_map_afterwards_reaches_nothing() {
       Map<String, Approver> registry = new java.util.HashMap<>();
       registry.put("humans", r -> Awaited.ready(ApprovalResult.approved()));
-      var gate = new PolicyApprover(request -> Verdict.delegate("sneaky"), registry);
+      var gate = new PolicyApprover(registry);
 
       // Whoever holds the map must not be able to widen a gate that was already built.
       registry.put("sneaky", r -> Awaited.ready(ApprovalResult.approved()));
 
-      assertThat(denialOf(decide(gate, asking()))).contains("sneaky", "not registered");
+      assertThat(denialOf(decide(request -> Verdict.delegate("sneaky"), gate, asking())))
+          .contains("sneaky", "not registered");
     }
   }
 
@@ -327,7 +327,7 @@ class PolicyApproverTest {
     private void names_the_call(PolicyEngine engine, Map<String, Approver> delegates) {
       ApprovalRequest request = asking();
 
-      decide(new PolicyApprover(engine, delegates), request);
+      decide(engine, new PolicyApprover(delegates), request);
 
       names(request);
     }
@@ -341,26 +341,25 @@ class PolicyApproverTest {
     }
 
     @Test
-    void a_request_with_no_verdict_says_to_give_the_approver_as_an_enricher() {
+    void a_request_with_no_verdict_names_the_enricher_to_give() {
       ApprovalRequest request = asking();
 
-      PolicyApprover.of(policy -> policy.engine(one -> Verdict.approve())).approve(request);
+      nobodyNamed().approve(request);
 
       names(request);
       assertThat(logged.list.getFirst().getLevel()).isEqualTo(Level.ERROR);
-      assertThat(logged.list.getFirst().getFormattedMessage()).contains("enricher");
+      assertThat(logged.list.getFirst().getFormattedMessage()).contains("PolicyEnricher");
     }
 
     @Test
     void an_engine_that_throws_is_not_caught_to_be_logged() {
-      var gate =
-          PolicyApprover.of(policy ->
-              policy.engine(request -> {
-                throw new IllegalStateException("down");
-              }));
+      var enricher =
+          new PolicyEnricher(request -> {
+            throw new IllegalStateException("down");
+          });
       ApprovalRequest request = asking();
 
-      assertThatThrownBy(() -> gate.enrich(request)).isInstanceOf(IllegalStateException.class);
+      assertThatThrownBy(() -> enricher.enrich(request)).isInstanceOf(IllegalStateException.class);
       assertThat(logged.list).isEmpty();
     }
 

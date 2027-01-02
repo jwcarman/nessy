@@ -124,13 +124,11 @@ When "which tool is it" is too blunt a question, gate on how bad the call
 would be instead:
 
 ```java
-var risk = Risk.assessing(assessor)
-    .approvingBelow(RiskLevel.MODERATE)      // runs unasked
-    .denyingAtOrAbove(RiskLevel.VERY_HIGH)   // refused without waking anybody
-    .otherwiseAsking(desk);                  // and the middle band is what a person is for
-
-// both: assessed while the evidence is gathered, then decided on it
-harness.tool(payments, risk, tools -> tools.enricher(risk));
+harness
+    .enricher(Risk.assessing(assessor))       // rates the call while its evidence is gathered
+    .tool(payments, Risk.approvingBelow(RiskLevel.MODERATE)      // runs unasked
+        .denyingAtOrAbove(RiskLevel.VERY_HIGH)  // refused without waking anybody
+        .otherwiseAsking(desk));                // and the middle band is what a person is for
 ```
 
 See [Authorization](concepts/authorization.md).

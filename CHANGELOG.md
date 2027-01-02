@@ -9,12 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
-- **A risk or policy approver is also an enricher of its tools**, and has to be given as both:
-  `.tool(payments, risk, tools -> tools.enricher(risk))`, and the same for a `PolicyApprover`.
-  Without the enricher it denies every call. `Risk...otherwiseAsking` returns a `RiskApprover`. A
-  policy engine that fails is asked three times and then the call is not approved. A policy no
-  longer hands over to another policy: `maxDepth`, `DEFAULT_MAX_DEPTH`, the constructor that takes
-  a depth and the `policy.depth` evidence are gone.
+- **A risk or policy gate is an enricher and an approver**, and both have to be given:
+  `.enricher(Risk.assessing(assessor))` with
+  `.tool(payments, Risk.approvingBelow(..).denyingAtOrAbove(..).otherwiseAsking(desk))`, and
+  `.enricher(new PolicyEnricher(engine))` with
+  `.tool(payments, PolicyApprover.of(policy -> policy.delegate("humans", desk)))`. Without the
+  enricher the approver denies every call. `Risk.assessing` gives the enricher, `Risk.approvingBelow`
+  starts the approver, and `Risk.Approving` is gone. `PolicyApproverConfig.engine` is gone, and the
+  public constructor of `PolicyApprover` takes the named approvers alone. A policy's own evidence may
+  not have a name that is already on the request. A policy engine that fails is asked three times
+  and then the call is not approved. A policy no longer hands over to another policy: `maxDepth`,
+  `DEFAULT_MAX_DEPTH`, the constructor that takes a depth and the `policy.depth` evidence are gone.
 - **The old engine and everything built on it are gone**: `nessy-engine`, `nessy-backend-jdbc`,
   `nessy-backend-inmemory`, `nessy-inference-anthropic`, `nessy-inference-openai`,
   `nessy-inference-gemini`, `nessy-inference-bedrock`, `nessy-console`, `nessy-spring-boot-starter`,

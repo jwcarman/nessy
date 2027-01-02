@@ -25,17 +25,12 @@ import org.jwcarman.nessy.api.tool.Approver;
  *
  * <pre>{@code
  * PolicyApprover gate = PolicyApprover.of(policy -> policy
- *     .engine(opa)
  *     .delegate("humans", desk)
  *     .delegate("security-review", judge));
- *
- * harness.tool(payments, gate, tools -> tools.enricher(gate));
  * }</pre>
  *
- * <p>Both lines are needed: as an enricher the gate asks the engine, and as an approver it carries
- * out the verdict. A delegate that works out its own evidence, such as a risk approver, is given as
- * an enricher too. A delegate cannot be another policy that decides for itself, as one policy
- * decides a call.
+ * <p>A delegate that reads evidence of its own, such as a risk approver, needs its enricher given
+ * too. A delegate cannot be another policy's approver, as one policy decides a call.
  *
  * <p><b>{@link #delegate} is the allowlist, and adding to it is the privileged act.</b> Every name
  * a policy may use has to be put here by the application, in code, at startup. That is deliberate:
@@ -44,9 +39,6 @@ import org.jwcarman.nessy.api.tool.Approver;
  * decision a person makes once; naming is what the policy does afterwards.
  */
 public interface PolicyApproverConfig {
-
-  /** Who decides. Required. */
-  PolicyApproverConfig engine(PolicyEngine engine);
 
   /**
    * Names an approver the policy is allowed to hand a decision to.
