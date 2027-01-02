@@ -490,7 +490,7 @@ class LongConversationTest {
       }
       var all = TurnEvents.split(harness.events(agent));
       var jdbc = new Harnesses.CountingJdbcTemplate();
-      var contents = new Contents(jdbc, type, Harnesses.transactions());
+      var contents = new Contents(jdbc, Codecs.plain(type), Harnesses.transactions());
       var transcript = new Transcript(contents);
       var past =
           new Past(
@@ -1082,7 +1082,10 @@ class LongConversationTest {
     /** Every call again, from the records, the events and the stored content alone. */
     private List<InferenceContext> rebuilt(List<AgentEvent> events) {
       var contents =
-          new Contents(new JdbcTemplate(Harnesses.dataSource()), type, Harnesses.transactions());
+          new Contents(
+              new JdbcTemplate(Harnesses.dataSource()),
+              Codecs.plain(type),
+              Harnesses.transactions());
       var transcript = new Transcript(contents);
       var records = new CallRecords(contents, transcript, Harnesses.transactions());
       var all = TurnEvents.split(events);

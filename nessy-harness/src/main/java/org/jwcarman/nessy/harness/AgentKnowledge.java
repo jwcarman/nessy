@@ -107,11 +107,11 @@ final class AgentKnowledge<I, F> {
       RecordFamily<F> family,
       Bindings<F> bindings,
       JdbcTemplate jdbc,
-      AgentType type) {
+      Codecs codecs) {
     return new AgentKnowledge<>(
-        type,
+        codecs.type(),
         family,
-        family == null ? null : new Facts<>(jdbc, type, family),
+        family == null ? null : new Facts<>(jdbc, codecs, family),
         settings.factsFromInput,
         settings.allEnrichers(),
         settings.knowledgeRenderer,

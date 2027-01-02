@@ -44,7 +44,8 @@ class StoredPastTurnsTest {
   private final AgentId agent = AgentId.random();
   private final AgentType type = Harnesses.freshType();
   private final Harnesses.CountingJdbcTemplate jdbc = new Harnesses.CountingJdbcTemplate();
-  private final Contents contents = new Contents(jdbc, type, Harnesses.transactions());
+  private final Contents contents =
+      new Contents(jdbc, Codecs.plain(type), Harnesses.transactions());
   private final Transcript transcript = new Transcript(contents);
 
   private PayloadRef stored(String text) {

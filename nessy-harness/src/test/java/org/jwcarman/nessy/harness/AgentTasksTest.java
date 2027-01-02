@@ -78,7 +78,7 @@ class AgentTasksTest {
   }
 
   private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals) {
-    return tasksOf(state, approvals, new Owed(nothing, TYPE));
+    return tasksOf(state, approvals, new Owed(nothing, Codecs.plain(TYPE)));
   }
 
   private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals, Owed owed) {
@@ -102,16 +102,16 @@ class AgentTasksTest {
         bindings,
         Harnesses.QUICK,
         new Tables(
-            new Backlog(nothing, TYPE),
-            new Contents(nothing, TYPE, transactions(nothing)),
-            new ApprovalTasks(approvals, TYPE, transactions(approvals)),
+            new Backlog(nothing, Codecs.plain(TYPE)),
+            new Contents(nothing, Codecs.plain(TYPE), transactions(nothing)),
+            new ApprovalTasks(approvals, Codecs.plain(TYPE), transactions(approvals)),
             owed),
-        AgentKnowledge.of(config, null, bindings, nothing, TYPE),
+        AgentKnowledge.of(config, null, bindings, nothing, Codecs.plain(TYPE)),
         new SubagentCalls(
             approvals,
             TYPE,
             transactions(approvals),
-            new Backlog(nothing, TYPE),
+            new Backlog(nothing, Codecs.plain(TYPE)),
             Map.of(),
             id -> state),
         new Agents(
@@ -289,7 +289,8 @@ class AgentTasksTest {
     @Test
     void an_outcome_that_is_given_up_on_is_logged_as_an_error_and_stays_owed() {
       var agent = new AgentId(new UUID(0, 9));
-      var owed = new Owed(new JdbcTemplate(Harnesses.dataSource()), Harnesses.freshType());
+      var owed =
+          new Owed(new JdbcTemplate(Harnesses.dataSource()), Codecs.plain(Harnesses.freshType()));
       owed.add(
           agent, Stories.TURN, Ids.next(), new CallRecipient("desk", UUID.randomUUID()).stored());
       var tasks = tasksOf(AgentState.idle(Seq.NONE), nothing, owed);
@@ -373,7 +374,7 @@ class AgentTasksTest {
       List<TurnEvent> heard = new CopyOnWriteArrayList<>();
       try (var audience = new Audience(TYPE, List.of((_, event) -> heard.add(event)))) {
         audience.start();
-        var tasks = tasksOf(state, database(), new Owed(nothing, TYPE), audience);
+        var tasks = tasksOf(state, database(), new Owed(nothing, Codecs.plain(TYPE)), audience);
 
         tasks.onAbandoned(unreadable(), context());
 

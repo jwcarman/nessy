@@ -68,7 +68,7 @@ class ShownContextTest {
   private final AgentId agent = AgentId.random();
   private final JdbcTemplate jdbc = new JdbcTemplate(Harnesses.dataSource());
   private final Facts<ReturnFact> facts =
-      new Facts<>(jdbc, type, RecordFamily.facts(ReturnFact.class));
+      new Facts<>(jdbc, Codecs.plain(type), RecordFamily.facts(ReturnFact.class));
   private final List<AgentEvent> events = new ArrayList<>();
   private final List<ShownPast.Shown> history = new ArrayList<>();
   private Turn active;
@@ -104,7 +104,7 @@ class ShownContextTest {
             RecordFamily.facts(ReturnFact.class),
             Bindings.of(settings.offers()),
             jdbc,
-            type);
+            Codecs.plain(type));
     return new ShownContext("Take returns.", OWN, knowledge);
   }
 
@@ -112,7 +112,8 @@ class ShownContextTest {
     return new ShownContext(
         "Take returns.",
         OWN,
-        AgentKnowledge.of(settings, null, Bindings.of(settings.offers()), jdbc, type));
+        AgentKnowledge.of(
+            settings, null, Bindings.of(settings.offers()), jdbc, Codecs.plain(type)));
   }
 
   private Seq next() {

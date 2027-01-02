@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -88,7 +89,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
    */
   @Override
   public void accept(AgentId agentId, TurnId turn) {
-    var recipient = owed.find(agentId, turn);
+    var recipient = find(agentId, turn);
     if (recipient.isEmpty()) {
       return;
     }
@@ -98,6 +99,25 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
         recipient.get(),
         () -> StoredAnswer.of(agentId, turn, events.apply(agentId), contents),
         () -> owed.remove(agentId, turn));
+  }
+
+  private Optional<StoredRecipient> find(AgentId agentId, TurnId turn) {
+    try {
+      return owed.find(agentId, turn);
+    } catch (RuntimeException e) {
+      // A database or a key service that is down says so itself, and is soon back.
+      if (!Failures.mayPass(e)) {
+        unreadable(type, e.getClass().getSimpleName());
+      }
+      throw e;
+    }
+  }
+
+  private static void unreadable(AgentType type, String why) {
+    LOG.error(
+        "an outcome of {} stays owed, to be tried again, as its recipient cannot be read: {}",
+        type.value(),
+        why);
   }
 
   /**
@@ -197,10 +217,7 @@ final class OutcomeDelivery implements BiConsumer<AgentId, TurnId> {
       return recipients.read(stored.body());
     } catch (RecordFamily.UnreadableRecord e) {
       // It says the type's name and nothing of what was stored.
-      LOG.error(
-          "an outcome of {} stays owed, to be tried again, as its recipient cannot be read: {}",
-          type.value(),
-          e.getMessage());
+      unreadable(type, e.getMessage());
       throw e;
     }
   }

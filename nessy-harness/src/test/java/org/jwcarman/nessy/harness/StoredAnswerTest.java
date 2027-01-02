@@ -46,7 +46,7 @@ class StoredAnswerTest {
   private final Contents contents =
       new Contents(
           new JdbcTemplate(Harnesses.dataSource()),
-          Harnesses.freshType(),
+          Codecs.plain(Harnesses.freshType()),
           Harnesses.transactions());
 
   private StoredAnswer of(List<AgentEvent> events) {

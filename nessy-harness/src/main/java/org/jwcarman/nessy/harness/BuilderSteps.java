@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
+import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.BacklogPolicy;
@@ -209,6 +210,11 @@ final class BuilderSteps {
       return this;
     }
 
+    Chosen<I, F> encryption(BoundCodecFactory<? super Saved, byte[]> encryption) {
+      shared.encryption(encryption);
+      return this;
+    }
+
     Chosen<I, F> turnPolicy(TurnPolicy policy) {
       shared.turnPolicy(policy);
       return this;
@@ -356,6 +362,13 @@ final class BuilderSteps {
     public HarnessBuilder.Settings<I, F> history(
         HistoryContributor history, SummariesContributor summaries) {
       chosen.history(history, summaries);
+      return this;
+    }
+
+    @Override
+    public HarnessBuilder.Settings<I, F> encryption(
+        BoundCodecFactory<? super Saved, byte[]> encryption) {
+      chosen.encryption(encryption);
       return this;
     }
 

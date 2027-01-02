@@ -156,7 +156,7 @@ class AfterTurnsTest {
               type,
               summaries,
               id -> events,
-              new Transcript(new Contents(nothing, type, transactions)),
+              new Transcript(new Contents(nothing, Codecs.plain(type), transactions)),
               Duration.ofSeconds(30));
     }
 

@@ -63,12 +63,14 @@ final class ApprovalTasks {
       """;
 
   private final JdbcClient jdbc;
+  private final Codecs codecs;
   private final AgentType type;
   private final TransactionTemplate transactions;
 
-  ApprovalTasks(JdbcTemplate operations, AgentType type, TransactionTemplate transactions) {
+  ApprovalTasks(JdbcTemplate operations, Codecs codecs, TransactionTemplate transactions) {
     this.jdbc = JdbcClient.create(operations);
-    this.type = type;
+    this.codecs = codecs;
+    this.type = codecs.type();
     this.transactions = transactions;
   }
 
@@ -92,8 +94,8 @@ final class ApprovalTasks {
                 agentId.value(),
                 key.value(),
                 UUID.fromString(taskId),
-                EVIDENCE.encode(evidence))
-            .query((row, n) -> EVIDENCE.decode(row.getBytes("evidence")))
+                codecs.seal(saved(agentId, key), EVIDENCE.encode(evidence)))
+            .query((row, n) -> read(agentId, key, row.getBytes("evidence")))
             .single());
   }
 
@@ -146,14 +148,24 @@ final class ApprovalTasks {
         .list();
   }
 
-  private static PutOff putOffOf(ResultSet row) throws SQLException {
+  private PutOff putOffOf(ResultSet row) throws SQLException {
     var evidence = row.getBytes("evidence");
+    var agentId = new AgentId(row.getObject("agent_id", UUID.class));
+    var key = IdempotencyKey.of(row.getObject("idempotency_key", UUID.class));
     return new PutOff(
-        new AgentId(row.getObject("agent_id", UUID.class)),
-        IdempotencyKey.of(row.getObject("idempotency_key", UUID.class)),
+        agentId,
+        key,
         row.getObject("asked_at", OffsetDateTime.class).toInstant(),
         row.getObject("deadline", OffsetDateTime.class).toInstant(),
-        () -> EVIDENCE.decode(evidence));
+        () -> read(agentId, key, evidence));
+  }
+
+  private Saved saved(AgentId agentId, IdempotencyKey key) {
+    return new Saved.Evidence(type.value(), agentId.value(), key.value());
+  }
+
+  private ObjectNode read(AgentId agentId, IdempotencyKey key, byte[] sealed) {
+    return EVIDENCE.decode(codecs.open(saved(agentId, key), sealed));
   }
 
   private static OffsetDateTime atUtc(Instant instant) {
@@ -168,7 +180,7 @@ final class ApprovalTasks {
             """)
         .params(type.value(), agentId.value(), key.value())
         .query((row, n) ->
-            new Asking(row.getString("task_id"), EVIDENCE.decode(row.getBytes("evidence"))))
+            new Asking(row.getString("task_id"), read(agentId, key, row.getBytes("evidence"))))
         .optional();
   }
 

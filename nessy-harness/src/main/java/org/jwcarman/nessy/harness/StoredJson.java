@@ -50,8 +50,15 @@ import tools.jackson.databind.module.SimpleModule;
  */
 final class StoredJson {
 
-  @JsonTypeInfo(use = JsonTypeInfo.Id.SIMPLE_NAME)
-  private interface Named {}
+  /** The name each state of an agent is saved with, which stays whatever its class is called. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  @JsonSubTypes({
+    @JsonSubTypes.Type(value = AgentState.Idle.class, name = "idle"),
+    @JsonSubTypes.Type(value = AgentState.Inferring.class, name = "inferring"),
+    @JsonSubTypes.Type(value = AgentState.AwaitingActions.class, name = "awaiting-actions"),
+    @JsonSubTypes.Type(value = AgentState.Terminal.class, name = "terminal")
+  })
+  private interface StateNames {}
 
   // Whatever can be written can be read back. A limit on reading alone would let a long result be
   // stored and then leave its agent unable to read its own history.
@@ -195,7 +202,7 @@ final class StoredJson {
 
   private static JsonMapper.Builder mapper() {
     return JsonMapper.builder(FACTORY)
-        .addMixIn(AgentState.class, Named.class)
+        .addMixIn(AgentState.class, StateNames.class)
         .addModule(new VarveJacksonModule())
         .addModule(new SimpleModule().addDeserializer(Tokens.class, new TokensReader()));
   }

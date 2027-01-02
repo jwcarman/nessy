@@ -49,7 +49,7 @@ class TranscriptTest {
   private final Contents contents =
       new Contents(
           new JdbcTemplate(Harnesses.dataSource()),
-          Harnesses.freshType(),
+          Codecs.plain(Harnesses.freshType()),
           Harnesses.transactions());
   private final Transcript transcript = new Transcript(contents);
 

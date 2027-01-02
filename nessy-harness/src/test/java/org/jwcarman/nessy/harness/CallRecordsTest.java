@@ -64,7 +64,8 @@ class CallRecordsTest {
   private final AgentId agent = AgentId.random();
   private final AgentType type = Harnesses.freshType();
   private final Contents contents =
-      new Contents(new JdbcTemplate(Harnesses.dataSource()), type, Harnesses.transactions());
+      new Contents(
+          new JdbcTemplate(Harnesses.dataSource()), Codecs.plain(type), Harnesses.transactions());
   private final Transcript transcript = new Transcript(contents);
   private final CallRecords records =
       new CallRecords(contents, transcript, Harnesses.transactions());
@@ -205,7 +206,7 @@ class CallRecordsTest {
               List.of(differently(1, "one"), differently(2, "two"), differently(3, "three")));
       var manifest = write(past, turns);
       var jdbc = new Harnesses.CountingJdbcTemplate();
-      var counted = new Contents(jdbc, type, Harnesses.transactions());
+      var counted = new Contents(jdbc, Codecs.plain(type), Harnesses.transactions());
       var reader = new CallRecords(counted, new Transcript(counted), Harnesses.transactions());
 
       assertThat(reader.past(agent, manifest, turns)).isEqualTo(past);
@@ -474,7 +475,7 @@ class CallRecordsTest {
     @Test
     void takes_no_query() {
       var jdbc = new Harnesses.CountingJdbcTemplate();
-      var counted = new Contents(jdbc, type, Harnesses.transactions());
+      var counted = new Contents(jdbc, Codecs.plain(type), Harnesses.transactions());
 
       assertThat(counted.getDocuments(agent, List.of())).isEmpty();
       assertThat(jdbc.statements).hasValue(0);

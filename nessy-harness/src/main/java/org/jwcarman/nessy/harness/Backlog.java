@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -51,19 +52,33 @@ final class Backlog {
   /** PostgreSQL's code for a statement sent after one has failed. */
   private static final String IN_FAILED_TRANSACTION = "25P02";
 
-  /** An input that waits. */
-  record Waiting(UUID id, long place, byte[] input, Instant arrivedAt, StoredRecipient recipient) {}
+  /**
+   * An input that waits.
+   *
+   * @param opened reads the input as it was written down. It is not read until it is asked for, so
+   *     that one that cannot be read fails where something can be done about it.
+   * @param recipient who its turn owes an outcome, with its bytes as they are saved, or null
+   */
+  record Waiting(
+      UUID id, long place, Supplier<byte[]> opened, Instant arrivedAt, StoredRecipient recipient) {
+
+    byte[] input() {
+      return opened.get();
+    }
+  }
 
   private final JdbcOperations operations;
   private final JdbcClient jdbc;
   private final DataSource dataSource;
+  private final Codecs codecs;
   private final AgentType type;
 
-  Backlog(JdbcTemplate operations, AgentType type) {
+  Backlog(JdbcTemplate operations, Codecs codecs) {
     this.operations = operations;
     this.jdbc = JdbcClient.create(operations);
     this.dataSource = bound(operations.getDataSource());
-    this.type = type;
+    this.codecs = codecs;
+    this.type = codecs.type();
   }
 
   /** What a transaction manager binds its connection to. */
@@ -180,10 +195,13 @@ final class Backlog {
             type.value(),
             agentId.value(),
             place,
-            input,
+            codecs.seal(new Saved.Input(type.value(), agentId.value(), id), input),
             OffsetDateTime.ofInstant(arrivedAt, ZoneOffset.UTC),
             recipient == null ? null : recipient.kind(),
-            recipient == null ? null : recipient.body())
+            recipient == null
+                ? null
+                : codecs.seal(
+                    new Saved.Recipient(type.value(), agentId.value(), id), recipient.body()))
         .update();
     return id;
   }
@@ -191,7 +209,7 @@ final class Backlog {
   Optional<Waiting> front(AgentId agentId) {
     return jdbc.sql(IN_ORDER + " LIMIT 1")
         .params(type.value(), agentId.value())
-        .query((row, n) -> waitingOf(row))
+        .query((row, n) -> waitingOf(agentId, row))
         .optional();
   }
 
@@ -199,16 +217,19 @@ final class Backlog {
   List<Waiting> waiting(AgentId agentId) {
     return jdbc.sql(IN_ORDER)
         .params(type.value(), agentId.value())
-        .query((row, n) -> waitingOf(row))
+        .query((row, n) -> waitingOf(agentId, row))
         .list();
   }
 
-  private static Waiting waitingOf(ResultSet row) throws SQLException {
+  private Waiting waitingOf(AgentId agentId, ResultSet row) throws SQLException {
     var named = row.getString("recipient_kind");
+    var id = row.getObject("id", UUID.class);
+    var input = row.getBytes("input");
+    var saved = new Saved.Input(type.value(), agentId.value(), id);
     return new Waiting(
-        row.getObject("id", UUID.class),
+        id,
         row.getLong("place"),
-        row.getBytes("input"),
+        () -> codecs.open(saved, input),
         row.getObject("arrived_at", OffsetDateTime.class).toInstant(),
         named == null ? null : new StoredRecipient(named, row.getBytes("recipient")));
   }

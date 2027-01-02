@@ -16,6 +16,7 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.function.BiConsumer;
+import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.BacklogPolicy;
 import org.jwcarman.nessy.api.Customizer;
@@ -202,6 +203,14 @@ public interface HarnessBuilder {
 
     /** As {@link HarnessConfig#turnPolicy} explains. */
     Settings<I, F> turnPolicy(TurnPolicy policy);
+
+    /**
+     * Encrypts everything saved about these agents, as {@link HarnessConfig#encryption} says. A
+     * subagent has its own: what its parent asks it is saved with the subagent's.
+     *
+     * @throws IllegalArgumentException if it is set already
+     */
+    Settings<I, F> encryption(BoundCodecFactory<? super Saved, byte[]> encryption);
 
     /**
      * Called when a turn is over. It may be called twice for one turn, and is called again if it

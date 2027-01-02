@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.BacklogItem;
@@ -52,6 +53,13 @@ final class WaitingInputs<I> implements Coalescing<I> {
    *     arrival wrote
    */
   private record Given<I>(BacklogItem<I> item, byte[] saved, byte[] read, boolean arriving) {}
+
+  /**
+   * A row that waits.
+   *
+   * @param input what was written down in it, or null if it is not compared
+   */
+  private record Held(Backlog.Waiting row, byte[] input) {}
 
   /** What one item of the policy's is to be saved as. */
   private record Saving(byte[] input, Instant arrivedAt, boolean ours) {}
@@ -149,14 +157,41 @@ final class WaitingInputs<I> implements Coalescing<I> {
   public void rewrite(List<BacklogItem<I>> items) {
     // All of them first, so that one that cannot be saved leaves what waits as it was.
     var savings = items.stream().map(this::saving).toList();
-    var left = new ArrayList<>(backlog.waiting(agentId));
+    var left = compared(savings);
     // From where the first row is, so that taking from the front does not move all that are left.
-    long place = left.isEmpty() ? 0 : left.getFirst().place() - 1;
+    long place = left.isEmpty() ? 0 : left.getFirst().row().place() - 1;
     for (Saving saving : savings) {
       place++;
       note(put(saving, place, left), saving);
     }
-    left.forEach(backlog::remove);
+    left.forEach(held -> backlog.remove(held.row()));
+  }
+
+  /**
+   * What waits, and what was written down in each row that may hold one of these. All are read
+   * before a row is touched, so that one that cannot be read for now leaves what waits as it was.
+   */
+  private List<Held> compared(List<Saving> savings) {
+    var arrivals = savings.stream().map(Saving::arrivedAt).collect(Collectors.toSet());
+    var held = new ArrayList<Held>();
+    for (Backlog.Waiting row : backlog.waiting(agentId)) {
+      held.add(new Held(row, arrivals.contains(row.arrivedAt()) ? written(row) : null));
+    }
+    return held;
+  }
+
+  /**
+   * What was written down in a row, or null if it can never be read, so that nothing matches it.
+   */
+  private byte[] written(Backlog.Waiting row) {
+    try {
+      return row.input();
+    } catch (RuntimeException e) {
+      if (Failures.mayPass(e)) {
+        throw unreadable(e);
+      }
+      return null;
+    }
   }
 
   /**
@@ -165,18 +200,18 @@ final class WaitingInputs<I> implements Coalescing<I> {
    * @param left the rows that no input has yet been put in
    * @return the row
    */
-  private UUID put(Saving saving, long place, List<Backlog.Waiting> left) {
+  private UUID put(Saving saving, long place, List<Held> left) {
     var held =
         left.stream()
-            .filter(row ->
-                row.arrivedAt().equals(saving.arrivedAt())
-                    && Arrays.equals(row.input(), saving.input()))
+            .filter(one ->
+                one.row().arrivedAt().equals(saving.arrivedAt())
+                    && Arrays.equals(one.input(), saving.input()))
             .findFirst();
     if (held.isEmpty()) {
       return backlog.insert(agentId, place, saving.input(), saving.arrivedAt(), null);
     }
-    var row = held.get();
-    left.remove(row);
+    var row = held.get().row();
+    left.remove(held.get());
     if (row.place() != place) {
       backlog.move(row, place);
     }

@@ -595,7 +595,9 @@ class KnowledgeTest {
       changes.establish(ORDER);
       var facts =
           new Facts<>(
-              new JdbcTemplate(Harnesses.dataSource()), type, RecordFamily.facts(ReturnFact.class));
+              new JdbcTemplate(Harnesses.dataSource()),
+              Codecs.plain(type),
+              RecordFamily.facts(ReturnFact.class));
       Harnesses.transactions()
           .executeWithoutResult(status ->
               facts.save(agent, Seq.of(1), TurnId.of(1), Optional.of(CallId.of("z")), changes));
@@ -692,7 +694,7 @@ class KnowledgeTest {
 
     Harnesses.transactions()
         .executeWithoutResult(status -> {
-          new Backlog(new JdbcTemplate(Harnesses.dataSource()), type).lock(agent);
+          new Backlog(new JdbcTemplate(Harnesses.dataSource()), Codecs.plain(type)).lock(agent);
           int holder = database().sql("SELECT pg_backend_pid()").query(Integer.class).single();
           release.countDown();
           await().atMost(LIMIT).until(() -> waitingFor(holder) > 0);
@@ -1210,7 +1212,9 @@ class KnowledgeTest {
       changes.establish(ORDER);
       var facts =
           new Facts<>(
-              new JdbcTemplate(Harnesses.dataSource()), type, RecordFamily.facts(ReturnFact.class));
+              new JdbcTemplate(Harnesses.dataSource()),
+              Codecs.plain(type),
+              RecordFamily.facts(ReturnFact.class));
       Harnesses.transactions()
           .executeWithoutResult(status ->
               facts.save(agent, Seq.of(1), TurnId.of(1), Optional.of(CallId.of("z")), changes));

@@ -33,7 +33,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class BacklogTest {
 
   private final Backlog backlog =
-      new Backlog(new JdbcTemplate(Harnesses.dataSource()), Harnesses.freshType());
+      new Backlog(new JdbcTemplate(Harnesses.dataSource()), Codecs.plain(Harnesses.freshType()));
   private final AgentId agent = AgentId.random();
 
   private static String text(byte[] input) {

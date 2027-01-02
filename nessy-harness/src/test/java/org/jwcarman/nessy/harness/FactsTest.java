@@ -60,7 +60,7 @@ class FactsTest {
   private final Facts<ReturnFact> facts = factsOf(type);
 
   private Facts<ReturnFact> factsOf(AgentType of) {
-    return new Facts<>(operations, of, RecordFamily.facts(ReturnFact.class));
+    return new Facts<>(operations, Codecs.plain(of), RecordFamily.facts(ReturnFact.class));
   }
 
   private static Changes<ReturnFact> changes(Consumer<Changes<ReturnFact>> made) {

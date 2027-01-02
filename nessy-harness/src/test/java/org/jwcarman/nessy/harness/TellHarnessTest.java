@@ -983,7 +983,10 @@ class TellHarnessTest {
               new Block.Text("x".repeat(5_000)),
               Block.Media.of("image/png", new byte[] {1, 2}).named("chart.png"));
       var contents =
-          new Contents(new JdbcTemplate(Harnesses.dataSource()), type, Harnesses.transactions());
+          new Contents(
+              new JdbcTemplate(Harnesses.dataSource()),
+              Codecs.plain(type),
+              Harnesses.transactions());
 
       var failures = failedWith(type, model, content);
 

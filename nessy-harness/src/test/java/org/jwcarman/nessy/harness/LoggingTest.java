@@ -589,14 +589,14 @@ class LoggingTest {
     var agent = AgentId.random();
     var turn = new TurnId(1);
     var database = new JdbcTemplate(Harnesses.dataSource());
-    var owed = new Owed(database, childType);
+    var owed = new Owed(database, Codecs.plain(childType));
     owed.add(
         agent, turn, Ids.next(), new CallRecipient(parentType.value(), UUID.randomUUID()).stored());
     var delivery =
         new OutcomeDelivery(
             childType,
             owed,
-            new Contents(database, childType, Harnesses.transactions()),
+            new Contents(database, Codecs.plain(childType), Harnesses.transactions()),
             id -> List.of(),
             OutcomeDelivery.nowhere(childType));
 

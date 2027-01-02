@@ -16,7 +16,9 @@
 package org.jwcarman.nessy.harness;
 
 import java.util.Objects;
+import java.util.function.Supplier;
 import org.jwcarman.codec.Codec;
+import org.jwcarman.codec.TransientCodecException;
 
 /**
  * The records of one kind that are saved and read back: an agent's family of facts, or what its
@@ -127,10 +129,22 @@ final class RecordFamily<F> {
    * @throws UnreadableRecord if the body is not one of these records
    */
   F read(byte[] body) {
+    return read(() -> body);
+  }
+
+  /**
+   * @param body gives what was written down, which may have to be decrypted first
+   * @throws UnreadableRecord if it cannot be given, or is not one of these records
+   * @throws TransientCodecException if it cannot be given for the moment
+   */
+  F read(Supplier<byte[]> body) {
     F read;
     try {
-      read = codec.decode(body);
+      read = codec.decode(body.get());
     } catch (RuntimeException e) {
+      if (Failures.isA(e, TransientCodecException.class)) {
+        throw e;
+      }
       // The cause is left off: its message may quote what was stored.
       throw new UnreadableRecord(
           noun,

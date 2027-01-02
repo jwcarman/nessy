@@ -160,6 +160,12 @@
       <version>${varve.version}</version>
       <scope>test</scope>
     </dependency>
+    <!-- The encryption an application may add, with a key made in the test. -->
+    <dependency>
+      <groupId>org.jwcarman.codec</groupId>
+      <artifactId>codec-crypto</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.jwcarman.mimeo</groupId>
       <artifactId>mimeo</artifactId>

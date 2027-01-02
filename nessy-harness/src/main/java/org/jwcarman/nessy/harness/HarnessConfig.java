@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -49,6 +50,9 @@ public final class HarnessConfig {
   HistoryContributor history;
   SummariesContributor summaries;
 
+  /** What encrypts what is saved, or null if it is saved as it is written. */
+  BoundCodecFactory<? super Saved, byte[]> encryption;
+
   HarnessConfig() {}
 
   HarnessConfig copy() {
@@ -62,6 +66,7 @@ public final class HarnessConfig {
     copy.listeners.addAll(listeners);
     copy.history = history;
     copy.summaries = summaries;
+    copy.encryption = encryption;
     return copy;
   }
 
@@ -241,6 +246,37 @@ public final class HarnessConfig {
    */
   public HarnessConfig listener(TurnListener listener) {
     listeners.add(Objects.requireNonNull(listener, "listener"));
+    return this;
+  }
+
+  /**
+   * Encrypts everything saved about the agents, each value for the one place it belongs, so that it
+   * cannot be read if somebody moves it to another. {@code EnvelopeCodec} from {@code codec-crypto}
+   * does so like this:
+   *
+   * <pre>{@code
+   * config.encryption(EnvelopeCodec.builder(keys).buildBoundFactory(Saved::toBytes))
+   * }</pre>
+   *
+   * <p>Ids, agent types, tool and call ids and counts stay readable, and so does a hash of each
+   * piece of content, which can confirm a guess of it. A {@link SummariesContributor} saves what it
+   * saves itself, and this does not reach it.
+   *
+   * <p>A value that cannot be read for the moment, as when a key service is down, is tried again.
+   * Changing the encryption makes what was saved before unreadable, unless it can read both. It is
+   * used while an agent is locked, so a key service that is asked every time slows everything down.
+   *
+   * @param encryption gives what to encrypt with for one thing that is saved. It must be safe to
+   *     share between threads, and the messages of its exceptions may be logged, so should hold no
+   *     data.
+   * @throws IllegalArgumentException if it is set already
+   */
+  public HarnessConfig encryption(BoundCodecFactory<? super Saved, byte[]> encryption) {
+    Objects.requireNonNull(encryption, "encryption");
+    if (this.encryption != null) {
+      throw new IllegalArgumentException("the encryption is set twice");
+    }
+    this.encryption = encryption;
     return this;
   }
 }

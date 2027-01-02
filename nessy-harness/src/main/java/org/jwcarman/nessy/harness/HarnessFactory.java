@@ -21,15 +21,21 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.AgentWork;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.pawl.Pawl;
+import org.jwcarman.pawl.Saved.Event;
+import org.jwcarman.pawl.Saved.Snapshot;
+import org.jwcarman.pawl.Saved.Task;
 import org.jwcarman.pawl.StateMachine;
 import org.jwcarman.pawl.postgres.PostgresBackend;
 import org.jwcarman.varve.Schema;
@@ -57,6 +63,10 @@ public final class HarnessFactory implements AutoCloseable {
 
   private final Map<AgentType, RunningTellHarness<?>> harnesses = new ConcurrentHashMap<>();
   private final List<RunningSubagentHarness<?, ?>> subagents = new ArrayList<>();
+
+  /** How each kind of agent saves, by the name of each of its state machines. */
+  private final Map<String, Codecs> machines = new ConcurrentHashMap<>();
+
   private final Replies replies = new HarnessReplies(harnesses);
   private final AgentWork work = new StoredAgentWork(harnesses);
   private final JdbcTemplate jdbc;
@@ -76,8 +86,37 @@ public final class HarnessFactory implements AutoCloseable {
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     this.pawl =
         Pawl.on(new PostgresBackend(dataSource, transactionManager), StoredJson.CODECS)
-            .pollEvery(timing.pollEvery());
+            .pollEvery(timing.pollEvery())
+            .encryption(theirs ->
+                switch (theirs) {
+                  case Event(var machine, var instance, var version) ->
+                      sealing(
+                          machine,
+                          type ->
+                              new Saved.Event(type, UUID.fromString(instance), machine, version));
+                  case Snapshot(var machine, var instance, var version) ->
+                      sealing(
+                          machine,
+                          type ->
+                              new Saved.Snapshot(
+                                  type, UUID.fromString(instance), machine, version));
+                  case Task(var machine, var instance, var task) ->
+                      sealing(
+                          machine,
+                          type ->
+                              new Saved.Task(
+                                  type, UUID.fromString(instance), machine, UUID.fromString(task)));
+                });
     this.timing = timing;
+  }
+
+  /** What encrypts one of the things Pawl saves for one of the state machines here. */
+  private Codec<byte[]> sealing(String machine, Function<String, Saved> saved) {
+    var codecs = machines.get(machine);
+    if (codecs == null) {
+      throw new IllegalStateException("this factory has no state machine " + machine);
+    }
+    return codecs.encryption(saved.apply(codecs.type().value()));
   }
 
   /**
@@ -306,14 +345,18 @@ public final class HarnessFactory implements AutoCloseable {
       Kind kind,
       Function<Function<OutcomeDelivery.Destination, OutcomeDelivery>, OutcomeDelivery> outcomes) {
     var bindings = bindings(type, config.offers());
-    var owed = new Owed(jdbc, type);
+    var codecs = new Codecs(type, config.shared.encryption);
+    var owed = new Owed(jdbc, codecs);
     requireNothingStranded(type, kind, owed);
-    var backlog = new Backlog(jdbc, type);
+    var backlog = new Backlog(jdbc, codecs);
     Map<String, RunningSubagentHarness<?, ?>> agentsAsTools =
         config.subagents.stream()
             .map(Subagent::running)
             .collect(Collectors.toMap(one -> one.descriptor().name(), Function.identity()));
-    var contents = new Contents(jdbc, type, transactions);
+    var contents = new Contents(jdbc, codecs, transactions);
+    // Before any of its state machines is made, as each saves through this.
+    Stream.of(type.value(), Deliveries.nameFor(type), AfterTurns.nameFor(type))
+        .forEach(machine -> machines.put(machine, codecs));
     var harness =
         new RunningTellHarness<>(
             type,
@@ -322,8 +365,8 @@ public final class HarnessFactory implements AutoCloseable {
             bindings,
             timing,
             pawl,
-            new Tables(backlog, contents, new ApprovalTasks(jdbc, type, transactions), owed),
-            AgentKnowledge.of(config, family, bindings, jdbc, type),
+            new Tables(backlog, contents, new ApprovalTasks(jdbc, codecs, transactions), owed),
+            AgentKnowledge.of(config, family, bindings, jdbc, codecs),
             transactions,
             states -> new SubagentCalls(jdbc, type, transactions, backlog, agentsAsTools, states),
             events -> outcomes.apply(to -> new OutcomeDelivery(type, owed, contents, events, to)),

@@ -27,17 +27,20 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 final class Owed {
 
   private final JdbcClient jdbc;
+  private final Codecs codecs;
   private final AgentType type;
 
-  Owed(JdbcOperations operations, AgentType type) {
+  Owed(JdbcOperations operations, Codecs codecs) {
     this.jdbc = JdbcClient.create(operations);
-    this.type = type;
+    this.codecs = codecs;
+    this.type = codecs.type();
   }
 
   /**
    * Notes that this turn owes its outcome. In the transaction that starts the turn.
    *
    * @param input the id of the input the recipient came with
+   * @param recipient with its bytes as the backlog saved them, which stay as they are
    */
   void add(AgentId agentId, TurnId turn, UUID input, StoredRecipient recipient) {
     jdbc.sql(
@@ -51,15 +54,21 @@ final class Owed {
         .update();
   }
 
+  /** Who is owed the outcome of this turn, with its bytes as they were written down. */
   Optional<StoredRecipient> find(AgentId agentId, TurnId turn) {
     return jdbc.sql(
             """
-            SELECT recipient_kind, recipient FROM nessy_owed
+            SELECT input_id, recipient_kind, recipient FROM nessy_owed
             WHERE agent_type = ? AND agent_id = ? AND turn = ?
             """)
         .params(type.value(), agentId.value(), turn.value())
         .query((row, n) ->
-            new StoredRecipient(row.getString("recipient_kind"), row.getBytes("recipient")))
+            new StoredRecipient(
+                row.getString("recipient_kind"),
+                codecs.open(
+                    new Saved.Recipient(
+                        type.value(), agentId.value(), row.getObject("input_id", UUID.class)),
+                    row.getBytes("recipient"))))
         .optional();
   }
 

@@ -51,12 +51,14 @@ final class Contents {
   private static final HexFormat HEX = HexFormat.of();
 
   private final JdbcClient jdbc;
+  private final Codecs codecs;
   private final AgentType type;
   private final TransactionTemplate transactions;
 
-  Contents(JdbcTemplate operations, AgentType type, TransactionTemplate transactions) {
+  Contents(JdbcTemplate operations, Codecs codecs, TransactionTemplate transactions) {
     this.jdbc = JdbcClient.create(operations);
-    this.type = type;
+    this.codecs = codecs;
+    this.type = codecs.type();
     this.transactions = transactions;
   }
 
@@ -69,7 +71,10 @@ final class Contents {
   }
 
   private PayloadRef file(AgentId agentId, byte[] body) {
+    // Of what was written, not of what is saved: the same content is then filed once.
     byte[] hash = sha256(body);
+    var ref = HEX.formatHex(hash);
+    byte[] sealed = codecs.seal(saved(agentId, ref), body);
     // Said, rather than left to the connection: a pool may not commit by itself.
     transactions.executeWithoutResult(status ->
         jdbc.sql(
@@ -77,9 +82,13 @@ final class Contents {
                 INSERT INTO nessy_content (agent_type, agent_id, hash, body) VALUES (?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """)
-            .params(type.value(), agentId.value(), hash, body)
+            .params(type.value(), agentId.value(), hash, sealed)
             .update());
-    return PayloadRef.of(HEX.formatHex(hash));
+    return PayloadRef.of(ref);
+  }
+
+  private Saved saved(AgentId agentId, String hash) {
+    return new Saved.Content(type.value(), agentId.value(), hash);
   }
 
   /**
@@ -136,7 +145,8 @@ final class Contents {
         .param("hashes", wanted.stream().map(ref -> HEX.parseHex(ref.value())).toList())
         .query(row -> {
           var ref = PayloadRef.of(HEX.formatHex(row.getBytes("hash")));
-          found.put(ref, decoded.apply(ref, row.getBytes("body")));
+          var body = codecs.open(saved(agentId, ref.value()), row.getBytes("body"));
+          found.put(ref, decoded.apply(ref, body));
         });
     for (PayloadRef ref : wanted) {
       if (!found.containsKey(ref)) {
