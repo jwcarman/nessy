@@ -384,6 +384,39 @@ All forms of `tools(..)` go. `HarnessConfig` has `tool(Tool, Approver)`, `toolSo
 
 ---
 
+### Task 8: The root codec, and what an application adds to it
+
+Done after Task 5 and before Task 6.
+
+**Files:** create `Codecs.java` (package-private: the root and the transform of one factory) and `StorageTransformTest.java`. Modify `StoredJson.java`, `HarnessFactory.java`, `Contents.java`, `Changes.java`, `Facts.java`, `Backlog.java`, `Owed.java`, `ApprovalTasks.java`, `CallRecords.java`, `CallRecipient.java`, `RecordFamily.java`, and `nessy-summaries` if it saves bytes.
+
+**Interfaces:**
+
+```java
+public static HarnessFactory of(
+    DataSource dataSource, PlatformTransactionManager transactions, Codec<byte[]> transform);
+```
+
+- Codecs are no longer static fields. Each factory has its own, made of the root and the transform. Pawl's codecs are composed the same way.
+- `Contents` hashes the root's bytes and stores the transformed ones, as `main`'s `JdbcDirectBackend` and `StorageCodecs` do. Whatever compares facts by their bytes compares the root's.
+- A `TransientCodecException` is never "unusable" or "unreadable": the work is tried again, as for a database that is down.
+- The `SIMPLE_NAME` mixin for `AgentState` in `StoredJson` is replaced by a fixed name for each state, lower case with hyphens, given there. `nessy-core` does not change.
+
+- [ ] **Step 1: Write the failing tests** (`container`), with a transform that writes different bytes each time, such as AES-GCM with a random nonce from the JDK:
+
+```java
+@Test void everything_an_agent_does_works_with_a_transform()                 // told, asked, subagent, approval with evidence, facts, backlog, restart
+@Test void no_saved_bytes_can_be_read_without_it()                            // every BYTEA column of every nessy_ and pawl_ table: a marker word used in each place is found nowhere
+@Test void the_same_content_is_saved_once()
+@Test void the_same_fact_is_established_once()
+@Test void a_transform_that_is_down_for_a_while_loses_no_work()
+@Test void no_name_of_a_class_is_saved()                                      // without a transform: no saved bytes hold the simple name of a state, task, fact or recipient class of the harness
+```
+
+- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat!: an application can encrypt what is saved, and no class name is`
+
+---
+
 ## At the end
 
 An Opus review of the whole branch since `ca97f0191`, one round of fixes, and the whole build again. Then the starter's spec and plan are changed to match "What this does to the starter".

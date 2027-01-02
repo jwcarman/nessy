@@ -177,7 +177,7 @@ Whatever the application needs to finish the job: an address, a channel, the num
 - It waits in the backlog beside its input, moves to the turn when the turn starts, and is deleted once
   delivered.
 - It is never in the history, never shown to the model, and never quoted in a log or an error.
-- It is stored as plain JSON, as inputs are, since the harness has no encryption yet. So it should hold an
+- It is stored as plain JSON, as inputs are, unless the application adds encryption. So it should hold an
   address or an id, and never a password or a token. Its Javadoc and the README say so.
 
 ### The handler
@@ -259,6 +259,27 @@ call, and the parent's turn goes on. What the parent's model reads does not chan
 An asked harness can no longer be a subagent. Each kind does one job, and since every call is a new agent, the
 two uses never shared more than their set-up.
 
+## How things are saved
+
+Nessy makes the root codec. It knows how every one of its types is written, and names each with a fixed
+name, the agent's own state included, so none of its classes' names is ever saved. An application cannot
+replace it.
+
+An application adds to it what should happen to the bytes afterwards, such as encryption or compression:
+
+```java
+HarnessFactory.of(dataSource, transactions, envelope)   // a Codec<byte[]>
+```
+
+- It is applied with `Codec.andThen` to everything saved as bytes: inputs, recipients, facts, content,
+  evidence, summaries, and the state and tasks Pawl keeps.
+- Whatever compares or hashes saved bytes does so before it is applied, since encrypting one thing twice
+  gives different bytes. A hash of plain content can still confirm a guess of it.
+- Ids, agent types, tool and call ids and counts stay readable columns.
+- A value it cannot read for the moment, as when a key service is down, is tried again and is not taken for
+  one that can never be read.
+- Changing it makes what was saved before unreadable, unless it can read both.
+
 ## Backlog policies
 
 `BacklogPolicy`, `Coalescing` and `BacklogItem` are used as they are in `nessy-api`, with the same names and
@@ -310,7 +331,8 @@ James has said yes to all of these.
 6. `FactsConfig<I, F>`, which has `fromInput` and `shownAs`.
 7. `HarnessConfig` loses its type parameters. It keeps only what suits every agent, and is what the
    settings for every harness are given.
-8. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
+8. `HarnessFactory.of(DataSource, PlatformTransactionManager, Codec<byte[]>)`.
+9. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
 
 ## What this does to the starter
