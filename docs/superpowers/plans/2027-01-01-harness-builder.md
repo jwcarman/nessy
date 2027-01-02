@@ -517,3 +517,27 @@ An approval is listed from the moment its row is marked as put off (see Task 10'
 - [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat: an agent's turns and what it waits for can be read`
 
 ---
+
+### Task 12: What a person approves
+
+**Files:** `ToolsConfig.java`, `Bindings.java`, `AgentTasks.java`, and the Javadoc of `ApprovalRequest` in `nessy-api`.
+
+**Interfaces:** `ToolsConfig<F> describeAction(BiFunction<ToolDescriptor, JsonNode, String> description)`, with the meaning of the spec's section What a person approves. For how it behaves read `ToolConfig.action` on main and its tests first.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```java
+@Test void an_approver_is_given_the_described_action()
+@Test void work_lists_it_and_after_a_restart_too()
+@Test void it_is_saved_when_the_call_is_asked_for_and_not_made_again()          // a harness restarted with another description
+@Test void without_one_it_is_the_tool_and_its_arguments()
+@Test void one_that_throws_refuses_the_call_and_asks_nobody()                   // an Error too; no log quotes the arguments
+@Test void one_that_gives_nothing_is_the_tools_name()
+@Test void it_is_one_line_and_cut()
+@Test void a_description_for_a_source_is_told_which_tool()
+@Test void a_call_to_a_subagent_can_be_described()
+```
+
+- [ ] **Step 2: See them fail. Step 3: Implement. Step 4: Whole build, `maven exit 0`. Commit:** `feat: an application says what a call would do`
+
+---

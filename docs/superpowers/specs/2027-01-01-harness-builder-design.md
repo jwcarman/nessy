@@ -336,6 +336,22 @@ off and keeps nothing, because Nessy keeps what waits.
 the chat's subagents too, however deep, because the page cannot know a subagent's id. Each request says its own
 agent type, agent id and key, and is answered with those.
 
+### What a person approves
+
+```java
+.tool(email, deferring, t -> t
+    .describeAction((tool, arguments) -> "Send an email to " + arguments.get("to").asString()))
+```
+
+`describeAction` is a setting of a tool, and takes the tool's descriptor and the call's arguments as JSON. It
+writes the line that a person reads before approving, `ApprovalRequest.action()`. The line is made once, when
+the model asks for the call, and saved with it, so that what was read is what is on record. Without it, the
+line is the tool's name and its arguments.
+
+As on main, it is made one line and cut to the same lengths. If it throws, the call is refused and the approver
+is not asked, because there is nothing to consent to. If it gives nothing, the line is the tool's name. It is a
+setting and no part of the tool, because what a tool says of itself is no control over it.
+
 ## How things are saved
 
 ### Ids
@@ -449,6 +465,7 @@ James has said yes to all of these.
 10. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
 11. `SequencedMap<TurnId, Turn> HarnessFactory.turns(AgentType, AgentId)` and `HarnessFactory.work()`.
+12. `describeAction(BiFunction<ToolDescriptor, JsonNode, String>)` on `ToolsConfig`.
 
 ## What this does to the starter
 
