@@ -278,14 +278,14 @@ gives a listener a thread of its own for each event, and then order is not kept.
 
 | | |
 |---|---|
-| `TurnStarted` | a turn began |
+| `TurnStarted(turnId)` | a turn began |
 | `ModelCalled` | a model call began, one made again included: a new draft |
 | `TextDelta(text)`, `ThinkingDelta(text)` | words as they come; thinking only where the vendor sends it |
 | `ToolCallRequested(callId, toolName)` | the model asked for a tool |
 | `ApprovalRequested(callId, toolName)` | the call waits for somebody to decide |
 | `ToolCallCompleted(callId, toolName, failed)` | the call is over; a denial is a failure |
 | `SubagentEvent(callId, event)` | an event of the subagent that the call went to, however deep |
-| `TurnEnded` | the turn is over, however it ended |
+| `TurnEnded(turnId)` | the turn is over, however it ended |
 
 - **Events say what happened and no more.** Apart from the deltas they carry no content: no arguments, results,
   inputs or reasons. Those are in the saved turn.
@@ -294,7 +294,9 @@ gives a listener a thread of its own for each event, and then order is not kept.
 - The code that does a thing tells it: the task that calls the model, asks the approver or runs the tool. No
   task is saved to tell a listener. So a page may hear of a call just before it is saved.
 - `TurnStarted` and `TurnEnded` are told once the turn's start and end are saved, so a page that hears
-  `TurnEnded` can read the finished turn.
+  `TurnEnded` can read the finished turn. One turn's end may be heard after the next one's start, so both say
+  which turn.
+- `ApprovalRequested` is told once `work()` lists the approval, so a page that hears it can read what waits.
 - A listener that throws is logged, and the others still hear. It fails no turn.
 - `.listener(..)` may be called more than once. Those of `HarnessConfig` hear every harness, and an agent's own
   are added to them.

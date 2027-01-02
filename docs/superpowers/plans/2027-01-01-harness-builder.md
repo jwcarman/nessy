@@ -494,6 +494,8 @@ An Opus review of the whole branch since `ca97f0191`, one round of fixes, and th
 
 After Task 10. As on main: read `EventAgentWork`, `TurnHistories` and `ChatController` there first (`git show main:<path>`).
 
+An approval is listed from the moment its row is marked as put off (see Task 10's fixes), so that it is there when `ApprovalRequested` is heard.
+
 **Files:** modify `HarnessFactory.java`; create the implementation of `AgentWork` in `nessy-harness`, package-private.
 
 **Interfaces:** `List<Turn> HarnessFactory.turns(AgentType, AgentId)`, oldest first, the one under way included with no result yet, and empty for an agent nobody told. `AgentWork HarnessFactory.work()`. An unknown type is refused, as `knowledge(..)` refuses it.
