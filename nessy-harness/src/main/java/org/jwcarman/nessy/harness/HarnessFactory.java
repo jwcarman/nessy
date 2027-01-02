@@ -31,6 +31,7 @@ import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.AgentWork;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.pawl.Pawl;
 import org.jwcarman.pawl.Saved.Event;
@@ -73,6 +74,8 @@ public final class HarnessFactory implements AutoCloseable {
   private final TransactionTemplate transactions;
   private final Pawl pawl;
   private final Timing timing;
+  private final List<Customizer<HarnessConfig>> features = new ArrayList<>();
+  private boolean begun;
   private boolean started;
   private boolean closed;
 
@@ -134,6 +137,28 @@ public final class HarnessFactory implements AutoCloseable {
   }
 
   /**
+   * Gives every agent of this factory what a feature sets up, subagents too: everything one
+   * optional module needs, in one object. {@link HarnessBuilder.Settings#feature} gives it to one
+   * agent.
+   *
+   * <p>Features are applied when a harness is built, those of the factory first, in the order they
+   * were given, then the agent's own, and then the agent's settings. Where there is one value, such
+   * as the history, the agent's setting wins. Tools and listeners add up.
+   *
+   * @return this factory
+   * @throws IllegalStateException if {@link #harness} has been called, so that no agent is without
+   *     a feature by accident
+   */
+  public synchronized HarnessFactory feature(Customizer<HarnessConfig> feature) {
+    Objects.requireNonNull(feature, "feature");
+    if (begun) {
+      throw new IllegalStateException("a feature is given before the first harness(..)");
+    }
+    features.add(feature);
+    return this;
+  }
+
+  /**
    * Begins the work of every harness this factory has made, and of any it makes later. Call it
    * once, when the agents are made. Calling it again does nothing.
    *
@@ -159,8 +184,10 @@ public final class HarnessFactory implements AutoCloseable {
    * @param name the agent type, under which everything about these agents is saved
    * @throws IllegalArgumentException if the name is blank or longer than 64 characters
    */
-  public HarnessBuilder.Input harness(String name) {
-    return BuilderSteps.start(this, new AgentType(name));
+  public synchronized HarnessBuilder.Input harness(String name) {
+    var type = new AgentType(name);
+    begun = true;
+    return BuilderSteps.start(this, type);
   }
 
   /** The kind of a harness, which says what its agents owe and to whom. */
@@ -177,9 +204,9 @@ public final class HarnessFactory implements AutoCloseable {
    */
   synchronized <I, F> TellHarness<I> tellHarness(
       AgentType type, Class<I> inputType, Class<F> factType, BuilderSteps.Chosen<I, F> chosen) {
-    var config = chosen.copy();
     var family = factType == null ? null : RecordFamily.facts(factType);
     requireFree(type);
+    var config = chosen.featured(type, features);
     check(type, family, config, Optional.empty());
     return start(
         type,
@@ -199,9 +226,9 @@ public final class HarnessFactory implements AutoCloseable {
       Class<O> outputType,
       RecordFamily<R> recipients,
       OutcomeHandler<R, O> handler) {
-    var config = chosen.copy();
     var family = factType == null ? null : RecordFamily.facts(factType);
     requireFree(type);
+    var config = chosen.featured(type, features);
     var reading = AnswerReading.of(outputType);
     check(type, family, config, reading.schema());
     var agents =
@@ -238,9 +265,9 @@ public final class HarnessFactory implements AutoCloseable {
       Class<O> outputType,
       String name,
       String description) {
-    var config = chosen.copy();
     var family = factType == null ? null : RecordFamily.facts(factType);
     requireFree(type);
+    var config = chosen.featured(type, features);
     var reading = AnswerReading.of(outputType);
     var inputShape = JsonShape.of(inputType);
     var asTool = new ToolDescriptor(name, description, inputShape.schema());

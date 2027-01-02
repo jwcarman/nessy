@@ -24,6 +24,8 @@ import java.util.Optional;
 import java.util.function.LongSupplier;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jwcarman.nessy.api.Customizer;
+import org.jwcarman.nessy.harness.HarnessConfig;
 import org.jwcarman.nessy.harness.HistoryContributor;
 import org.jwcarman.nessy.harness.PastTurn;
 import org.jwcarman.nessy.harness.PastTurns;
@@ -40,11 +42,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Keeps a long conversation in view: older turns are summarized, and the newer ones are shown
- * whole. The two contributors are set together:
+ * whole. Give an agent its {@link #feature}, which sets the two contributors:
  *
  * <pre>{@code
  * var summaries = SummarizedHistory.with(dataSource, transactions, provider, options);
- * config.history(summaries.history(), summaries.summaries());
+ * factory.harness("chat")
+ *     ...
+ *     .feature(summaries.feature())
  * }</pre>
  *
  * <p>The data source and the transaction manager are the ones given to {@code HarnessFactory}, so
@@ -174,6 +178,14 @@ public final class SummarizedHistory {
         writeWhatIsDue(past);
       }
     };
+  }
+
+  /**
+   * Both contributors as one feature, for {@code HarnessFactory.feature} or the builder's {@code
+   * feature}. One of these does for several agent types: each type's summaries are kept apart.
+   */
+  public Customizer<HarnessConfig> feature() {
+    return config -> config.history(history(), summaries());
   }
 
   private Timeline timeline(PastTurns past) {

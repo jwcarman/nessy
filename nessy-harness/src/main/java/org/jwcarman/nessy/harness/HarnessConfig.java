@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.jwcarman.codec.BoundCodecFactory;
+import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.TurnPolicy;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.nessy.api.tool.Approver;
@@ -32,6 +34,10 @@ import org.jwcarman.varve.tool.ToolSource;
 /**
  * The settings that suit every kind of agent, whatever it is told and whatever it knows. What is
  * typed to an agent's inputs or facts is set on the {@link HarnessBuilder}'s steps.
+ *
+ * <p>A feature is a {@link Customizer} of this, which gives a harness everything one module needs
+ * there. Give it to {@link HarnessFactory#feature} for every agent, or to {@link
+ * HarnessBuilder.Settings#feature} for one.
  */
 public final class HarnessConfig {
 
@@ -42,7 +48,10 @@ public final class HarnessConfig {
 
   InferenceProvider provider;
   InferenceOptions options;
-  TurnPolicy turnPolicy = TurnPolicy.calls(20, 25);
+
+  /** Null if nobody has chosen one. */
+  TurnPolicy turnPolicy;
+
   final List<Tools> tools = new ArrayList<>();
   final List<ToolMethods> methods = new ArrayList<>();
   final List<ApprovalEnricher> enrichers = new ArrayList<>();
@@ -53,10 +62,86 @@ public final class HarnessConfig {
   /** What encrypts what is saved, or null if it is saved as it is written. */
   BoundCodecFactory<? super Saved, byte[]> encryption;
 
-  HarnessConfig() {}
+  /** Null where no feature is to see this. */
+  private final AgentType type;
+
+  /** The settings of an agent's own, which no feature sees. */
+  HarnessConfig() {
+    this.type = null;
+  }
+
+  /**
+   * @param type the agents a feature is to set up
+   */
+  HarnessConfig(AgentType type) {
+    this.type = Objects.requireNonNull(type, "type");
+  }
+
+  /**
+   * The type of the agents this is given to set up, which a feature reads to keep what it saves for
+   * one type apart from what it saves for another.
+   */
+  public AgentType agentType() {
+    return type;
+  }
+
+  /**
+   * What one agent's features set, one after another. Each is given an object of its own, so that
+   * two that set the same thing are told apart from one that sets it over.
+   *
+   * @throws IllegalArgumentException if two of them set the same single value
+   */
+  void apply(List<Customizer<HarnessConfig>> features) {
+    for (var feature : features) {
+      var set = new HarnessConfig(type);
+      feature.customize(set);
+      add(set);
+    }
+  }
+
+  private void add(HarnessConfig feature) {
+    requireOnce(provider, feature.provider, "model");
+    requireOnce(turnPolicy, feature.turnPolicy, "turn policy");
+    requireOnce(history, feature.history, "history");
+    requireOnce(encryption, feature.encryption, "encryption");
+    take(feature);
+    tools.addAll(feature.tools);
+    methods.addAll(feature.methods);
+    enrichers.addAll(feature.enrichers);
+    listeners.addAll(feature.listeners);
+  }
+
+  private void requireOnce(Object already, Object now, String what) {
+    if (already != null && now != null) {
+      throw new IllegalArgumentException(type.value() + ": two features set the " + what);
+    }
+  }
+
+  /** Takes each single value that the other has set, in place of this one's. */
+  void take(HarnessConfig other) {
+    if (other.provider != null) {
+      provider = other.provider;
+      options = other.options;
+    }
+    if (other.turnPolicy != null) {
+      turnPolicy = other.turnPolicy;
+    }
+    // Summaries go with the history they fit.
+    if (other.history != null) {
+      history = other.history;
+      summaries = other.summaries;
+    }
+    if (other.encryption != null) {
+      encryption = other.encryption;
+    }
+  }
+
+  private HarnessConfig(HarnessConfig copied) {
+    this.type = copied.type;
+  }
 
   HarnessConfig copy() {
-    var copy = new HarnessConfig();
+    var copy = new HarnessConfig(this);
     copy.provider = provider;
     copy.options = options;
     copy.turnPolicy = turnPolicy;
@@ -207,6 +292,10 @@ public final class HarnessConfig {
     return history == null ? HistoryContributor.capped(DEFAULT_CAP) : history;
   }
 
+  TurnPolicy chosenTurnPolicy() {
+    return turnPolicy == null ? TurnPolicy.calls(20, 25) : turnPolicy;
+  }
+
   /**
    * How long a turn may go on. Unless told otherwise, the model must answer after 20 calls and the
    * turn fails after 25.
@@ -233,8 +322,10 @@ public final class HarnessConfig {
    * use a listener that writes to a store all the servers share, such as an Odyssey stream.
    *
    * <p>What a subagent does is also heard by the listeners of the agent that called it, wrapped in
-   * a {@link TurnEvent.SubagentEvent}. Only the listeners given on that agent's own builder hear it
-   * that way, because those given here hear the subagent itself.
+   * a {@link TurnEvent.SubagentEvent}. The listeners that are on that agent alone hear it that way:
+   * those given on its builder and those of a feature given there. Those of a feature of the
+   * factory do not, because each agent has them and hears itself. A listener that is on both the
+   * agent and its subagent hears each event once, from the subagent itself.
    *
    * <p>A harness tells its listeners on a thread of its own, one event after another, so a slow
    * listener delays those behind it and never an agent. {@link TurnListener#async()} gives a

@@ -66,6 +66,7 @@ final class BuilderSteps {
     final List<Subagent> subagents = new ArrayList<>();
     final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
     final List<TurnListener> listeners = new ArrayList<>();
+    final List<Customizer<HarnessConfig>> features = new ArrayList<>();
     BiConsumer<I, InputContext<F>> factsFromInput;
     KnowledgeRenderer<F> knowledgeRenderer;
 
@@ -83,18 +84,49 @@ final class BuilderSteps {
      */
     Chosen<I, F> copy() {
       var copy = new Chosen<I, F>(shared.copy());
-      copy.instructions = instructions;
-      copy.renderer = renderer;
-      copy.backlogPolicy = backlogPolicy;
-      copy.whenTurnEnds = whenTurnEnds;
-      copy.tools.addAll(tools);
-      copy.methods.addAll(methods);
-      copy.subagents.addAll(subagents);
-      copy.enrichers.addAll(enrichers);
-      copy.listeners.addAll(listeners);
-      copy.factsFromInput = factsFromInput;
-      copy.knowledgeRenderer = knowledgeRenderer;
+      copy.own(this);
+      copy.features.addAll(features);
       return copy;
+    }
+
+    /**
+     * A copy with the features applied, those of every agent first, and what was chosen here over
+     * them. The listeners of every agent's features stay with those of every agent, and those of
+     * this agent's features join this one's.
+     *
+     * @throws IllegalArgumentException if two features set the same single value
+     */
+    Chosen<I, F> featured(AgentType type, List<Customizer<HarnessConfig>> everyAgents) {
+      var set = new HarnessConfig(type);
+      set.apply(everyAgents);
+      int heardByEach = set.listeners.size();
+      set.apply(features);
+      var ofThisOne = set.listeners.subList(heardByEach, set.listeners.size());
+      var featured = new Chosen<I, F>(set);
+      featured.listeners.addAll(ofThisOne);
+      ofThisOne.clear();
+      set.take(shared);
+      set.tools.addAll(shared.tools);
+      set.methods.addAll(shared.methods);
+      set.enrichers.addAll(shared.enrichers);
+      set.listeners.addAll(shared.listeners);
+      featured.own(this);
+      return featured;
+    }
+
+    /** Takes what is typed to this agent's inputs and facts, after what its features added. */
+    private void own(Chosen<I, F> chosen) {
+      instructions = chosen.instructions;
+      renderer = chosen.renderer;
+      backlogPolicy = chosen.backlogPolicy;
+      whenTurnEnds = chosen.whenTurnEnds;
+      tools.addAll(chosen.tools);
+      methods.addAll(chosen.methods);
+      subagents.addAll(chosen.subagents);
+      enrichers.addAll(chosen.enrichers);
+      listeners.addAll(chosen.listeners);
+      factsFromInput = chosen.factsFromInput;
+      knowledgeRenderer = chosen.knowledgeRenderer;
     }
 
     /** Every source of tools and how its calls are handled, those of every agent first. */
@@ -217,6 +249,11 @@ final class BuilderSteps {
 
     Chosen<I, F> turnPolicy(TurnPolicy policy) {
       shared.turnPolicy(policy);
+      return this;
+    }
+
+    Chosen<I, F> feature(Customizer<HarnessConfig> feature) {
+      features.add(Objects.requireNonNull(feature, "feature"));
       return this;
     }
 
@@ -375,6 +412,12 @@ final class BuilderSteps {
     @Override
     public HarnessBuilder.Settings<I, F> turnPolicy(TurnPolicy policy) {
       chosen.turnPolicy(policy);
+      return this;
+    }
+
+    @Override
+    public HarnessBuilder.Settings<I, F> feature(Customizer<HarnessConfig> feature) {
+      chosen.feature(feature);
       return this;
     }
 

@@ -180,7 +180,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                     transactions))
             .decider(
                 new PawlCore(
-                    config.shared.turnPolicy,
+                    config.shared.chosenTurnPolicy(),
                     timing.retryPauses(),
                     new Reports(config.shared.summaries != null)))
             .build();

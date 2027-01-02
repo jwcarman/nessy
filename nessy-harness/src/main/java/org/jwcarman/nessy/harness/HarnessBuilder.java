@@ -213,6 +213,14 @@ public interface HarnessBuilder {
     Settings<I, F> encryption(BoundCodecFactory<? super Saved, byte[]> encryption);
 
     /**
+     * Gives this agent what a feature sets up: everything one optional module needs, such as {@code
+     * SummarizedHistory.feature()}. As {@link HarnessFactory#feature} says, which gives it to every
+     * agent. A listener of a feature given here hears this agent's subagents, as {@link
+     * HarnessConfig#listener} explains.
+     */
+    Settings<I, F> feature(Customizer<HarnessConfig> feature);
+
+    /**
      * Called when a turn is over. It may be called twice for one turn, and is called again if it
      * throws.
      */
@@ -315,7 +323,8 @@ public interface HarnessBuilder {
      *     {@link ToolContext} of other facts than the agents have, if this factory already has a
      *     harness of the name, if a subagent among the tools was not made by this factory, if what
      *     a subagent is asked or answers cannot be described, if the facts are not a sealed family
-     *     of records, or if the name ends in {@code " after turns"} or {@code " deliveries"}
+     *     of records, if two features set the same single value, or if the name ends in {@code "
+     *     after turns"} or {@code " deliveries"}
      * @throws IllegalStateException if the factory is closed, or if agents of this name were of
      *     another kind and outcomes are still owed. Nothing is started then.
      */
