@@ -37,6 +37,9 @@ import org.jwcarman.varve.Turn;
  * says otherwise. Out of time is an {@link AssertionError} that says what the agent was doing: its
  * activity, how many inputs wait, and the names of the tools that wait for approval.
  *
+ * <p>No work is done until the factory is started. Until then an agent that was told something
+ * looks as if it is working.
+ *
  * <p>An input told in a transaction that has not committed is not worked on, so a test must not be
  * {@code @Transactional}.
  *

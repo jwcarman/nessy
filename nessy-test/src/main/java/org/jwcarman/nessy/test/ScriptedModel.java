@@ -90,7 +90,8 @@ public final class ScriptedModel implements InferenceProvider {
 
   /**
    * A model that does what the model the function returns would do, for one that differs by input,
-   * or that fails once and then works. This model is the one that {@link #shown()} is asked of.
+   * or that throws once, which the harness tries again, and then works. This model is the one that
+   * {@link #shown()} is asked of.
    */
   public static ScriptedModel of(Function<InferenceContext, ScriptedModel> choice) {
     Objects.requireNonNull(choice, "choice");

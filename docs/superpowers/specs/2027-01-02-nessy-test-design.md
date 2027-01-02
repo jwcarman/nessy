@@ -86,7 +86,7 @@ After `calls` comes `thenCalls`, `thenAnswers`, `thenRefuses` or `thenFails`. On
   tested too.
 - `shown()` is every `InferenceContext` it was given, in order, to check what a prompt came to. One model shared by
   several tests has those of all of them.
-- `of` is for a model that differs by input, or that fails once and then works:
+- `of` is for a model that differs by input, or that throws once, which the harness tries again, and then works:
 
 ```java
 ScriptedModel.of(context -> asksForMoney(context)

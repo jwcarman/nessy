@@ -27,6 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -380,6 +381,22 @@ class TestAgentTest {
       assertThatThrownBy(agent::awaitAnswer)
           .isInstanceOf(AssertionError.class)
           .hasMessageContaining("refused");
+    }
+
+    @Test
+    void are_answered_when_the_model_throws_once_and_then_works() {
+      var thrown = new AtomicBoolean();
+      var model =
+          ScriptedModel.of(_ -> {
+            if (thrown.compareAndSet(false, true)) {
+              throw new IllegalStateException("down");
+            }
+            return ScriptedModel.answers("Noted.");
+          });
+      harness(model).tell(id, "a note");
+
+      assertThat(agent.awaitAnswer()).isEqualTo("Noted.");
+      assertThat(model.shown()).hasSize(2);
     }
 
     @Test

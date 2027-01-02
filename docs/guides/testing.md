@@ -19,11 +19,32 @@ for one agent and answers its approvals.
 The version comes from `nessy-bom`. `nessy-test` brings no test framework and no assertion library.
 
 Agents are kept in PostgreSQL, so a test needs a database. The tests on this page make one with
-[Mimeo](https://github.com/jwcarman/mimeo) (`org.jwcarman.mimeo:mimeo`), which needs Docker. They
-name the database image in `src/test/resources/mimeo.properties`:
+[Mimeo](https://github.com/jwcarman/mimeo), which needs Docker:
+
+```xml
+<dependency>
+  <groupId>org.jwcarman.mimeo</groupId>
+  <artifactId>mimeo</artifactId>
+  <version>0.1.0</version>
+  <scope>test</scope>
+</dependency>
+```
+
+They name the database image in `src/test/resources/mimeo.properties`:
 
 ```properties
 mimeo.postgres.image=postgres:18-alpine
+```
+
+The application below also uses `nessy-harness`, `spring-boot-starter-jdbc` and the PostgreSQL
+driver, and its tests use `spring-boot-starter-test`. It is compiled with `-parameters`, because a
+tool method names each argument by its parameter.
+
+Nessy makes its own tables. If your application has no Liquibase changelog of its own, say so in
+`application.properties`, or Spring Boot looks for one and does not start:
+
+```properties
+spring.liquibase.enabled=false
 ```
 
 ## A test
@@ -148,7 +169,8 @@ typed answer, give the answer's JSON to `answers` or `thenAnswers`.
 
 ## Without Spring
 
-`TestAgent` needs only the factory. The tests below share this setup, which gives each test a new
+`TestAgent` needs only the factory, which has to be started: until then no work is done, and an agent
+that was told something looks as if it is working. The tests below share this setup, which gives each test a new
 database:
 
 ```java
@@ -317,5 +339,5 @@ activity, how many inputs wait, and the names of the tools that wait for approva
 
 ## Where next
 
-- [The Harness](harness.md), the rest of a harness's configuration
+- [The README](https://github.com/jwcarman/nessy#readme), the rest of a harness's configuration
 - [Structured Output](structured-output.md), typed answers
