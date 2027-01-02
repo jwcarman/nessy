@@ -85,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`TurnListener`** hears the events of a turn as it runs, subagents included.
 - **Features.** A `Customizer<HarnessConfig>` gives one harness, or every one, what a module needs.
 - **`state`, `memory` and `ambient`** add named sections to what the model is shown.
+- **The model is told what the tools of a refused turn did.** The turn is still left out, and a state
+  section named `refused-turns` names its tool calls and whether each succeeded, failed, was denied
+  or has no result. The name is the harness's own in state.
 - **`encryption(..)`** encrypts what is saved, each value bound to its place, which `Saved` names.
 - **A history you can choose.** `HistoryContributor` picks the turns shown and
   `SummariesContributor` says what is told of the others. The default is

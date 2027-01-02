@@ -401,6 +401,12 @@ config.instructions("Keep notes on what the user tells you.");     // a feature
   fixed when the harness is built.
 - Facts are shown as they are today, next to these. Summaries and history are set with `history(..)`.
 
+A refused turn is left out of what the model sees, and what its tools did still stands. A state section named
+`refused-turns`, after `knowledge` and before the application's own state, names the newest 10 tool calls of the
+refused turns before the one under way, oldest first, and how each came out: `succeeded`, `failed`, `denied` or
+`no result`. It says nothing else: no argument, result, input or reason. A name that no vendor takes is left out. It is
+made from the agent's events at the start of a turn, and the name is the harness's own in state.
+
 ## How things are saved
 
 ### Ids

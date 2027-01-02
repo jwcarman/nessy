@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 import org.jwcarman.nessy.api.AgentId;
@@ -80,16 +80,16 @@ final class Strata {
    *     uses there itself
    */
   static void requireNames(AgentType type, HarnessConfig settings) {
-    requireNames(type, "state", settings.state, Optional.of(AgentKnowledge.KIND));
-    requireNames(type, "memory", settings.memory, Optional.empty());
-    requireNames(type, "ambient", settings.ambient, Optional.of(AgentKnowledge.KIND));
+    requireNames(type, "state", settings.state, Set.of(AgentKnowledge.KIND, RefusedTurns.KIND));
+    requireNames(type, "memory", settings.memory, Set.of());
+    requireNames(type, "ambient", settings.ambient, Set.of(AgentKnowledge.KIND));
   }
 
   private static void requireNames(
-      AgentType type, String stratum, List<Source> sources, Optional<String> own) {
+      AgentType type, String stratum, List<Source> sources, Set<String> own) {
     var names = new HashSet<String>();
     for (Source source : sources) {
-      if (own.filter(source.name()::equals).isPresent()) {
+      if (own.contains(source.name())) {
         throw new IllegalArgumentException(
             type.value() + ": the harness uses the name " + source.name() + " in " + stratum);
       }

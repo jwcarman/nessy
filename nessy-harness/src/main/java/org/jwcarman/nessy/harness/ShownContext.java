@@ -38,12 +38,13 @@ import org.jwcarman.varve.Turn;
  *
  * <p>Within a turn, a later call begins as the earlier one did. What is known is said as of the
  * turn's start, and again after each round that changed it, as of the end of that round. A round
- * lasts until the model asks for the next one.
+ * lasts until the model asks for the next one. The tools of refused turns are said in the state,
+ * after what is known.
  */
 final class ShownContext {
 
   /** The names that a vendor takes. */
-  private static final Pattern NAME = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
+  static final Pattern NAME = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
 
   private static final String GONE = "No longer available";
   private static final Schema ANY_OBJECT = new Schema("{\"type\":\"object\"}");
@@ -73,7 +74,8 @@ final class ShownContext {
         offered(reading, called(past.history(), active)),
         past.summaries(),
         past.history(),
-        reading.asOf(began).stream().toList(),
+        Stream.concat(reading.asOf(began).stream(), RefusedTurns.section(turn, events).stream())
+            .toList(),
         List.of(),
         withWhatChanged(reading, turn, events, active));
   }

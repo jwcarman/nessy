@@ -261,8 +261,8 @@ public final class HarnessConfig {
    * class of what was thrown, and nothing it said.
    *
    * @param name lowercase words joined by hyphens, such as {@code account}. A stratum has each name
-   *     once, and {@code knowledge} is the harness's own in state and ambient: {@code build()}
-   *     refuses anything else.
+   *     once, {@code knowledge} is the harness's own in state and ambient, and {@code
+   *     refused-turns} is its own in state: {@code build()} refuses anything else.
    * @param source must be safe to call from several threads
    * @throws IllegalArgumentException if the name cannot be a section's kind
    */
