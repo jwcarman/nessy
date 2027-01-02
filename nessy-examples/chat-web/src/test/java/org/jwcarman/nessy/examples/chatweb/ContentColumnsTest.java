@@ -67,6 +67,7 @@ class ContentColumnsTest {
           "nessy_fact.agent_type",
           "nessy_note.agent_type",
           "nessy_plan_task.agent_type",
+          "nessy_agent_turn.agent_type",
           // The agent's id, which the notes and the plan are kept by.
           "nessy_note.agent_id",
           "nessy_plan_task.agent_id",
@@ -85,7 +86,18 @@ class ContentColumnsTest {
           "nessy_fact.call_id",
           "nessy_subagent_call.call_id",
           // The model that wrote a summary.
-          "nessy_summary.model");
+          "nessy_summary.model",
+          // The known-trajectory key: the same type, label and hash the turn row holds.
+          "nessy_known_trajectory.agent_type",
+          "nessy_known_trajectory.label",
+          "nessy_known_trajectory.trajectory_hash",
+          // A turn's outcome is one fixed word, and its trajectory hash is hex a query matches on.
+          "nessy_agent_turn.outcome",
+          "nessy_agent_turn.trajectory_hash",
+          // Tool names and outcome words: the trajectory's structure, not content.
+          "nessy_agent_turn.trajectory",
+          // The task label: a category by contract, not content.
+          "nessy_agent_turn.label");
 
   @Autowired private DataSource dataSource;
 

@@ -119,7 +119,8 @@ class AgentTasksTest {
             new Backlog(nothing, Codecs.plain(TYPE)),
             new Contents(nothing, Codecs.plain(TYPE), transactions(nothing)),
             new ApprovalTasks(approvals, Codecs.plain(TYPE), transactions(approvals)),
-            owed),
+            owed,
+            new TurnRows(nothing, TYPE, transactions(nothing))),
         AgentKnowledge.of(config, null, bindings, nothing, Codecs.plain(TYPE)),
         new SubagentCalls(
             approvals,
@@ -225,10 +226,41 @@ class AgentTasksTest {
     assertThat(approve.attemptTimeout()).isEqualTo(timing.attempt());
     assertThat(approve.totalTimeout()).isEqualTo(timing.approvalPatience());
 
-    for (var work : List.of(new AgentTask.DeliverOutcome(Stories.TURN), new AgentTask.TakeNext())) {
+    for (var work :
+        List.of(
+            new AgentTask.DeliverOutcome(Stories.TURN),
+            new AgentTask.RecordTurn(Stories.TURN),
+            new AgentTask.TakeNext())) {
       assertThat(tasks.policyFor(work).totalTimeout()).isEqualTo(Duration.ofDays(365));
       assertThat(tasks.policyFor(work).maxAttempts()).isGreaterThan(10_000);
     }
+  }
+
+  @Test
+  void a_row_that_is_given_up_on_is_logged_as_an_error_that_names_the_turn() {
+    var tasks = tasksOf(AgentState.idle(Seq.NONE));
+    var task = new AgentTask.RecordTurn(Stories.TURN);
+    var logger = (Logger) LoggerFactory.getLogger(AgentTasks.class);
+    var logged = new ListAppender<ILoggingEvent>();
+    logged.start();
+    logger.addAppender(logged);
+
+    Optional<AgentCommand> command;
+    try {
+      command = tasks.onAbandoned(new AbandonedTask.Lost<>(task), context());
+    } finally {
+      logger.detachAppender(logged);
+    }
+
+    assertThat(command).isEmpty();
+    assertThat(logged.list)
+        .singleElement()
+        .satisfies(event -> {
+          assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+          assertThat(event.getFormattedMessage())
+              .startsWith("clerk/00000000-0000-0000-0000-000000000009: ")
+              .contains("gave up saving the row of turn 1");
+        });
   }
 
   @Test

@@ -393,7 +393,12 @@ public final class HarnessFactory implements AutoCloseable {
             bindings,
             timing,
             pawl,
-            new Tables(backlog, contents, new ApprovalTasks(jdbc, codecs, transactions), owed),
+            new Tables(
+                backlog,
+                contents,
+                new ApprovalTasks(jdbc, codecs, transactions),
+                owed,
+                new TurnRows(jdbc, type, transactions)),
             AgentKnowledge.of(config, family, bindings, jdbc, codecs),
             transactions,
             states -> new SubagentCalls(jdbc, type, transactions, backlog, agentsAsTools, states),

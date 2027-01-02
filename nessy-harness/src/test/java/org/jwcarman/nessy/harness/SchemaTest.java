@@ -30,6 +30,19 @@ class SchemaTest {
   private final JdbcClient database = JdbcClient.create(Harnesses.dataSource());
 
   @Test
+  void turns_are_indexed_by_the_path_they_took() {
+    var index =
+        database
+            .sql(
+                "SELECT indexdef FROM pg_indexes"
+                    + " WHERE indexname = 'ix_nessy_agent_turn_trajectory'")
+            .query(String.class)
+            .single();
+
+    assertThat(index).contains("(agent_type, trajectory_version, trajectory_hash)");
+  }
+
+  @Test
   void no_table_makes_its_own_ids() {
     var tables =
         database
@@ -38,7 +51,13 @@ class SchemaTest {
                     + " WHERE table_schema = 'public' AND table_name LIKE 'nessy\\_%'")
             .query(String.class)
             .list();
-    assertThat(tables).contains("nessy_backlog", "nessy_fact", "nessy_owed");
+    assertThat(tables)
+        .contains(
+            "nessy_backlog",
+            "nessy_fact",
+            "nessy_owed",
+            "nessy_agent_turn",
+            "nessy_known_trajectory");
 
     var numbered =
         database

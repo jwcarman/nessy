@@ -70,6 +70,7 @@ class PawlCoreTest {
   private static final AgentTask INFER = new AgentTask.Perform(new AgentEffect.Infer(TURN));
   private static final AgentTask NEXT = new AgentTask.TakeNext();
   private static final AgentTask DELIVER = new AgentTask.DeliverOutcome(TURN);
+  private static final AgentTask RECORD = new AgentTask.RecordTurn(TURN);
 
   /** Performs every task by leaving it waiting for a reply, and notes which it was given. */
   private static final class Waiting implements TaskHandler<AgentTask, AgentCommand> {
@@ -224,7 +225,7 @@ class PawlCoreTest {
           .expectEvents(
               new AgentEvent.InferenceAnswered(
                   Seq.of(6), TURN, ANSWER, false, USAGE, Optional.empty()))
-          .expectTasks(DELIVER, NEXT);
+          .expectTasks(DELIVER, NEXT, RECORD);
     }
 
     @Test
@@ -314,7 +315,7 @@ class PawlCoreTest {
           .command(command)
           .then()
           .expectEvents(ending)
-          .expectTasks(INFER, DELIVER, NEXT)
+          .expectTasks(INFER, DELIVER, NEXT, RECORD)
           .expectState(after(inferring(), ending));
     }
 
@@ -372,7 +373,7 @@ class PawlCoreTest {
           .reply(Stories.deny(READ))
           .then()
           .expectEvents(deniedRead, stopped)
-          .expectTasks(DELIVER, NEXT)
+          .expectTasks(DELIVER, NEXT, RECORD)
           .expectState(after(inferring(), Stories.requested(), denied(3), deniedRead, stopped));
     }
   }
@@ -387,7 +388,7 @@ class PawlCoreTest {
 
       assertThat(decision.tasks())
           .extracting(Decision.Planned::task)
-          .containsExactly(DELIVER, NEXT);
+          .containsExactly(DELIVER, NEXT, RECORD);
     }
 
     private void delivers(AgentCommand ending) {
@@ -439,8 +440,9 @@ class PawlCoreTest {
     }
 
     private static void works(TurnPolicy policy, AgentState state, AgentCommand ending) {
-      assertThat(planned(policy, SUMMARIZED, state, ending)).containsExactly(DELIVER, NEXT, AFTER);
-      assertThat(planned(policy, false, state, ending)).containsExactly(DELIVER, NEXT);
+      assertThat(planned(policy, SUMMARIZED, state, ending))
+          .containsExactly(DELIVER, NEXT, RECORD, AFTER);
+      assertThat(planned(policy, false, state, ending)).containsExactly(DELIVER, NEXT, RECORD);
     }
 
     private static void works(AgentCommand ending) {

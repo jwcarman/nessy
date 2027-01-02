@@ -72,8 +72,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
- * calls, delivers outcomes and tells the listeners. Nothing it logs at INFO or above holds
- * arguments, content, results or a vendor's words.
+ * calls, delivers outcomes, saves the rows of turns and tells the listeners. Nothing it logs at
+ * INFO or above holds arguments, content, results or a vendor's words.
  */
 final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
@@ -105,6 +105,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final CallRecords records;
   private final Past past;
   private final ApprovalTasks approvals;
+  private final TurnRows rows;
   private final Consumer<AgentId> takeNext;
   private final Agents.Completion completion;
   private final AgentKnowledge<?, ?> knowledge;
@@ -146,6 +147,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             records,
             Objects.requireNonNull(transactions.getTransactionManager()));
     this.approvals = tables.approvals();
+    this.rows = tables.turns();
     this.takeNext = agents.takeNext();
     this.turnEnded = agents.turnEnded();
     this.deliverOutcome = agents.deliverOutcome();
@@ -162,7 +164,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   public TaskPolicy policyFor(AgentTask task) {
     return switch (task) {
       case AgentTask.Perform(var effect) -> policyFor(effect);
-      case AgentTask.TakeNext _, AgentTask.DeliverOutcome _, AgentTask.AfterTurn _ ->
+      case AgentTask.TakeNext _,
+          AgentTask.DeliverOutcome _,
+          AgentTask.AfterTurn _,
+          AgentTask.RecordTurn _ ->
           untilDone(timing);
     };
   }
@@ -262,6 +267,10 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
         turnEnded.accept(agentId);
         yield TaskOutcome.done();
       }
+      case AgentTask.RecordTurn(var turn) -> {
+        rows.save(agentId, EndedTurn.of(history.apply(agentId), turn));
+        yield TaskOutcome.done();
+      }
     };
   }
 
@@ -332,6 +341,15 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                       + " end will say so: {}",
                   type.value(),
                   agentId.value(),
+                  why(abandoned));
+              yield Optional.empty();
+            }
+            case AgentTask.RecordTurn(var turn) -> {
+              LOG.error(
+                  "{}/{}: gave up saving the row of turn {}: {}",
+                  type.value(),
+                  agentId.value(),
+                  turn.value(),
                   why(abandoned));
               yield Optional.empty();
             }

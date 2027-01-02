@@ -26,7 +26,8 @@ import org.jwcarman.nessy.backend.effect.AgentEffect;
   @JsonSubTypes.Type(value = AgentTask.Perform.class, name = "perform"),
   @JsonSubTypes.Type(value = AgentTask.TakeNext.class, name = "take-next"),
   @JsonSubTypes.Type(value = AgentTask.DeliverOutcome.class, name = "deliver-outcome"),
-  @JsonSubTypes.Type(value = AgentTask.AfterTurn.class, name = "after-turn")
+  @JsonSubTypes.Type(value = AgentTask.AfterTurn.class, name = "after-turn"),
+  @JsonSubTypes.Type(value = AgentTask.RecordTurn.class, name = "record-turn")
 })
 sealed interface AgentTask {
 
@@ -41,4 +42,7 @@ sealed interface AgentTask {
 
   /** Give the summaries contributor its chance to work, now that a turn is over. */
   record AfterTurn() implements AgentTask {}
+
+  /** Save the row of a turn that is over. */
+  record RecordTurn(TurnId turn) implements AgentTask {}
 }

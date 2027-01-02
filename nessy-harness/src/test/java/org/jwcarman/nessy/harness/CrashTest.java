@@ -192,6 +192,26 @@ class CrashTest {
     }
 
     @Test
+    void after_a_turn_ended_but_before_its_row_was_saved_the_next_server_saves_it() {
+      kill(During.BEFORE_THE_DELIVERY);
+      assertThat(turnRows()).isZero();
+
+      var outcomes = deliveries();
+
+      outcomes.of(DoomedAgent.ASKER);
+      await().atMost(LIMIT).until(() -> turnRows() == 1);
+      assertThat(model.shown).isEmpty();
+    }
+
+    private int turnRows() {
+      return JdbcClient.create(Harnesses.dataSource())
+          .sql("SELECT count(*) FROM nessy_agent_turn WHERE agent_id = ?")
+          .param(agent.value())
+          .query(Integer.class)
+          .single();
+    }
+
+    @Test
     void once_its_outcome_was_handed_over_and_before_the_handler_ran_it_is_delivered_once() {
       var output = kill(During.AFTER_THE_HAND_OVER);
       assertThat(output.lines()).noneMatch(line -> line.startsWith(DoomedAgent.KEY));

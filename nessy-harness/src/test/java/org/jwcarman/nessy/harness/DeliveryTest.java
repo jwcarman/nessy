@@ -1019,6 +1019,63 @@ class DeliveryTest {
     assertThat(outcomes.all).hasSize(1);
   }
 
+  /** The row is saved by a task of its own, which nothing waits for. */
+  @Test
+  void a_row_that_cannot_be_saved_holds_up_neither_the_outcome_nor_the_next_input() {
+    var refused = new AtomicInteger();
+    var source = refusingRows(refused);
+    var factory = keep(HarnessFactory.of(source, new DataSourceTransactionManager(source), QUICK));
+    factory.start();
+    var harness = asked(factory, outcomes);
+
+    var first = ask(harness, agent, "one");
+    var second = ask(harness, agent, "two");
+
+    assertThat(outcomes.of(first)).isInstanceOf(AskOutcome.Answered.class);
+    assertThat(outcomes.of(second)).isInstanceOf(AskOutcome.Answered.class);
+    // Tried for both turns, and tried again, while both are delivered.
+    await().atMost(LIMIT).until(() -> refused.get() > 2);
+    var database = JdbcClient.create(Harnesses.anotherDataSource());
+    // Neither table: a path is not known until its row is saved.
+    for (String table : List.of("nessy_agent_turn", "nessy_known_trajectory")) {
+      assertThat(
+              database
+                  .sql("SELECT count(*) FROM " + table + " WHERE agent_type = ?")
+                  .param(type.value())
+                  .query(Integer.class)
+                  .single())
+          .as(table)
+          .isZero();
+    }
+    assertThat(Harnesses.openTasks(agent)).isPositive();
+  }
+
+  /** The shared database, which will not take the row of a turn. */
+  private static DataSource refusingRows(AtomicInteger refused) {
+    return new DelegatingDataSource(Harnesses.dataSource()) {
+      @Override
+      public Connection getConnection() throws SQLException {
+        var connection = super.getConnection();
+        return (Connection)
+            Proxy.newProxyInstance(
+                Connection.class.getClassLoader(),
+                new Class<?>[] {Connection.class},
+                (self, method, args) -> {
+                  if (method.getName().equals("prepareStatement")
+                      && ((String) args[0]).contains("INSERT INTO nessy_agent_turn")) {
+                    refused.incrementAndGet();
+                    throw new SQLException("no room");
+                  }
+                  try {
+                    return method.invoke(connection, args);
+                  } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                  }
+                });
+      }
+    };
+  }
+
   private static InputRenderer<String> text() {
     return input -> List.of(new Block.Text(input));
   }

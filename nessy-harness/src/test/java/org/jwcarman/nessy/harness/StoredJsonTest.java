@@ -206,6 +206,7 @@ class StoredJsonTest {
     tasks.add(new AgentTask.TakeNext());
     tasks.add(new AgentTask.DeliverOutcome(TURN));
     tasks.add(new AgentTask.AfterTurn());
+    tasks.add(new AgentTask.RecordTurn(TURN));
     return tasks;
   }
 
@@ -281,6 +282,17 @@ class StoredJsonTest {
       var saved = StoredJson.CODECS.create(AgentTask.class).encode(new AgentTask.AfterTurn());
 
       assertThat(new String(saved, UTF_8)).isEqualTo("{\"type\":\"after-turn\"}");
+    }
+
+    @Test
+    void saves_the_row_of_a_turn_under_its_name() {
+      var codec = StoredJson.CODECS.create(AgentTask.class);
+      var task = new AgentTask.RecordTurn(TURN);
+
+      var saved = codec.encode(task);
+
+      assertThat(new String(saved, UTF_8)).startsWith("{\"type\":\"record-turn\"");
+      assertThat(codec.decode(saved)).isEqualTo(task);
     }
 
     @Test

@@ -467,6 +467,34 @@ class EncryptionTest {
   }
 
   @Test
+  void a_row_holds_nothing_that_was_said() {
+    start(ONE_KEY, ONE_KEY);
+    askTwiceAndWait();
+    tellTwice();
+    approveBoth();
+    letTheToldFinish();
+
+    // Two turns each of the parent, its subagent and the told agent.
+    await().atMost(LIMIT).until(() -> rowsOfTurns().size() == 6);
+
+    var rows = rowsOfTurns();
+    assertThat(rows).isNotEmpty();
+    assertThat(rows).noneMatch(row -> row.contains(marker));
+    // The names of tools are there to be read.
+    assertThat(rows).anyMatch(row -> row.contains("look_up"));
+  }
+
+  /** Every row of a turn and of a known path, of these agents, as text. */
+  private List<String> rowsOfTurns() {
+    var jdbc = JdbcClient.create(Harnesses.dataSource());
+    var types = List.of(parentType.value(), childType.value(), toldType.value());
+    return jdbc.sql("SELECT t::text FROM nessy_agent_turn t WHERE t.agent_type IN (:types)")
+        .param("types", types)
+        .query(String.class)
+        .list();
+  }
+
+  @Test
   void a_parent_and_its_subagent_can_have_different_ones() {
     start(ONE_KEY, ANOTHER_KEY);
     go.countDown();
@@ -784,6 +812,7 @@ class EncryptionTest {
             "TakeNext",
             "DeliverOutcome",
             "AfterTurn",
+            "RecordTurn",
             "HandedOver",
             "Finished",
             "TurnEnded",

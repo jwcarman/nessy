@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright © 2026 James Carman
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!--
+    One row per completed turn: its trajectory (the versioned digest of which tools ran in which
+    rounds with which outcomes, and how the turn ended) and the counts a question about behaviour
+    asks first. A task of its own, planned when the turn ends and tried until it is done, works the
+    row out from the turn's saved events. turn_id is the seq of TurnStarted and ending_seq the seq
+    of the ending event: between them, inclusive, is the turn's slice of events, and re-folding that
+    slice reproduces trajectory_hash. The hash is 64 lowercase hex characters, readable in a query.
+    trajectory is the same behaviour as JSON (rounds of {tool, outcome}, then the outcome), stored
+    plain because tool names are not content: what a query reads, where the hash only compares.
+    label is the task label, a category never content, stored plain and outside the hash.
+    novel says whether this turn was the first of its agent type and label to take its trajectory,
+    as decided by nessy_known_trajectory in the same transaction.
+  -->
+  <changeSet id="nessy-harness-create-nessy_agent_turn" author="nessy">
+    <createTable tableName="nessy_agent_turn">
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_agent_turn" nullable="false"/>
+      </column>
+      <column name="agent_id" type="UUID">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_agent_turn" nullable="false"/>
+      </column>
+      <column name="turn_id" type="BIGINT">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_agent_turn" nullable="false"/>
+      </column>
+      <column name="ending_seq" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="arrived_at" type="TIMESTAMP WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+      <column name="started_at" type="TIMESTAMP WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+      <column name="ended_at" type="TIMESTAMP WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+      <column name="trajectory_version" type="SMALLINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="trajectory_hash" type="CHAR(64)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="trajectory" type="JSONB">
+        <constraints nullable="false"/>
+      </column>
+      <column name="label" type="VARCHAR(256)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="novel" type="BOOLEAN">
+        <constraints nullable="false"/>
+      </column>
+      <column name="outcome" type="VARCHAR(16)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="round_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+      <column name="tool_call_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+      <column name="tool_success_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+      <column name="tool_failure_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+      <column name="tool_denied_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+      <column name="inference_call_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+      <column name="inference_retry_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <!-- Which turns, of one agent type, followed one trajectory: the question every analysis starts from. -->
+    <createIndex indexName="ix_nessy_agent_turn_trajectory" tableName="nessy_agent_turn">
+      <column name="agent_type"/>
+      <column name="trajectory_version"/>
+      <column name="trajectory_hash"/>
+    </createIndex>
+  </changeSet>
+
+  <!--
+    Every trajectory ever seen, once: the first time an agent type, doing one kind of work (label),
+    ended a turn on this path under this encoding version. Written by the task that writes the turn
+    row, in the same transaction, by INSERT ... ON CONFLICT DO NOTHING: the insert that stores a row
+    is the turn that was novel. Deliberately not owned by any agent and not removed with one, so
+    that a path stays known after the turns that walked it are gone. No count and no last_seen, on
+    purpose: a DO UPDATE would lock the row of every common path under every concurrent turn's
+    commit.
+  -->
+  <changeSet id="nessy-harness-create-nessy_known_trajectory" author="nessy">
+    <createTable tableName="nessy_known_trajectory">
+      <column name="agent_type" type="VARCHAR(64)">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_known_trajectory" nullable="false"/>
+      </column>
+      <column name="label" type="VARCHAR(256)">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_known_trajectory" nullable="false"/>
+      </column>
+      <column name="trajectory_version" type="SMALLINT">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_known_trajectory" nullable="false"/>
+      </column>
+      <column name="trajectory_hash" type="CHAR(64)">
+        <constraints primaryKey="true" primaryKeyName="pk_nessy_known_trajectory" nullable="false"/>
+      </column>
+      <column name="first_seen" type="TIMESTAMP WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+
+</databaseChangeLog>
