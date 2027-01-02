@@ -37,9 +37,9 @@ import tools.jackson.databind.node.ObjectNode;
  * the deferral before it, or the failure, and nothing else of the request, because the rest is
  * already in the story.
  *
- * <p><b>{@link #action()} is fixed here, at ask time, and never re-derived.</b> A person must be
- * answering the same sentence that was shown to them, not one recomputed later from arguments whose
- * meaning may have moved, by a stringifier somebody has since edited.
+ * <p><b>{@link #action()} is made once, when the model asks for the call, and saved with it.</b> It
+ * is never worked out again, so that what a person read is what is on record, even if the code that
+ * wrote it has changed since.
  *
  * <p><b>A carrier, not a value.</b> The engine builds the approval request; {@link
  * ApprovalEnricher}s add to it. {@link #evidence(String, JsonNode)} writes onto this request in
@@ -71,7 +71,9 @@ import tools.jackson.databind.node.ObjectNode;
  * @param toolName what the model asked for
  * @param arguments what it asked for, as the model wrote it -- unparsed, and shown rather than
  *     trusted
- * @param action what will actually happen if this is approved, in words a person can consent to
+ * @param action what will happen if this is approved, in words a person can consent to: the line
+ *     that the tool's {@code describeAction} setting wrote when the model asked for the call, or,
+ *     for a tool without one, the tool's name and its arguments
  * @param askedAt when the approver was asked, for dwell time on an approvals page: on the request
  *     the approver is handed, the instant it was asked on this attempt; on one rebuilt from stored
  *     values by {@link org.jwcarman.nessy.api.AgentWork}, when the deferral was recorded

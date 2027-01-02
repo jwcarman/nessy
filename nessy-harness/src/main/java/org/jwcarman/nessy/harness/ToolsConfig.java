@@ -19,10 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import org.jwcarman.nessy.api.tool.ApprovalEnricher;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.ToolDescriptor;
+import tools.jackson.databind.JsonNode;
 
 /**
  * How the tools of one call to {@code tool}, {@code toolSource} or {@code toolMethods} are used,
@@ -35,6 +37,7 @@ public final class ToolsConfig<F> {
   final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
   Optional<BiPredicate<ToolDescriptor, AgentContext<F>>> offered = Optional.empty();
   Optional<TaskPolicy> taskPolicy = Optional.empty();
+  Optional<BiFunction<ToolDescriptor, JsonNode, String>> description = Optional.empty();
 
   ToolsConfig() {}
 
@@ -54,6 +57,28 @@ public final class ToolsConfig<F> {
    */
   public ToolsConfig<F> offerWhen(BiPredicate<ToolDescriptor, AgentContext<F>> offered) {
     this.offered = Optional.of(Objects.requireNonNull(offered, "offered"));
+    return this;
+  }
+
+  /**
+   * Writes the line that a person reads before approving a call of these tools, {@code
+   * ApprovalRequest.action()}. It is given the tool's descriptor and the call's arguments:
+   *
+   * <pre>{@code
+   * .describeAction((tool, arguments) -> "Send an email to " + arguments.get("to").asString())
+   * }</pre>
+   *
+   * <p>The line is made once, when the model asks for the call, and saved with it. It is made one
+   * line and cut to {@code ToolConfig.LINE_CAP} characters. If nothing is given, or only space, the
+   * line is the tool's name. Without a description the line is the tool's name and its arguments.
+   *
+   * <p>If this throws, or the arguments are not a JSON object, the call is refused and its approver
+   * is not asked, because there is nothing to consent to. So too if it takes more than 10 seconds,
+   * as the model's answer is not saved until it is done. The calls of one answer are described at
+   * the same time, each on a thread of its own. The last one given is used.
+   */
+  public ToolsConfig<F> describeAction(BiFunction<ToolDescriptor, JsonNode, String> description) {
+    this.description = Optional.of(Objects.requireNonNull(description, "description"));
     return this;
   }
 

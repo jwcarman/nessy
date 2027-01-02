@@ -17,17 +17,20 @@ package org.jwcarman.nessy.harness;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.ToolDescriptor;
+import tools.jackson.databind.JsonNode;
 
 /**
  * How one tool is used: who approves its calls, on what evidence, how hard to try them, and when
- * the model is offered it, which is always if nothing says.
+ * the model is offered it, which is always if nothing says; and what says what a call would do.
  */
 record Binding<F>(
     Approver approver,
     List<KnowledgeEnricher<F>> enrichers,
     Optional<TaskPolicy> policy,
-    Optional<BiPredicate<ToolDescriptor, AgentContext<F>>> offered) {}
+    Optional<BiPredicate<ToolDescriptor, AgentContext<F>>> offered,
+    Optional<BiFunction<ToolDescriptor, JsonNode, String>> description) {}

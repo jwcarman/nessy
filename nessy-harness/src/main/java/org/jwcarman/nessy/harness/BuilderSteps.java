@@ -98,7 +98,11 @@ final class BuilderSteps {
                   new Bindings.Offer<>(
                       added.source(),
                       new Binding<F>(
-                          added.approver(), List.of(), added.policy(), Optional.empty())));
+                          added.approver(),
+                          List.of(),
+                          added.policy(),
+                          Optional.empty(),
+                          Optional.empty())));
       return Stream.concat(everyAgents, tools.stream()).toList();
     }
 
@@ -174,7 +178,8 @@ final class BuilderSteps {
                   approver,
                   List.copyOf(settings.enrichers),
                   settings.taskPolicy,
-                  settings.offered)));
+                  settings.offered,
+                  settings.description)));
       return this;
     }
 

@@ -28,6 +28,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
@@ -108,6 +109,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final Agents.Completion completion;
   private final AgentKnowledge<?, ?> knowledge;
   private final ShownContext shownContext;
+  private final ActionLines actionLines;
   private final SubagentCalls subagents;
   private final Audience audience;
   private final Consumer<AgentId> turnEnded;
@@ -150,6 +152,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.knowledge = knowledge;
     this.subagents = subagents;
     this.shownContext = new ShownContext(config.instructions, bindings.descriptors(), knowledge);
+    this.actionLines = new ActionLines(type, bindings, timing.attempt());
   }
 
   @Override
@@ -508,7 +511,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
                 NO_SUBAGENT_ANSWER));
   }
 
-  /** The approver could not be asked, or nobody answered it. */
+  /** The approver could not be asked, nobody answered it, or there was nothing to ask it. */
   private AgentCommand notApproved(
       AgentId agentId, TurnId turn, Seq requestSeq, CallId callId, IdempotencyKey key) {
     var evidence =
@@ -625,15 +628,18 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       InferenceResult.ToolCalls wanted,
       Usage spent,
       Optional<InferenceRequestManifest> record) {
+    var lines = actionLines.of(agentId, wanted.calls());
     var actions =
-        wanted.calls().stream()
-            .map(call ->
-                (ActionRequest)
-                    new ActionRequest.ToolCall(
-                        CallId.of(call.id()),
-                        ToolName.of(call.tool()),
-                        line(call.tool() + "(" + call.arguments() + ")"),
-                        IdempotencyKey.of(UUID.randomUUID())))
+        IntStream.range(0, lines.size())
+            .mapToObj(i -> {
+              var call = wanted.calls().get(i);
+              return (ActionRequest)
+                  new ActionRequest.ToolCall(
+                      CallId.of(call.id()),
+                      ToolName.of(call.tool()),
+                      lines.get(i),
+                      IdempotencyKey.of(UUID.randomUUID()));
+            })
             .toList();
     return new AgentCommand.InferenceOutcome.RequestedActions(
         contents.put(agentId, wanted.content()), actions, spent, record);
@@ -686,6 +692,12 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       return TaskOutcome.tell(missing);
     }
     var asked = find(agentId, effect.requestSeq(), effect.callId());
+    if (asked.action().equals(ActionLines.UNSAID)) {
+      // Nobody is asked: there is nothing to consent to, and a yes would run a call unseen.
+      tellCompleted(agentId, effect.turn(), effect.callId(), effect.toolName(), true);
+      return TaskOutcome.tell(
+          notApproved(agentId, effect.turn(), effect.requestSeq(), effect.callId(), key));
+    }
     Function<ObjectNode, ApprovalRequest> requestWith =
         evidence ->
             new ApprovalRequest(
