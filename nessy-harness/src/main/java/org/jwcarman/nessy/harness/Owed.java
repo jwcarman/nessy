@@ -28,6 +28,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 /** The turns of one kind of agent that owe an outcome, and to whom. */
 final class Owed {
 
+  /** The recipient's bytes follow the turn as they were written down. */
+  private static final byte PLAIN = 0;
+
+  /** They follow it as the backlog saved them, which could not be read then. */
+  private static final byte SEALED = 1;
+
+  private static final int HEAD = Long.BYTES + 1;
+
   private final JdbcClient jdbc;
   private final Codecs codecs;
   private final AgentType type;
@@ -43,8 +51,8 @@ final class Owed {
    *
    * @param input the id of the input the recipient came with
    * @param recipient with its bytes as the backlog saved them. They are saved anew with the turn
-   *     inside them, so that they are no use for another one. If they can never be read they are
-   *     moved as they are, and the outcome then stays owed.
+   *     inside them, so that they are no use for another one. If they cannot be read here they go
+   *     in as they are, to be read when the outcome is delivered.
    * @throws RuntimeException if they cannot be read or saved for the moment
    */
   void add(AgentId agentId, TurnId turn, UUID input, StoredRecipient recipient) {
@@ -60,34 +68,40 @@ final class Owed {
         .update();
   }
 
-  /** The turn and then what was written down, encrypted as one. */
+  /** The turn, a mark that says what follows, and the recipient's bytes, encrypted as one. */
   private byte[] ofTurn(Saved saved, TurnId turn, byte[] sealed) {
-    byte[] written;
+    byte mark = PLAIN;
+    byte[] bytes;
     try {
-      written = codecs.open(saved, sealed);
+      bytes = codecs.open(saved, sealed);
     } catch (RuntimeException e) {
       if (Failures.mayPass(e)) {
         throw e;
       }
-      return sealed;
+      mark = SEALED;
+      bytes = sealed;
     }
     return codecs.seal(
         saved,
-        ByteBuffer.allocate(Long.BYTES + written.length)
+        ByteBuffer.allocate(HEAD + bytes.length)
             .putLong(turn.value())
-            .put(written)
+            .put(mark)
+            .put(bytes)
             .array());
   }
 
   /**
    * @throws IllegalStateException if what is saved for this turn was saved for another
    */
-  private static byte[] writtenFor(TurnId turn, byte[] opened) {
+  private byte[] writtenFor(Saved saved, TurnId turn, byte[] stored) {
+    byte[] opened = codecs.open(saved, stored);
     var buffer = ByteBuffer.wrap(opened);
-    if (opened.length < Long.BYTES || buffer.getLong() != turn.value()) {
+    if (opened.length < HEAD || buffer.getLong() != turn.value()) {
       throw new IllegalStateException("the recipient was not saved for this turn");
     }
-    return Arrays.copyOfRange(opened, Long.BYTES, opened.length);
+    byte mark = buffer.get();
+    var bytes = Arrays.copyOfRange(opened, HEAD, opened.length);
+    return mark == SEALED ? codecs.open(saved, bytes) : bytes;
   }
 
   /** Who is owed the outcome of this turn, with its bytes as they were written down. */
@@ -102,11 +116,10 @@ final class Owed {
             new StoredRecipient(
                 row.getString("recipient_kind"),
                 writtenFor(
+                    new Saved.Recipient(
+                        type.value(), agentId.value(), row.getObject("input_id", UUID.class)),
                     turn,
-                    codecs.open(
-                        new Saved.Recipient(
-                            type.value(), agentId.value(), row.getObject("input_id", UUID.class)),
-                        row.getBytes("recipient")))))
+                    row.getBytes("recipient"))))
         .optional();
   }
 

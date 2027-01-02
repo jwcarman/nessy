@@ -354,9 +354,11 @@ public final class HarnessConfig {
    * can see that the guess is right. Nor is what a listener passes on covered, such as what it puts
    * on a stream.
    *
-   * <p>A value that cannot be read for the moment, as when a key service is down, is tried again.
-   * Changing the encryption makes what was saved before unreadable, unless it can read both. It is
-   * used while an agent is locked, so a key service that is asked every time slows everything down.
+   * <p>A key service that is down fails an attempt as a database that is down does, and the attempt
+   * is made again by the policy of its task, so retries and the caching of keys belong in your key
+   * provider. Changing the encryption makes what was saved before unreadable, unless it can read
+   * both. It is used while an agent is locked, so a key service that is asked every time slows
+   * everything down.
    *
    * @param encryption gives what to encrypt with for one thing that is saved. It must be safe to
    *     share between threads, and the messages of its exceptions may be logged, so should hold no

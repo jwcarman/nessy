@@ -87,7 +87,8 @@ final class SummaryStore {
                 """)
             .params(type.value(), agentId.value())
             .query(SummaryStore::rows);
-    // Decrypted here, with no connection held.
+    // Decrypted once the query is over. Before a model call the harness's transaction is open, so
+    // a connection is held all the same.
     var bodies = TEXT.andThenBound(encryption);
     return new Timeline(
         rows.shown().stream()

@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.crypto.KeyGenerator;
@@ -37,6 +38,8 @@ import org.jwcarman.codec.crypto.EnvelopeCodec;
 import org.jwcarman.codec.crypto.JceDataKeyProvider;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.TurnId;
+import org.jwcarman.nessy.api.Usage;
 import org.jwcarman.nessy.harness.HarnessFactory;
 import org.jwcarman.nessy.harness.PastTurn;
 import org.jwcarman.nessy.harness.Saved;
@@ -226,5 +229,19 @@ class SummaryEncryptionTest {
 
     assertThat(new String(bodies().getFirst(), UTF_8))
         .isEqualTo("\"" + summaries.getFirst() + "\"");
+  }
+
+  @Test
+  void a_fold_of_older_summaries_is_encrypted_for_its_own_row() {
+    var store = new SummaryStore(Database.jdbc(), Database.transactions());
+    var one = new Written(TurnId.of(1), TurnId.of(2), "one " + marker, Usage.unreported());
+    var fold = new Written(TurnId.of(1), TurnId.of(2), "fold " + marker, Usage.unreported());
+
+    store.save(type, agent, KEY, store.read(type, agent, KEY), List.of(one), Optional.of(fold));
+
+    assertThat(store.read(type, agent, KEY).summaries())
+        .extracting(Written::text)
+        .containsExactly("fold " + marker);
+    assertThat(bodies()).hasSize(2).noneMatch(body -> new String(body, UTF_8).contains(marker));
   }
 }

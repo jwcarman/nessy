@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.codec.BoundCodecFactory;
 import org.jwcarman.codec.Codec;
+import org.jwcarman.codec.crypto.DecryptionException;
 import org.jwcarman.codec.crypto.EnvelopeCodec;
 import org.jwcarman.codec.crypto.JceDataKeyProvider;
 import org.jwcarman.codec.crypto.KeyAccessException;
@@ -45,10 +46,8 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Awaited;
 import org.jwcarman.nessy.api.BacklogPolicy;
-import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.varve.Block;
-import org.jwcarman.varve.ToolResult;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** What becomes of an agent when its key service fails, and of bytes that somebody moved. */
@@ -75,12 +74,14 @@ class EncryptionTroubleTest {
     }
   }
 
-  /** A key service that can be down for some things, and that counts what it is asked to read. */
+  /** A key service that can be down for some things, and that notes what it is asked to read. */
   private static final class KeyService implements BoundCodecFactory<Saved, byte[]> {
 
-    final AtomicInteger refused = new AtomicInteger();
     final List<Saved> read = new CopyOnWriteArrayList<>();
     volatile Predicate<Saved> down = saved -> false;
+
+    /** What can never be read, as far as this server knows. */
+    volatile Predicate<Saved> lost = saved -> false;
 
     @Override
     public Codec<byte[]> create(Saved saved) {
@@ -95,6 +96,9 @@ class EncryptionTroubleTest {
         @Override
         public byte[] decode(byte[] bytes) {
           reach(saved);
+          if (lost.test(saved)) {
+            throw new DecryptionException("keyId is not allowed");
+          }
           read.add(saved);
           return real.decode(bytes);
         }
@@ -103,20 +107,8 @@ class EncryptionTroubleTest {
 
     private void reach(Saved saved) {
       if (down.test(saved)) {
-        refused.incrementAndGet();
         throw new KeyAccessException("the key service is down");
       }
-    }
-
-    void failForContent() {
-      down = Saved.Content.class::isInstance;
-    }
-
-    /** Lets it fail for a while, and then brings it back. */
-    void comeBackAfter(Duration outage) {
-      await().atMost(LIMIT).until(() -> refused.get() > 0);
-      await().pollDelay(outage).atMost(LIMIT).until(() -> true);
-      down = saved -> false;
     }
   }
 
@@ -134,90 +126,6 @@ class EncryptionTroubleTest {
   private static String answerOf(AskOutcome<String> outcome) {
     assertThat(outcome).isInstanceOf(AskOutcome.Answered.class);
     return ((AskOutcome.Answered<String>) outcome).value();
-  }
-
-  @Test
-  void a_model_call_is_still_made_when_the_key_service_was_down_for_some_seconds() {
-    var model = new ScriptedModel(context -> Samples.answer("done"));
-    var server = Harnesses.unstartedServer();
-    servers.add(server);
-    var harness =
-        server
-            .factory
-            .harness(type.value())
-            .input(String.class)
-            .instructions("You answer.")
-            .inference(model, OPTIONS)
-            .encryption(keys)
-            .deliver(Harnesses.Ref.class, heard)
-            .build();
-    var asked = Harnesses.ask(harness, agent, "one");
-    keys.failForContent();
-    server.factory.start();
-
-    keys.comeBackAfter(Duration.ofSeconds(6));
-
-    assertThat(answerOf(heard.of(asked))).isEqualTo("done");
-  }
-
-  /** Asks an agent whose only tool is this one, allowed by this approver. */
-  private Harnesses.Ref askWithTool(Approver approver, AtomicInteger runs, Runnable whenRun) {
-    var tool =
-        Harnesses.tool(
-            "pay",
-            call -> {
-              runs.incrementAndGet();
-              whenRun.run();
-              return ToolResult.of(call, "paid");
-            });
-    var model =
-        new ScriptedModel(context -> {
-          var exchanges = context.activeTurn().exchanges();
-          return exchanges.isEmpty()
-              ? Samples.calls(Harnesses.call("c", "pay"))
-              : Samples.answer(exchanges.toString());
-        });
-    var harness =
-        server(Harnesses.QUICK)
-            .factory
-            .harness(type.value())
-            .input(String.class)
-            .instructions("You pay.")
-            .inference(model, OPTIONS)
-            .tool(tool, approver)
-            .encryption(keys)
-            .deliver(Harnesses.Ref.class, heard)
-            .build();
-    return Harnesses.ask(harness, agent, "one");
-  }
-
-  @Test
-  void a_tool_that_could_not_be_reached_for_want_of_a_key_is_run_once_there_is_one() {
-    var runs = new AtomicInteger();
-    var asked =
-        askWithTool(
-            request -> {
-              keys.failForContent();
-              return Awaited.ready(ApprovalResult.approved());
-            },
-            runs,
-            () -> {});
-
-    keys.comeBackAfter(Duration.ofMillis(500));
-
-    assertThat(answerOf(heard.of(asked))).contains("paid");
-    assertThat(runs).hasValue(1);
-  }
-
-  @Test
-  void what_a_tool_returned_is_kept_when_the_key_service_is_down_for_a_moment() {
-    var runs = new AtomicInteger();
-    var asked = askWithTool(Approver.allow(), runs, keys::failForContent);
-
-    keys.comeBackAfter(Duration.ofMillis(500));
-
-    assertThat(answerOf(heard.of(asked))).contains("paid");
-    assertThat(runs).hasValue(1);
   }
 
   @Test
@@ -258,6 +166,41 @@ class EncryptionTroubleTest {
         .update();
 
     assertThat(answerOf(heard.of(asked))).isEqualTo("done");
+  }
+
+  @Test
+  void an_outcome_is_delivered_once_its_recipient_can_be_read_again() {
+    var go = new CountDownLatch(1);
+    var model =
+        new ScriptedModel(context -> {
+          await().atMost(LIMIT).until(() -> go.getCount() == 0);
+          return Samples.answer("done");
+        });
+    var harness = answering(server(Harnesses.QUICK), model);
+    Harnesses.ask(harness, agent, "one");
+    await().atMost(LIMIT).until(() -> model.shown.size() == 1);
+    var two = Harnesses.ask(harness, agent, "two");
+
+    // As on a server that is not yet given the key that another one writes with.
+    keys.lost = Saved.Recipient.class::isInstance;
+    go.countDown();
+    await().atMost(LIMIT).until(() -> model.shown.size() == 2 && owed() == 2);
+    keys.lost = saved -> false;
+
+    assertThat(answerOf(heard.of(two))).isEqualTo("done");
+  }
+
+  private AskHarness<String, String, Harnesses.Ref> answering(
+      Harnesses.Server server, ScriptedModel model) {
+    return server
+        .factory
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .encryption(keys)
+        .deliver(Harnesses.Ref.class, heard)
+        .build();
   }
 
   @Test
