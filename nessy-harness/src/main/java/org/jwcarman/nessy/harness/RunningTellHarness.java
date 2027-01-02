@@ -54,6 +54,7 @@ import org.jwcarman.varve.Block;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.UnexpectedRollbackException;
@@ -228,7 +229,8 @@ final class RunningTellHarness<I> implements TellHarness<I> {
    * Saves an input and feeds the agent, in one transaction.
    *
    * @return null if it was saved; a {@link NotBegun} if nothing was, and the one at the front is to
-   *     be ended first, in a transaction of its own; or what the sender is to be thrown
+   *     be ended first, in a transaction of its own; or what the sender is to be thrown, which of
+   *     an input ahead of theirs says only the class
    */
   private Throwable addAndFeed(AgentId agentId, byte[] written, StoredRecipient recipient) {
     return transactions.execute(status -> {
@@ -255,7 +257,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         // saved. So does the sender behind one that was asked, and anyone who meets an Error.
         if (!ahead || e.failure instanceof Error || e.asked) {
           status.setRollbackOnly();
-          return e.failure;
+          return ahead ? unquoted(e) : e.failure;
         }
         // The one at the front was told, and is not this sender's fault, so theirs is saved
         // behind it.
@@ -265,6 +267,21 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       backlog.releaseSavepoint();
       return null;
     });
+  }
+
+  /**
+   * What a sender is thrown for an input ahead of theirs: its class and nothing it says, which may
+   * quote that input.
+   */
+  private static Throwable unquoted(NotBegun ahead) {
+    var kind = ahead.failure.getClass().getName();
+    if (ahead.failure instanceof Error) {
+      return new Error(kind);
+    }
+    return ahead.unusable
+        ? new IllegalStateException("an input ahead of this one cannot be used: " + kind)
+        : new DataAccessResourceFailureException(
+            "the database failed on an input ahead of this one: " + kind);
   }
 
   /**
@@ -603,7 +620,9 @@ final class RunningTellHarness<I> implements TellHarness<I> {
       // Looked at before the facts are, whose statements would fail and seem to be at fault.
       requireSound(front, status, spoiled);
       facts = knowledge.fromInput(agentId, turn, input);
-      requireSound(front, status, spoiled);
+      if (knowledge.takesFactsFromInput()) {
+        requireSound(front, status, spoiled);
+      }
     } catch (NotBegun e) {
       throw e;
     } catch (RuntimeException e) {

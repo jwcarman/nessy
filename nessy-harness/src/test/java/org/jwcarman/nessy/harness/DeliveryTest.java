@@ -49,6 +49,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.assertj.core.util.Throwables;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -72,6 +73,7 @@ import org.jwcarman.varve.InferenceResult;
 import org.jwcarman.varve.Turn;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -1263,7 +1265,11 @@ class DeliveryTest {
     var third = Ref.fresh();
 
     assertThatThrownBy(() -> harness.ask(agent, "three", third))
-        .isInstanceOf(QueryTimeoutException.class);
+        .isInstanceOf(DataAccessResourceFailureException.class)
+        .hasMessage(
+            "the database failed on an input ahead of this one: "
+                + QueryTimeoutException.class.getName())
+        .hasNoCause();
 
     assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(1);
     assertThat(owed()).isZero();
@@ -1752,6 +1758,121 @@ class DeliveryTest {
         heard.stream().filter(event -> !event.turnId().equals(called.getFirst().turnId())).toList();
     assertThat(unusable).isNotEmpty();
     var turn = unusable.getFirst().turnId();
-    assertThat(unusable).startsWith(new TurnEvent.TurnStarted(turn), new TurnEvent.TurnEnded(turn));
+    assertThat(unusable)
+        .containsSubsequence(new TurnEvent.TurnStarted(turn), new TurnEvent.TurnEnded(turn));
+  }
+
+  /** What a renderer throws that quotes its input, in a transaction that joins the open one. */
+  private static InputRenderer<String> spoilingAndQuoting(String bad) {
+    return input -> {
+      if (input.equals(bad)) {
+        Harnesses.transactions()
+            .executeWithoutResult(status -> {
+              throw new IllegalStateException("cannot show " + input);
+            });
+      }
+      return List.of(new Block.Text(input));
+    };
+  }
+
+  @Test
+  void one_ahead_that_spoils_the_callers_transaction_is_left_to_be_ended_later() {
+    var recipients = leftAtTheFront("one", "two");
+    var server = unstarted();
+    var harness = rendering(server, spoilingAndQuoting("two"));
+    var third = Ref.fresh();
+    var inTheCallers = Harnesses.transactions();
+
+    assertThatThrownBy(
+            () -> inTheCallers.executeWithoutResult(status -> harness.ask(agent, "three", third)))
+        .isInstanceOf(RuntimeException.class);
+
+    assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(1);
+    assertThat(owed()).isZero();
+    server.start();
+    assertThat(reasonOf(outcomes.of(recipients.get(1))))
+        .isEqualTo(UNUSABLE + IllegalStateException.class.getName());
+    awaitNothingLeft(agent);
+    assertThat(outcomes.to(third)).isEmpty();
+  }
+
+  @Test
+  void a_sender_is_not_thrown_what_quotes_the_input_of_another() {
+    leftAtTheFront("one", "the-secret-input");
+    var harness = rendering(unstarted(), spoilingAndQuoting("the-secret-input"));
+    var thrown = new ArrayList<Throwable>();
+
+    Harnesses.transactions()
+        .executeWithoutResult(status -> {
+          try {
+            harness.ask(agent, "three", Ref.fresh());
+          } catch (RuntimeException e) {
+            thrown.add(e);
+          }
+          status.setRollbackOnly();
+        });
+
+    assertThat(thrown).hasSize(1);
+    assertThat(Throwables.getStackTrace(thrown.getFirst())).doesNotContain("the-secret-input");
+  }
+
+  @Test
+  void a_sender_is_thrown_an_error_of_an_input_ahead_by_its_class_alone() {
+    leftAtTheFront("one", "the-secret-input");
+    var harness =
+        rendering(
+            unstarted(),
+            input -> {
+              if (input.equals("the-secret-input")) {
+                throw new AssertionError("cannot show " + input);
+              }
+              return List.of(new Block.Text(input));
+            });
+    var third = Ref.fresh();
+
+    assertThatThrownBy(() -> harness.ask(agent, "three", third))
+        .isExactlyInstanceOf(Error.class)
+        .hasMessage(AssertionError.class.getName())
+        .hasNoCause();
+
+    assertThat(owed()).isZero();
+  }
+
+  @Test
+  void only_the_one_that_was_looked_at_is_ended_when_another_server_was_faster() {
+    var recipients = leftAtTheFront("one", "two");
+    var faster = rendering(unstarted(), failingFor("two", IllegalStateException::new));
+    var asked = new ArrayList<Ref>();
+    var between =
+        new DataSourceTransactionManager(Harnesses.dataSource()) {
+          private transient boolean rolledBack;
+
+          @Override
+          protected void doRollback(DefaultTransactionStatus status) {
+            super.doRollback(status);
+            rolledBack = true;
+          }
+
+          @Override
+          protected void doCleanupAfterCompletion(Object transaction) {
+            super.doCleanupAfterCompletion(transaction);
+            if (rolledBack && asked.isEmpty()) {
+              // Ends the one at the front itself, and leaves its own there.
+              asked.add(ask(faster, agent, "good"));
+            }
+          }
+        };
+    var server = keep(HarnessFactory.of(Harnesses.dataSource(), between, QUICK));
+    var harness = rendering(server, spoilingAndQuoting("two"));
+
+    var third = ask(harness, agent, "three");
+
+    assertThat(asked).hasSize(1);
+    server.start();
+    assertThat(reasonOf(outcomes.of(recipients.get(1)))).startsWith(UNUSABLE);
+    assertThat(outcomes.of(asked.getFirst())).isInstanceOf(AskOutcome.Answered.class);
+    assertThat(outcomes.of(third)).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(outcomes.to(recipients.get(1))).hasSize(1);
   }
 }
