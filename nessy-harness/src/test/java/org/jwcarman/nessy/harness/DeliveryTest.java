@@ -28,6 +28,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -43,12 +45,19 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.codec.TransientCodecException;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.TurnId;
@@ -60,10 +69,13 @@ import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceResult;
+import org.jwcarman.varve.Turn;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -74,6 +86,19 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 class DeliveryTest {
 
   record Verdict(boolean fraud) {}
+
+  /** What an input of another type is read as. */
+  record Numbered(int number) {}
+
+  /** What the agents that have facts are told. */
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  sealed interface Seen {
+    @JsonTypeName("heard")
+    record Heard(String what) implements Seen {}
+  }
+
+  private static final String NOTE = "(This input could not be used.)";
+  private static final String UNUSABLE = "the input could not be used: ";
 
   /** A recipient type that cannot read what a Ref was saved as. */
   record Elsewhere(String where) {}
@@ -987,5 +1012,426 @@ class DeliveryTest {
     outcomes.of(recipient);
     awaitNothingLeft(agent);
     assertThat(outcomes.all).hasSize(1);
+  }
+
+  private static InputRenderer<String> text() {
+    return input -> List.of(new Block.Text(input));
+  }
+
+  private static InputRenderer<String> failingFor(
+      String bad, Supplier<? extends RuntimeException> failure) {
+    return input -> {
+      if (input.equals(bad)) {
+        throw failure.get();
+      }
+      return List.of(new Block.Text(input));
+    };
+  }
+
+  private AskHarness<String, String, Ref> rendering(
+      HarnessFactory factory, InputRenderer<String> renderer) {
+    return factory
+        .harness(type.value())
+        .input(String.class, renderer)
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .deliver(Ref.class, outcomes)
+        .build();
+  }
+
+  /** Asks these on a server that performs nothing, so that all but the first wait. */
+  private List<Ref> waiting(AgentId of, String... inputs) {
+    var first = unstarted();
+    var harness = asked(first, outcomes);
+    var recipients = Stream.of(inputs).map(input -> ask(harness, of, input)).toList();
+    stop(first);
+    return recipients;
+  }
+
+  private List<String> modelWasAsked() {
+    return List.copyOf(model.shown).stream().map(DeliveryTest::said).toList();
+  }
+
+  private static String reasonOf(AskOutcome<?> outcome) {
+    assertThat(outcome).isInstanceOf(AskOutcome.Failed.class);
+    return ((AskOutcome.Failed<?>) outcome).reason();
+  }
+
+  @Test
+  void an_asked_input_that_can_no_longer_be_read_is_delivered_as_failed() {
+    var recipients = waiting(agent, "one", "two");
+    var numbered = new Outcomes<String>();
+
+    started()
+        .harness(type.value())
+        .input(Numbered.class)
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .deliver(Ref.class, numbered)
+        .build();
+
+    assertThat(reasonOf(numbered.of(recipients.get(1)))).startsWith(UNUSABLE).endsWith("Exception");
+    assertThat(numbered.of(recipients.get(0))).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(Harnesses.rowsWaiting(agent)).isZero();
+    assertThat(numbered.all).hasSize(2);
+  }
+
+  @Test
+  void no_model_is_called_for_it_and_the_one_behind_it_runs() {
+    var recipients = waiting(agent, "one", "two", "three");
+
+    rendering(started(), failingFor("two", IllegalStateException::new));
+
+    assertThat(reasonOf(outcomes.of(recipients.get(1))))
+        .isEqualTo(UNUSABLE + IllegalStateException.class.getName());
+    assertThat(outcomes.of(recipients.get(2)))
+        .isInstanceOfSatisfying(
+            AskOutcome.Answered.class, it -> assertThat(it.value()).isEqualTo("answer to three"));
+    awaitNothingLeft(agent);
+    assertThat(modelWasAsked()).containsExactly("one", "three");
+    assertThat(outcomes.all).hasSize(3);
+  }
+
+  @Test
+  void one_ahead_of_an_ask_is_ended_in_the_transaction_that_saves_the_ask() {
+    var recipients = waiting(agent, "one", "two");
+    var down = new CountDownLatch(1);
+    var first = started();
+    rendering(
+        first,
+        input -> {
+          if (input.equals("two")) {
+            down.countDown();
+            throw new QueryTimeoutException("the database is away");
+          }
+          return List.of(new Block.Text(input));
+        });
+    outcomes.of(recipients.getFirst());
+    pass(down);
+    stop(first);
+    // Performs nothing yet, so only the ask can have found the one at the front.
+    var second = unstarted();
+    var harness = rendering(second, failingFor("two", IllegalStateException::new));
+
+    var third = ask(harness, agent, "three");
+
+    assertThat(owed()).isEqualTo(1);
+    assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(1);
+    second.start();
+    assertThat(reasonOf(outcomes.of(recipients.get(1)))).startsWith(UNUSABLE);
+    assertThat(outcomes.of(third)).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(modelWasAsked()).containsExactly("one", "three");
+  }
+
+  @Test
+  void the_same_goes_for_one_that_cannot_be_rendered_or_made_into_facts() {
+    var recipients = waiting(agent, "one", "two", "three", "four");
+
+    started()
+        .harness(type.value())
+        .input(
+            String.class,
+            input -> input.equals("two") ? List.<Block.InputContent>of() : text().render(input))
+        .facts(
+            Seen.class,
+            facts ->
+                facts
+                    .fromInput((input, context) -> {
+                      if (input.equals("three")) {
+                        throw new UnsupportedOperationException();
+                      }
+                      context.establish(new Seen.Heard(input));
+                    })
+                    .shownAs(KnowledgeRenderer.eachFact(Object::toString)))
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .deliver(Ref.class, outcomes)
+        .build();
+
+    assertThat(reasonOf(outcomes.of(recipients.get(1))))
+        .isEqualTo(UNUSABLE + IllegalArgumentException.class.getName());
+    assertThat(reasonOf(outcomes.of(recipients.get(2))))
+        .isEqualTo(UNUSABLE + UnsupportedOperationException.class.getName());
+    assertThat(outcomes.of(recipients.get(3))).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+    assertThat(modelWasAsked()).containsExactly("one", "four");
+  }
+
+  @Test
+  void a_told_input_that_cannot_be_read_stays_at_the_front() {
+    var first = unstarted();
+    var told =
+        first
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You listen.")
+            .inference(model, OPTIONS)
+            .build();
+    told.tell(agent, "one");
+    told.tell(agent, "two");
+    stop(first);
+    var logged = listen(RunningTellHarness.class.getName());
+    try {
+      var again =
+          started()
+              .harness(type.value())
+              .input(String.class, failingFor("two", IllegalStateException::new))
+              .instructions("You listen.")
+              .inference(model, OPTIONS)
+              .build();
+
+      await().atMost(LIMIT).until(() -> saidOf(logged, "it stays there"));
+
+      assertThat(Harnesses.running(again).waiting(agent)).containsExactly("two");
+      assertThat(modelWasAsked()).containsExactly("one");
+    } finally {
+      forget(RunningTellHarness.class.getName(), logged);
+    }
+  }
+
+  static Stream<Named<Function<JdbcClient, RuntimeException>>> databaseFailures() {
+    return Stream.of(
+        Named.of(
+            "a statement that fails",
+            database -> {
+              database.sql("SELECT 1/0").query(Integer.class).single();
+              throw new AssertionError("the statement did not fail");
+            }),
+        Named.of("a query that times out", database -> new QueryTimeoutException("slow")),
+        Named.of(
+            "a transaction that cannot be opened",
+            database -> new CannotCreateTransactionException("no connection")),
+        Named.of(
+            "a failure that has the database's inside",
+            database -> new IllegalStateException(new QueryTimeoutException("slow"))),
+        Named.of(
+            "a codec that may work next time",
+            database -> new TransientCodecException("the key is away")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("databaseFailures")
+  void a_database_that_fails_meanwhile_does_not_fail_the_ask(
+      Function<JdbcClient, RuntimeException> failure) {
+    var recipients = waiting(agent, "one", "two");
+    var tries = new AtomicInteger();
+    var database = JdbcClient.create(Harnesses.dataSource());
+
+    rendering(
+        started(),
+        input -> {
+          if (input.equals("two") && tries.incrementAndGet() == 1) {
+            throw failure.apply(database);
+          }
+          return List.of(new Block.Text(input));
+        });
+
+    assertThat(outcomes.of(recipients.get(1)))
+        .isInstanceOfSatisfying(
+            AskOutcome.Answered.class, it -> assertThat(it.value()).isEqualTo("answer to two"));
+    awaitNothingLeft(agent);
+    assertThat(tries).hasValue(2);
+  }
+
+  @Test
+  void an_ask_that_meets_a_failing_database_ahead_of_it_says_so_and_saves_nothing() {
+    var recipients = waiting(agent, "one", "two");
+    var down = new CountDownLatch(1);
+    var first = started();
+    rendering(
+        first,
+        input -> {
+          if (input.equals("two")) {
+            down.countDown();
+            throw new QueryTimeoutException("the database is away");
+          }
+          return List.of(new Block.Text(input));
+        });
+    outcomes.of(recipients.getFirst());
+    pass(down);
+    stop(first);
+    var harness =
+        rendering(unstarted(), failingFor("two", () -> new QueryTimeoutException("still away")));
+    var third = Ref.fresh();
+
+    assertThatThrownBy(() -> harness.ask(agent, "three", third))
+        .isInstanceOf(QueryTimeoutException.class);
+
+    assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(1);
+    assertThat(owed()).isZero();
+  }
+
+  @Test
+  void its_reason_does_not_quote_the_input() {
+    var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    var level = root.getLevel();
+    root.setLevel(Level.DEBUG);
+    var logged = listen(Logger.ROOT_LOGGER_NAME);
+    try {
+      var recipients = waiting(agent, "one", "the-secret-input");
+
+      rendering(
+          started(),
+          input -> {
+            if (input.equals("the-secret-input")) {
+              throw new IllegalStateException("cannot show " + input);
+            }
+            return List.of(new Block.Text(input));
+          });
+
+      assertThat(reasonOf(outcomes.of(recipients.get(1))))
+          .isEqualTo(UNUSABLE + IllegalStateException.class.getName());
+      awaitNothingLeft(agent);
+      assertThat(logged.list).isNotEmpty();
+      assertThat(List.copyOf(logged.list))
+          .filteredOn(event -> everything(event).contains("the-secret-input"))
+          .extracting(ILoggingEvent::getLoggerName)
+          .isEmpty();
+    } finally {
+      forget(Logger.ROOT_LOGGER_NAME, logged);
+      root.setLevel(level);
+    }
+  }
+
+  @Test
+  void the_history_after_it_can_still_be_shown_to_a_model() {
+    var recipients = waiting(agent, "one", "two");
+    var harness = rendering(started(), failingFor("two", IllegalStateException::new));
+    outcomes.of(recipients.get(1));
+
+    outcomes.of(ask(harness, agent, "three"));
+
+    var history = model.shown.getLast().history();
+    assertThat(history).hasSize(2);
+    var unusable = history.get(1);
+    assertThat(unusable.input()).containsExactly(new Block.Text(NOTE));
+    assertThat(unusable.exchanges()).isEmpty();
+    assertThat(unusable.result()).contains(new Turn.Result.Failed());
+  }
+
+  /** Runs the work with every logger heard, and gives what was logged that holds the text. */
+  private static List<String> loggersQuoting(String text, Runnable work) {
+    var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    var level = root.getLevel();
+    root.setLevel(Level.DEBUG);
+    var logged = listen(Logger.ROOT_LOGGER_NAME);
+    try {
+      work.run();
+      assertThat(logged.list).isNotEmpty();
+      return List.copyOf(logged.list).stream()
+          .filter(event -> everything(event).contains(text))
+          .map(ILoggingEvent::getLoggerName)
+          .toList();
+    } finally {
+      forget(Logger.ROOT_LOGGER_NAME, logged);
+      root.setLevel(level);
+    }
+  }
+
+  /** Renders once, which is the check made for whoever sends, and raises an error after that. */
+  private static InputRenderer<String> raisingOnTheSecondLook() {
+    var looks = new AtomicInteger();
+    return input -> {
+      if (looks.incrementAndGet() > 1) {
+        throw new AssertionError("cannot show " + input);
+      }
+      return List.of(new Block.Text(input));
+    };
+  }
+
+  @Test
+  void no_input_of_a_told_agent_whose_renderer_raises_an_error_is_in_a_log() {
+    var harness =
+        started()
+            .harness(type.value())
+            .input(String.class, raisingOnTheSecondLook())
+            .instructions("You listen.")
+            .inference(model, OPTIONS)
+            .build();
+
+    assertThat(
+            loggersQuoting(
+                "the-secret-input",
+                () ->
+                    assertThatThrownBy(() -> harness.tell(agent, "the-secret-input"))
+                        .isInstanceOf(AssertionError.class)))
+        .isEmpty();
+    assertThat(Harnesses.rowsWaiting(agent)).isZero();
+  }
+
+  @Test
+  void no_input_of_an_asked_agent_whose_renderer_raises_an_error_is_in_a_log() {
+    var harness = rendering(started(), raisingOnTheSecondLook());
+    var recipient = Ref.fresh();
+
+    assertThat(
+            loggersQuoting(
+                "the-secret-input",
+                () ->
+                    assertThatThrownBy(() -> harness.ask(agent, "the-secret-input", recipient))
+                        .isInstanceOf(AssertionError.class)))
+        .isEmpty();
+    assertThat(Harnesses.rowsWaiting(agent)).isZero();
+    assertThat(owed()).isZero();
+  }
+
+  @Test
+  void no_input_that_waited_and_raises_an_error_is_in_a_log_and_it_stays() {
+    var recipients = waiting(agent, "one", "the-secret-input");
+    var tries = new AtomicInteger();
+
+    var quoting =
+        loggersQuoting(
+            "cannot show the-secret-input",
+            () -> {
+              var first = started();
+              rendering(
+                  first,
+                  input -> {
+                    if (input.equals("the-secret-input")) {
+                      tries.incrementAndGet();
+                      throw new AssertionError("cannot show " + input);
+                    }
+                    return List.of(new Block.Text(input));
+                  });
+              outcomes.of(recipients.getFirst());
+              await().atMost(LIMIT).until(() -> tries.get() >= 2);
+              stop(first);
+            });
+
+    assertThat(quoting).isEmpty();
+    assertThat(Harnesses.rowsWaiting(agent)).isEqualTo(1);
+    assertThat(outcomes.to(recipients.get(1))).isEmpty();
+  }
+
+  @Test
+  void no_input_whose_facts_raise_an_error_is_in_a_log() {
+    var harness =
+        started()
+            .harness(type.value())
+            .input(String.class)
+            .facts(
+                Seen.class,
+                facts ->
+                    facts
+                        .fromInput((input, context) -> {
+                          throw new AssertionError("cannot note " + input);
+                        })
+                        .shownAs(KnowledgeRenderer.eachFact(Object::toString)))
+            .instructions("You answer.")
+            .inference(model, OPTIONS)
+            .deliver(Ref.class, outcomes)
+            .build();
+    var recipient = Ref.fresh();
+
+    assertThat(
+            loggersQuoting(
+                "the-secret-input",
+                () ->
+                    assertThatThrownBy(() -> harness.ask(agent, "the-secret-input", recipient))
+                        .isInstanceOf(AssertionError.class)))
+        .isEmpty();
   }
 }

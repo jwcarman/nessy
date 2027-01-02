@@ -704,6 +704,70 @@ class SubagentDeliveryTest {
     }
   }
 
+  @Test
+  void a_subagents_parent_hears_of_it_too() {
+    var server = start();
+    var child =
+        server
+            .factory
+            .harness(childType.value())
+            .input(
+                Check.class,
+                input -> {
+                  throw new IllegalStateException("cannot show it");
+                })
+            .instructions("You check for fraud.")
+            .inference(new ScriptedModel(_ -> Samples.answer("clean")), OPTIONS)
+            .answer(String.class)
+            .subagent("check_fraud", "Checks an order for fraud.")
+            .build();
+
+    parent(server, calling(ASK_A1), child).tell(agent, "one");
+
+    assertThat(results())
+        .containsExactly(ToolResult.failed(ASK_A1, "The other agent could not be asked."));
+    assertThat(owed()).isZero();
+    assertThat(openCalls()).isZero();
+  }
+
+  @Test
+  void no_input_of_a_subagent_whose_renderer_raises_an_error_is_in_a_log() {
+    var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    var level = root.getLevel();
+    var logged = new ListAppender<ILoggingEvent>();
+    logged.start();
+    root.addAppender(logged);
+    root.setLevel(Level.DEBUG);
+    try {
+      var server = start();
+      var child =
+          server
+              .factory
+              .harness(childType.value())
+              .input(
+                  Check.class,
+                  input -> {
+                    throw new AssertionError("cannot show " + input.order());
+                  })
+              .instructions("You check for fraud.")
+              .inference(new ScriptedModel(_ -> Samples.answer("clean")), OPTIONS)
+              .answer(String.class)
+              .subagent("check_fraud", "Checks an order for fraud.")
+              .build();
+      parent(server, calling(check("f", "the-secret-order")), child).tell(agent, "one");
+      turns.atLeast(1);
+
+      assertThat(logged.list).isNotEmpty();
+      assertThat(List.copyOf(logged.list))
+          .filteredOn(event -> everything(event).contains("cannot show the-secret-order"))
+          .extracting(ILoggingEvent::getLoggerName)
+          .isEmpty();
+    } finally {
+      root.detachAppender(logged);
+      root.setLevel(level);
+    }
+  }
+
   /** Everything an event would print. */
   private static String everything(ILoggingEvent event) {
     var text = new StringBuilder(event.getFormattedMessage());

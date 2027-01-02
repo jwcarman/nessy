@@ -84,7 +84,7 @@ final class SubagentCalls {
   void begin(AgentId agentId, AgentEffect.CallTool effect, String taskId, Runnable ask) {
     var key = effect.idempotencyKey().value();
     var failed =
-        transactions.<RuntimeException>execute(status -> {
+        transactions.<Throwable>execute(status -> {
           backlog.lock(agentId);
           // A late attempt could otherwise ask again, once the call is finished and its row gone.
           if (!isWaitedFor(agentId, effect)) {
@@ -116,7 +116,7 @@ final class SubagentCalls {
             }
             try {
               ask.run();
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
               status.setRollbackOnly();
               return e;
             }
@@ -124,8 +124,12 @@ final class SubagentCalls {
           return null;
         });
     // Thrown out here, as Spring logs what is thrown inside, and it may quote the input.
-    if (failed != null) {
-      throw failed;
+    // Pawl, whose task this is, would log an Error with its message.
+    if (failed instanceof Error error) {
+      throw new AgentTasks.Unquoted(error);
+    }
+    if (failed instanceof RuntimeException e) {
+      throw e;
     }
     afterBegin.run();
   }
