@@ -75,7 +75,7 @@ final class AgentKnowledge<I, F> {
       implements AgentContext<F> {}
 
   private final AgentType type;
-  private final FactFamily<F> family;
+  private final RecordFamily<F> family;
   private final Facts<F> facts;
   private final BiConsumer<I, InputContext<F>> factsFromInput;
   private final List<KnowledgeEnricher<F>> enrichers;
@@ -84,7 +84,7 @@ final class AgentKnowledge<I, F> {
 
   private AgentKnowledge(
       AgentType type,
-      FactFamily<F> family,
+      RecordFamily<F> family,
       Facts<F> facts,
       BiConsumer<I, InputContext<F>> factsFromInput,
       List<KnowledgeEnricher<F>> enrichers,
@@ -103,8 +103,8 @@ final class AgentKnowledge<I, F> {
    * @param family its facts, or null if it has none
    */
   static <I, F> AgentKnowledge<I, F> of(
-      HarnessConfig<I, F> settings,
-      FactFamily<F> family,
+      BuilderSteps.Chosen<I, F> settings,
+      RecordFamily<F> family,
       Bindings<F> bindings,
       JdbcTemplate jdbc,
       AgentType type) {
@@ -113,7 +113,7 @@ final class AgentKnowledge<I, F> {
         family,
         family == null ? null : new Facts<>(jdbc, type, family),
         settings.factsFromInput,
-        settings.enrichers,
+        settings.allEnrichers(),
         settings.knowledgeRenderer,
         bindings);
   }
@@ -122,7 +122,7 @@ final class AgentKnowledge<I, F> {
    * Finds what a new input changes, before its turn starts. What is returned saves it, as of the
    * event that started the turn, and needs what {@link Facts#save} needs.
    *
-   * @throws FactFamily.UnreadableFact if the changes need what is known and it cannot be read
+   * @throws RecordFamily.UnreadableRecord if the changes need what is known and it cannot be read
    */
   Consumer<Seq> fromInput(AgentId agentId, TurnId turn, I input) {
     if (factsFromInput == null) {
@@ -139,8 +139,8 @@ final class AgentKnowledge<I, F> {
    *
    * @param turnBegan the event that started the turn
    * @param past the turns before it whose facts are told of
-   * @throws FactFamily.UnreadableFact from here or from what is returned, if a fact that is needed
-   *     cannot be read
+   * @throws RecordFamily.UnreadableRecord from here or from what is returned, if a fact that is
+   *     needed cannot be read
    */
   Reading reading(AgentId agentId, TurnId turn, Seq turnBegan, List<FactLog.Span> past) {
     boolean choosing = bindings.anyHidden();
@@ -181,7 +181,7 @@ final class AgentKnowledge<I, F> {
    * Runs the harness's enrichers and then those of the tool, and gives the evidence. What is known
    * is read only if there are any.
    *
-   * @throws FactFamily.UnreadableFact if a fact that is still known cannot be read
+   * @throws RecordFamily.UnreadableRecord if a fact that is still known cannot be read
    */
   ObjectNode gather(ApprovalRequest request) {
     var ofTheTool =
@@ -198,7 +198,7 @@ final class AgentKnowledge<I, F> {
   /**
    * Reads what a call of a tool starts from.
    *
-   * @throws FactFamily.UnreadableFact if a fact that is still known cannot be read
+   * @throws RecordFamily.UnreadableRecord if a fact that is still known cannot be read
    */
   ToolRun<F> forTool(AgentId agentId, TurnId turn, Block.ToolCall call, IdempotencyKey key) {
     return new ToolRun<>(agentId, turn, call, key, family, facts, known(agentId));

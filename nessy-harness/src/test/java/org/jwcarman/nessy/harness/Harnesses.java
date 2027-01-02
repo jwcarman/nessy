@@ -28,18 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import javax.sql.DataSource;
-import org.jwcarman.codec.CodecFactory;
-import org.jwcarman.codec.jackson.JacksonCodecFactory;
 import org.jwcarman.mimeo.Mimeo;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.jwcarman.substrate.core.lifecycle.ShutdownCoordinator;
-import org.jwcarman.substrate.core.mailbox.DefaultMailboxFactory;
-import org.jwcarman.substrate.core.notifier.DefaultNotifier;
-import org.jwcarman.substrate.core.transform.PayloadTransformer;
-import org.jwcarman.substrate.mailbox.MailboxFactory;
-import org.jwcarman.substrate.postgresql.mailbox.PostgresMailboxSpi;
-import org.jwcarman.substrate.postgresql.notifier.PostgresNotifierSpi;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceOptions;
@@ -54,7 +45,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 /** What a test needs to run an agent on a real database. */
 final class Harnesses {
@@ -140,27 +130,13 @@ final class Harnesses {
     return factory(QUICK);
   }
 
-  /**
-   * One run of an application that asks its agents: a factory, and Substrate on the same database
-   * with a listener of its own and a codec such as an application would give it.
-   */
+  /** One run of an application: a factory of its own on the shared database. */
   static final class Server implements AutoCloseable {
 
-    final MailboxFactory mailboxes;
     final HarnessFactory factory;
-    private final PostgresNotifierSpi notifier;
 
-    /** One whose factory has been started. */
-    Server(Duration longestMailbox, Timing timing) {
-      this(longestMailbox, timing, true);
-    }
-
-    private Server(Duration longestMailbox, Timing timing, boolean start) {
-      notifier = notifier(Shared.DATA_SOURCE);
-      mailboxes = mailboxes(Shared.DATA_SOURCE, notifier, longestMailbox);
-      notifier.start();
-      await().atMost(LIMIT).until(notifier::isListening);
-      factory = HarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, mailboxes, timing);
+    private Server(Timing timing, boolean start) {
+      factory = HarnessFactory.of(Shared.DATA_SOURCE, Shared.TRANSACTIONS, timing);
       if (start) {
         factory.start();
       }
@@ -169,29 +145,11 @@ final class Harnesses {
     @Override
     public void close() {
       factory.close();
-      notifier.stop();
     }
   }
 
-  static PostgresNotifierSpi notifier(DataSource dataSource) {
-    return new PostgresNotifierSpi(new JdbcTemplate(dataSource), dataSource, "nessy_test");
-  }
-
-  /** Mailboxes on this database, with a codec such as an application would give them. */
-  static MailboxFactory mailboxes(
-      DataSource dataSource, PostgresNotifierSpi notifier, Duration longest) {
-    CodecFactory codecs = new JacksonCodecFactory(JsonMapper.builder().build());
-    return new DefaultMailboxFactory(
-        new PostgresMailboxSpi(new JdbcTemplate(dataSource), "test:"),
-        codecs,
-        PayloadTransformer.IDENTITY,
-        new DefaultNotifier(notifier, codecs),
-        longest,
-        new ShutdownCoordinator());
-  }
-
   static Server server(Timing timing) {
-    return new Server(Duration.ofDays(30), timing);
+    return new Server(timing, true);
   }
 
   static Server server() {
@@ -200,7 +158,46 @@ final class Harnesses {
 
   /** A server whose factory the test is to start. */
   static Server unstartedServer() {
-    return new Server(Duration.ofDays(30), QUICK, false);
+    return new Server(QUICK, false);
+  }
+
+  /** What an ask in a test names as who hears how it turned out. */
+  record Ref(String name) {
+
+    static Ref fresh() {
+      return new Ref("ref-" + UUID.randomUUID());
+    }
+  }
+
+  /** The outcomes an application was handed, by their recipients. */
+  static final class Outcomes<O> implements OutcomeHandler<Ref, O> {
+
+    /** One call of the handler. */
+    record Delivered<O>(Ref recipient, AskOutcome<O> outcome, Delivery delivery) {}
+
+    final List<Delivered<O>> all = new CopyOnWriteArrayList<>();
+
+    @Override
+    public void deliver(Ref recipient, AskOutcome<O> outcome, Delivery delivery) {
+      all.add(new Delivered<>(recipient, outcome, delivery));
+    }
+
+    List<Delivered<O>> to(Ref recipient) {
+      return all.stream().filter(one -> one.recipient().equals(recipient)).toList();
+    }
+
+    /** The outcome for a recipient, once it has been delivered. */
+    AskOutcome<O> of(Ref recipient) {
+      await().atMost(LIMIT).until(() -> !to(recipient).isEmpty());
+      return to(recipient).getFirst().outcome();
+    }
+  }
+
+  /** Asks, and gives the recipient whose outcome is to be waited for. */
+  static <I, O> Ref ask(AskHarness<I, O, Ref> harness, AgentId agentId, I input) {
+    var recipient = Ref.fresh();
+    harness.ask(agentId, input, recipient);
+    return recipient;
   }
 
   static TransactionTemplate transactions() {

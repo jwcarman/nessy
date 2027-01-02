@@ -106,7 +106,7 @@ class HarnessConfigTest {
 
   @Test
   void the_history_is_capped_at_100_000_tokens_unless_told_otherwise() {
-    assertThat(new HarnessConfig<String, Void>().chosenHistory())
+    assertThat(new HarnessConfig().chosenHistory())
         .hasToString("HistoryContributor.capped(100000)");
   }
 
@@ -126,21 +126,21 @@ class HarnessConfigTest {
 
     @Test
     void when_one_is_set_twice() {
-      var config = new HarnessConfig<String, Void>().history(first);
+      var config = new HarnessConfig().history(first);
 
       assertBothNamed(() -> config.history(second));
     }
 
     @Test
     void when_one_with_summaries_follows_another() {
-      var config = new HarnessConfig<String, Void>().history(first);
+      var config = new HarnessConfig().history(first);
 
       assertBothNamed(() -> config.history(second, summaries));
     }
 
     @Test
     void when_one_follows_another_with_summaries() {
-      var config = new HarnessConfig<String, Void>().history(first, summaries);
+      var config = new HarnessConfig().history(first, summaries);
 
       assertBothNamed(() -> config.history(second));
     }

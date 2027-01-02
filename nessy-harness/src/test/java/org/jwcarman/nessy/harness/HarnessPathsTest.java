@@ -146,6 +146,52 @@ class HarnessPathsTest {
         .contains("cannot find symbol", "method build");
   }
 
+  @Test
+  void an_asked_agent_has_no_tell() {
+    var built =
+        """
+        AskHarness<Reading, String, Reading> asked =
+            agents.harness("a").input(Reading.class).instructions("x")
+                .deliver(Reading.class, (to, outcome) -> {}).build();
+        """;
+    assertThat(compile(built)).isEmpty();
+
+    assertThat(compile(built + "asked.tell(null, null);"))
+        .singleElement()
+        .asString()
+        .contains("cannot find symbol", "method tell");
+  }
+
+  @Test
+  void an_answer_leads_to_a_recipient_or_a_subagent() {
+    assertThat(
+            compile(
+                """
+                AskHarness<String, Integer, Reading> two =
+                    agents.harness("a").input(String.class).instructions("x")
+                        .answer(Integer.class)
+                        .deliver(Reading.class, (to, outcome) -> {}).build();
+                AskHarness<String, Integer, Reading> three =
+                    agents.harness("b").input(String.class).instructions("x")
+                        .answer(Integer.class)
+                        .deliver(Reading.class, (to, outcome, delivery) -> {}).build();
+                SubagentHarness<String, Integer> other =
+                    agents.harness("c").input(String.class).instructions("x")
+                        .answer(Integer.class).subagent("n", "d").build();
+                """))
+        .isEmpty();
+
+    assertThat(
+            compile(
+                """
+                agents.harness("a").input(String.class).instructions("x")
+                    .answer(Integer.class).turnPolicy(null);
+                """))
+        .singleElement()
+        .asString()
+        .contains("cannot find symbol", "method turnPolicy");
+  }
+
   /**
    * The errors of compiling a statement that uses {@code agents}, a {@code HarnessFactory}, against
    * the class path of the tests.

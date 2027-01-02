@@ -1,0 +1,702 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.nessy.harness;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
+import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.QUICK;
+import static org.jwcarman.nessy.harness.Harnesses.ask;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import ch.qos.logback.core.read.ListAppender;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.AgentType;
+import org.jwcarman.nessy.api.TurnPolicy;
+import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
+import org.jwcarman.varve.Block;
+import org.jwcarman.varve.InferenceContext;
+import org.jwcarman.varve.InferenceResult;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/** How the outcome of an ask gets to the application that asked. */
+@Tag("container")
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class DeliveryTest {
+
+  record Verdict(boolean fraud) {}
+
+  /** A recipient type that cannot read what a Ref was saved as. */
+  record Elsewhere(String where) {}
+
+  private final AgentType type = Harnesses.freshType();
+  private final AgentId agent = AgentId.random();
+  private final Outcomes<String> outcomes = new Outcomes<>();
+  private final List<HarnessFactory> factories = new ArrayList<>();
+  private final List<CountDownLatch> gates = new ArrayList<>();
+  private final ScriptedModel model = new ScriptedModel(DeliveryTest::answering);
+
+  @AfterEach
+  void close() {
+    gates.forEach(CountDownLatch::countDown);
+    factories.forEach(HarnessFactory::close);
+  }
+
+  private CountDownLatch gate() {
+    var gate = new CountDownLatch(1);
+    gates.add(gate);
+    return gate;
+  }
+
+  private static void pass(CountDownLatch gate) {
+    try {
+      gate.await(LIMIT.toSeconds(), TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static String said(InferenceContext context) {
+    return ((Block.Text) context.activeTurn().input().getFirst()).text();
+  }
+
+  private static InferenceResult answering(InferenceContext context) {
+    return Samples.answer("answer to " + said(context));
+  }
+
+  private HarnessFactory keep(HarnessFactory factory) {
+    factories.add(factory);
+    return factory;
+  }
+
+  private HarnessFactory started() {
+    return keep(Harnesses.factory());
+  }
+
+  private HarnessFactory unstarted() {
+    return keep(
+        HarnessFactory.of(
+            Harnesses.dataSource(), Harnesses.transactions().getTransactionManager(), QUICK));
+  }
+
+  private void stop(HarnessFactory factory) {
+    factories.remove(factory);
+    factory.close();
+  }
+
+  private AskHarness<String, String, Ref> asked(
+      HarnessFactory factory, ScriptedModel of, OutcomeHandler<Ref, String> handler) {
+    return factory
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You answer.")
+        .inference(of, OPTIONS)
+        .deliver(Ref.class, handler)
+        .build();
+  }
+
+  private AskHarness<String, String, Ref> asked(
+      HarnessFactory factory, OutcomeHandler<Ref, String> handler) {
+    return asked(factory, model, handler);
+  }
+
+  private int owed() {
+    return JdbcClient.create(Harnesses.anotherDataSource())
+        .sql("SELECT count(*) FROM nessy_owed WHERE agent_type = ?")
+        .param(type.value())
+        .query(Integer.class)
+        .single();
+  }
+
+  private void awaitNothingLeft(AgentId of) {
+    await().atMost(LIMIT).until(() -> owed() == 0 && Harnesses.openTasks(of) == 0);
+  }
+
+  @Test
+  void each_way_a_turn_can_end_is_delivered_once() {
+    var script =
+        new ScriptedModel(context ->
+            switch (said(context)) {
+              case "refuse" -> Samples.refusal();
+              case "fail" -> Samples.failure(InferenceResult.Failure.Kind.PERMANENT);
+              case "stop" -> Samples.calls(Harnesses.call(UUID.randomUUID().toString(), "read"));
+              case "cut" ->
+                  new InferenceResult.Truncated(List.of(new Block.Text("so f")), Samples.USAGE);
+              default -> Samples.answer("fine");
+            });
+    var factory = started();
+    var harness =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You answer.")
+            .inference(script, OPTIONS)
+            .tools(Harnesses.echo("read"), Approver.allow())
+            .turnPolicy(TurnPolicy.calls(1, 2))
+            .deliver(Ref.class, outcomes)
+            .build();
+    var verdicts = new Outcomes<Verdict>();
+    var judging = Harnesses.freshType();
+    var judge =
+        factory
+            .harness(judging.value())
+            .input(String.class)
+            .instructions("You judge.")
+            .inference(new ScriptedModel(_ -> Samples.answer("{}")), OPTIONS)
+            .answer(Verdict.class)
+            .deliver(Ref.class, verdicts)
+            .build();
+    var agents =
+        List.of(
+            AgentId.random(),
+            AgentId.random(),
+            AgentId.random(),
+            AgentId.random(),
+            AgentId.random(),
+            AgentId.random());
+
+    var answered = ask(harness, agents.get(0), "answer");
+    var refused = ask(harness, agents.get(1), "refuse");
+    var failed = ask(harness, agents.get(2), "fail");
+    var stopped = ask(harness, agents.get(3), "stop");
+    var cut = ask(harness, agents.get(4), "cut");
+    var unfit = ask(judge, agents.get(5), "well?");
+
+    assertThat(outcomes.of(answered))
+        .isInstanceOfSatisfying(
+            AskOutcome.Answered.class, it -> assertThat(it.value()).isEqualTo("fine"));
+    assertThat(outcomes.of(refused))
+        .isInstanceOfSatisfying(
+            AskOutcome.Refused.class, it -> assertThat(it.category()).isEqualTo("no"));
+    assertThat(outcomes.of(failed))
+        .isInstanceOfSatisfying(
+            AskOutcome.Failed.class, it -> assertThat(it.reason()).isEqualTo("the vendor is down"));
+    assertThat(outcomes.of(stopped)).isInstanceOf(AskOutcome.Failed.class);
+    assertThat(outcomes.of(cut))
+        .isInstanceOfSatisfying(
+            AskOutcome.Failed.class,
+            it -> assertThat(it.reason()).isEqualTo("the answer was cut off"));
+    assertThat(verdicts.of(unfit))
+        .isInstanceOfSatisfying(
+            AskOutcome.Failed.class,
+            it -> assertThat(it.reason()).startsWith("the answer did not fit: "));
+    agents.forEach(one -> await().atMost(LIMIT).until(() -> Harnesses.openTasks(one) == 0));
+    assertThat(outcomes.all).hasSize(5);
+    assertThat(verdicts.all).hasSize(1);
+    assertThat(owed()).isZero();
+  }
+
+  @Test
+  void three_asks_are_answered_in_order_each_to_its_own_recipient() {
+    var held = gate();
+    var harness =
+        asked(
+            started(),
+            new ScriptedModel(context -> {
+              pass(held);
+              return answering(context);
+            }),
+            outcomes);
+    var recipients = new ArrayList<Ref>();
+    for (int i = 0; i < 3; i++) {
+      recipients.add(ask(harness, agent, "question " + i));
+    }
+
+    held.countDown();
+
+    var turns = new ArrayList<Long>();
+    for (int i = 0; i < 3; i++) {
+      var answer = "answer to question " + i;
+      assertThat(outcomes.of(recipients.get(i)))
+          .isInstanceOfSatisfying(
+              AskOutcome.Answered.class, it -> assertThat(it.value()).isEqualTo(answer));
+      var delivery = outcomes.to(recipients.get(i)).getFirst().delivery();
+      assertThat(delivery.agentId()).isEqualTo(agent);
+      assertThat(delivery.key())
+          .isEqualTo(type.value() + "/" + agent.value() + "/" + delivery.turn().value());
+      turns.add(delivery.turn().value());
+    }
+    assertThat(turns).isSorted().doesNotHaveDuplicates();
+    awaitNothingLeft(agent);
+    assertThat(outcomes.all).hasSize(3);
+  }
+
+  @Test
+  void a_handler_that_fails_twice_is_called_again_with_the_same_key() {
+    var keys = new CopyOnWriteArrayList<String>();
+    var harness =
+        asked(
+            started(),
+            (recipient, outcome, delivery) -> {
+              keys.add(delivery.key());
+              if (keys.size() < 3) {
+                throw new IllegalStateException("the mail is away");
+              }
+              outcomes.deliver(recipient, outcome, delivery);
+            });
+
+    var recipient = ask(harness, agent, "one");
+
+    outcomes.of(recipient);
+    awaitNothingLeft(agent);
+    assertThat(keys).hasSize(3);
+    assertThat(keys).containsOnly(keys.getFirst());
+  }
+
+  @Test
+  void the_next_input_starts_while_a_delivery_keeps_failing() {
+    var tries = new AtomicInteger();
+    var first = Ref.fresh();
+    var harness =
+        asked(
+            started(),
+            (recipient, outcome, delivery) -> {
+              if (recipient.equals(first)) {
+                tries.incrementAndGet();
+                throw new IllegalStateException("the mail is away");
+              }
+              outcomes.deliver(recipient, outcome, delivery);
+            });
+
+    harness.ask(agent, "one", first);
+    var second = ask(harness, agent, "two");
+
+    outcomes.of(second);
+    assertThat(tries).hasPositiveValue();
+    await().atMost(LIMIT).until(() -> owed() == 1);
+  }
+
+  /** Keeps count of the connections each thread has open. */
+  private static final class ThreadConnections extends DelegatingDataSource {
+
+    private final ThreadLocal<AtomicInteger> held = ThreadLocal.withInitial(AtomicInteger::new);
+
+    private ThreadConnections(DataSource target) {
+      super(target);
+    }
+
+    int heldByThisThread() {
+      return held.get().get();
+    }
+
+    @Override
+    public Connection getConnection() throws SQLException {
+      var real = super.getConnection();
+      var count = held.get();
+      count.incrementAndGet();
+      var open = new AtomicBoolean(true);
+      return (Connection)
+          Proxy.newProxyInstance(
+              Connection.class.getClassLoader(),
+              new Class<?>[] {Connection.class},
+              (proxy, method, args) -> {
+                if (method.getName().equals("close") && open.getAndSet(false)) {
+                  count.decrementAndGet();
+                }
+                try {
+                  return method.invoke(real, args);
+                } catch (InvocationTargetException e) {
+                  throw e.getCause();
+                }
+              });
+    }
+  }
+
+  @Test
+  void no_transaction_is_open_while_the_handler_runs() {
+    var source = new ThreadConnections(Harnesses.dataSource());
+    var factory = keep(HarnessFactory.of(source, new DataSourceTransactionManager(source), QUICK));
+    factory.start();
+    var inTransaction = new CopyOnWriteArrayList<Boolean>();
+    var bound = new CopyOnWriteArrayList<Boolean>();
+    var held = new CopyOnWriteArrayList<Integer>();
+    var harness =
+        asked(
+            factory,
+            (recipient, outcome, delivery) -> {
+              inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+              bound.add(TransactionSynchronizationManager.hasResource(source));
+              held.add(source.heldByThisThread());
+              outcomes.deliver(recipient, outcome, delivery);
+            });
+
+    outcomes.of(ask(harness, agent, "one"));
+
+    assertThat(inTransaction).containsExactly(false);
+    assertThat(bound).containsExactly(false);
+    assertThat(held).containsExactly(0);
+    awaitNothingLeft(agent);
+  }
+
+  /** Fails the commit that follows a handler on its thread, as if the server had died there. */
+  private static final class DyingTransactions extends DataSourceTransactionManager {
+    private static final long serialVersionUID = 1L;
+
+    private final transient ThreadLocal<Boolean> handled = ThreadLocal.withInitial(() -> false);
+
+    private DyingTransactions(DataSource source) {
+      super(source);
+    }
+
+    void handled() {
+      handled.set(true);
+    }
+
+    @Override
+    protected void doCommit(DefaultTransactionStatus status) {
+      if (handled.get()) {
+        handled.set(false);
+        super.doRollback(status);
+        throw new TransactionSystemException("the server died");
+      }
+      super.doCommit(status);
+    }
+  }
+
+  @Test
+  void a_handler_called_before_its_row_was_removed_is_called_again_after_a_restart() {
+    var transactions = new DyingTransactions(Harnesses.dataSource());
+    var first = keep(HarnessFactory.of(Harnesses.dataSource(), transactions, QUICK));
+    first.start();
+    var before = new Outcomes<String>();
+    var harness =
+        asked(
+            first,
+            (recipient, outcome, delivery) -> {
+              before.deliver(recipient, outcome, delivery);
+              transactions.handled();
+            });
+    var recipient = ask(harness, agent, "one");
+    before.of(recipient);
+    stop(first);
+    assertThat(owed()).isEqualTo(1);
+
+    asked(started(), outcomes);
+
+    assertThat(outcomes.of(recipient)).isEqualTo(before.of(recipient));
+    assertThat(outcomes.to(recipient).getFirst().delivery())
+        .isEqualTo(before.to(recipient).getFirst().delivery());
+    awaitNothingLeft(agent);
+    assertThat(model.shown).hasSize(1);
+  }
+
+  @Test
+  void a_second_try_that_finds_no_row_does_nothing() {
+    var calls = new AtomicInteger();
+    var harness =
+        asked(
+            started(),
+            (recipient, outcome, delivery) -> {
+              calls.incrementAndGet();
+              // As if another attempt had delivered and removed it while this one ran.
+              JdbcClient.create(Harnesses.anotherDataSource())
+                  .sql("DELETE FROM nessy_owed WHERE agent_type = ?")
+                  .param(type.value())
+                  .update();
+              throw new IllegalStateException("this attempt is lost");
+            });
+
+    ask(harness, agent, "one");
+
+    await().atMost(LIMIT).until(() -> calls.get() == 1);
+    awaitNothingLeft(agent);
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void an_ask_that_is_rolled_back_runs_and_delivers_nothing() {
+    var harness = asked(started(), outcomes);
+    var first = Ref.fresh();
+
+    Harnesses.transactions()
+        .executeWithoutResult(status -> {
+          harness.ask(agent, "one", first);
+          status.setRollbackOnly();
+        });
+
+    assertThat(Harnesses.rowsWaiting(agent)).isZero();
+    assertThat(owed()).isZero();
+    assertThat(Harnesses.openTasks(agent)).isZero();
+    var second = ask(harness, agent, "two");
+    outcomes.of(second);
+    awaitNothingLeft(agent);
+    assertThat(outcomes.to(first)).isEmpty();
+    assertThat(model.shown).hasSize(1);
+  }
+
+  @Test
+  void an_ask_with_an_idle_agent_and_its_recipient_join_the_callers_transaction() {
+    var harness = asked(started(), outcomes);
+    var recipient = Ref.fresh();
+
+    Harnesses.transactions()
+        .executeWithoutResult(status -> {
+          harness.ask(agent, "one", recipient);
+          assertThat(
+                  JdbcClient.create(Harnesses.dataSource())
+                      .sql("SELECT count(*) FROM nessy_owed WHERE agent_type = ?")
+                      .param(type.value())
+                      .query(Integer.class)
+                      .single())
+              .isEqualTo(1);
+          // Seen by nobody else until the caller commits.
+          assertThat(owed()).isZero();
+        });
+
+    outcomes.of(recipient);
+    awaitNothingLeft(agent);
+  }
+
+  @Test
+  void a_recipient_that_cannot_be_read_waits_for_a_harness_that_can() {
+    var first = unstarted();
+    var recipient = ask(asked(first, outcomes), agent, "one");
+    stop(first);
+    var elsewhere = new CopyOnWriteArrayList<Elsewhere>();
+    var logged = listen(OutcomeDelivery.class.getName());
+    var second = started();
+    second
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You answer.")
+        .inference(model, OPTIONS)
+        .deliver(Elsewhere.class, (to, outcome) -> elsewhere.add(to))
+        .build();
+    await()
+        .atMost(LIMIT)
+        .until(() ->
+            List.copyOf(logged.list).stream()
+                .anyMatch(event -> event.getLevel().equals(Level.ERROR)));
+    var said = List.copyOf(logged.list).getFirst().getFormattedMessage();
+    assertThat(said).contains(type.value(), "Ref").doesNotContain(recipient.name());
+    stop(second);
+    assertThat(owed()).isEqualTo(1);
+    assertThat(elsewhere).isEmpty();
+
+    asked(started(), outcomes);
+
+    assertThat(outcomes.of(recipient)).isInstanceOf(AskOutcome.Answered.class);
+    awaitNothingLeft(agent);
+  }
+
+  private static ListAppender<ILoggingEvent> listen(String logger) {
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    ((Logger) LoggerFactory.getLogger(logger)).addAppender(appender);
+    return appender;
+  }
+
+  private static void forget(String logger, ListAppender<ILoggingEvent> appender) {
+    ((Logger) LoggerFactory.getLogger(logger)).detachAppender(appender);
+  }
+
+  /** The rows of every table that hold the text, as it is or as bytes. */
+  private static List<String> tablesHolding(String text) {
+    var database = JdbcClient.create(Harnesses.anotherDataSource());
+    var hex = HexFormat.of().formatHex(text.getBytes(StandardCharsets.UTF_8));
+    var tables =
+        database
+            .sql("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")
+            .query(String.class)
+            .list();
+    assertThat(tables).contains("nessy_backlog", "nessy_owed", "nessy_content", "pawl_task");
+    return tables.stream()
+        .filter(table ->
+            database
+                    .sql(
+                        "SELECT count(*) FROM "
+                            + table
+                            + " AS r WHERE position(? in r::text) > 0"
+                            + " OR position(? in r::text) > 0")
+                    .params(text, hex)
+                    .query(Integer.class)
+                    .single()
+                > 0)
+        .toList();
+  }
+
+  @Test
+  void a_delivered_recipient_is_in_no_table() {
+    var held = gate();
+    var entered = new CountDownLatch(1);
+    var harness =
+        asked(
+            started(),
+            (recipient, outcome, delivery) -> {
+              entered.countDown();
+              pass(held);
+              outcomes.deliver(recipient, outcome, delivery);
+            });
+    var first = ask(harness, agent, "one");
+    var second = ask(harness, agent, "two");
+    pass(entered);
+    assertThat(tablesHolding(first.name())).containsExactly("nessy_owed");
+
+    held.countDown();
+
+    outcomes.of(first);
+    outcomes.of(second);
+    awaitNothingLeft(agent);
+    assertThat(tablesHolding(first.name())).isEmpty();
+    assertThat(tablesHolding(second.name())).isEmpty();
+  }
+
+  /** Everything an event would print. */
+  private static String everything(ILoggingEvent event) {
+    var text = new StringBuilder(event.getFormattedMessage());
+    for (IThrowableProxy thrown = event.getThrowableProxy();
+        thrown != null;
+        thrown = thrown.getCause()) {
+      text.append(' ').append(thrown.getClassName()).append(' ').append(thrown.getMessage());
+    }
+    return text.toString();
+  }
+
+  @Test
+  void no_recipient_is_in_a_log() {
+    var root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    var level = root.getLevel();
+    root.setLevel(Level.DEBUG);
+    var logged = listen(Logger.ROOT_LOGGER_NAME);
+    try {
+      var first = unstarted();
+      var recipient = ask(asked(first, outcomes), agent, "one");
+      stop(first);
+      var second = started();
+      second
+          .harness(type.value())
+          .input(String.class)
+          .instructions("You answer.")
+          .inference(model, OPTIONS)
+          .deliver(Elsewhere.class, (to, outcome) -> {})
+          .build();
+      await().atMost(LIMIT).until(() -> saidOf(logged, "cannot be read"));
+      stop(second);
+      var tries = new AtomicInteger();
+      asked(
+          started(),
+          (to, outcome, delivery) -> {
+            switch (tries.incrementAndGet()) {
+              case 1 -> throw new IllegalStateException("cannot mail " + to.name());
+              case 2 -> throw new AssertionError("cannot mail " + to.name());
+              default -> outcomes.deliver(to, outcome, delivery);
+            }
+          });
+
+      outcomes.of(recipient);
+      awaitNothingLeft(agent);
+
+      var said = List.copyOf(logged.list);
+      assertThat(said).isNotEmpty();
+      assertThat(said).noneMatch(event -> everything(event).contains(recipient.name()));
+      assertThat(saidOf(logged, "AssertionError")).isTrue();
+    } finally {
+      forget(Logger.ROOT_LOGGER_NAME, logged);
+      root.setLevel(level);
+    }
+  }
+
+  private static boolean saidOf(ListAppender<ILoggingEvent> logged, String text) {
+    return List.copyOf(logged.list).stream().anyMatch(event -> everything(event).contains(text));
+  }
+
+  private AgentId owingOnce() {
+    var first = started();
+    var failing =
+        asked(
+            first,
+            (recipient, outcome, delivery) -> {
+              throw new IllegalStateException("the mail is away");
+            });
+    ask(failing, agent, "one");
+    await().atMost(LIMIT).until(() -> owed() == 1);
+    stop(first);
+    return agent;
+  }
+
+  @Test
+  void a_told_harness_is_refused_while_an_outcome_is_owed() {
+    owingOnce();
+    var factory = started();
+    var settings =
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You listen.")
+            .inference(model, OPTIONS);
+    var subagent = settings.answer(String.class).subagent("listen", "Listens.");
+
+    assertThatThrownBy(settings::build)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(type.value())
+        .hasMessageContaining("its agents were asked and 1 outcome is still to be delivered");
+    assertThatThrownBy(subagent::build)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(type.value())
+        .hasMessageContaining("its agents were asked and 1 outcome is still to be delivered");
+  }
+
+  @Test
+  void nothing_is_delivered_before_the_factory_is_started() {
+    owingOnce();
+    var factory = unstarted();
+    asked(factory, outcomes);
+
+    await()
+        .during(Duration.ofSeconds(3))
+        .atMost(LIMIT)
+        .until(() -> outcomes.all.isEmpty() && owed() == 1);
+
+    factory.start();
+
+    await().atMost(LIMIT).until(() -> !outcomes.all.isEmpty());
+    awaitNothingLeft(agent);
+  }
+}

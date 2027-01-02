@@ -71,8 +71,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Does what an agent's core asks of the outside world: asks the model and the approvers, makes tool
- * calls, reports turns, fills slots, delivers outcomes and tells the listeners. Nothing it logs at
- * INFO or above holds arguments, content, results or a vendor's words.
+ * calls, reports turns, delivers outcomes and tells the listeners. Nothing it logs at INFO or above
+ * holds arguments, content, results or a vendor's words.
  */
 final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
@@ -94,7 +94,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private static final String NOT_RUN = "The tool could not be run. Nothing was done.";
 
   private final AgentType type;
-  private final HarnessConfig<?, ?> config;
+  private final BuilderSteps.Chosen<?, ?> config;
   private final Bindings<?> bindings;
   private final Timing timing;
   private final Function<AgentId, AgentState> states;
@@ -104,7 +104,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
   private final CallRecords records;
   private final Past past;
   private final ApprovalTasks approvals;
-  private final Answers answers;
   private final Consumer<AgentId> takeNext;
   private final Agents.Completion completion;
   private final AgentKnowledge<?, ?> knowledge;
@@ -116,7 +115,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   AgentTasks(
       AgentType type,
-      HarnessConfig<?, ?> config,
+      BuilderSteps.Chosen<?, ?> config,
       Bindings<?> bindings,
       Timing timing,
       Tables tables,
@@ -138,13 +137,12 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     this.past =
         new Past(
             type,
-            config.chosenHistory(),
-            Optional.ofNullable(config.summaries),
+            config.shared.chosenHistory(),
+            Optional.ofNullable(config.shared.summaries),
             transcript,
             records,
             Objects.requireNonNull(transactions.getTransactionManager()));
     this.approvals = tables.approvals();
-    this.answers = tables.answers();
     this.takeNext = agents.takeNext();
     this.turnEnded = agents.turnEnded();
     this.deliverOutcome = agents.deliverOutcome();
@@ -161,7 +159,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       case AgentTask.Narrate _ -> TaskPolicy.once(timing.attempt());
       case AgentTask.ReportTurn _,
           AgentTask.TakeNext _,
-          AgentTask.DeliverAnswer _,
           AgentTask.DeliverOutcome _,
           AgentTask.AfterTurn _ ->
           TaskPolicy.retrying(AS_OFTEN_AS_IT_TAKES)
@@ -193,17 +190,22 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
   /**
    * What is thrown here Pawl logs, causes and all, and a message may quote an input, arguments or a
-   * result. So only the kind of failure and where it happened goes on, and for a fact that cannot
-   * be read, what {@link FactFamily.UnreadableFact} says of it.
+   * result, or a recipient. So only the kind of failure and where it happened goes on, and for a
+   * record that cannot be read, what {@link RecordFamily.UnreadableRecord} says of it. That is all
+   * that is logged here too, at whatever level.
    */
   @Override
   public TaskOutcome<AgentCommand> perform(AgentTask task, TaskContext context) {
     var agentId = agent(context);
     try {
       return attempt(agentId, task, context);
-    } catch (Exception e) {
+    } catch (Unquoted e) {
       LOG.debug("{}/{}: an attempt failed", type.value(), agentId.value(), e);
-      throw new Unquoted(e);
+      throw e;
+    } catch (Exception e) {
+      var unquoted = new Unquoted(e);
+      LOG.debug("{}/{}: an attempt failed", type.value(), agentId.value(), unquoted);
+      throw unquoted;
     }
   }
 
@@ -221,11 +223,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
       }
       case AgentTask.TakeNext() -> {
         takeNext.accept(agentId);
-        yield TaskOutcome.done();
-      }
-      case AgentTask.DeliverAnswer(var turn) -> {
-        answers.deliver(
-            agentId, turn, () -> StoredAnswer.of(agentId, turn, events(agentId), contents));
         yield TaskOutcome.done();
       }
       case AgentTask.DeliverOutcome(var turn) -> {
@@ -303,14 +300,6 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
             case AgentTask.DeliverOutcome _ -> {
               LOG.error(
                   "{}/{}: gave up delivering the outcome of a turn; its row is kept: {}",
-                  type.value(),
-                  agentId.value(),
-                  why(abandoned));
-              yield Optional.empty();
-            }
-            case AgentTask.DeliverAnswer _ -> {
-              LOG.error(
-                  "{}/{}: gave up filling the slot of a turn: {}",
                   type.value(),
                   agentId.value(),
                   why(abandoned));
@@ -508,14 +497,16 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     var active = transcript.read(agentId, underWay).get(turn);
     var shown = shownContext.of(agentId, turn, events, shownPast, active);
     var options =
-        effect.answerOnly() ? config.options.withToolChoice(ToolChoice.ANSWER) : config.options;
+        effect.answerOnly()
+            ? config.shared.options.withToolChoice(ToolChoice.ANSWER)
+            : config.shared.options;
     // Before the model is asked, so that nothing is spent on a call that cannot be recorded.
     var record = Optional.of(records.write(agentId, shown, options, shownPast, turns));
     audience.live(agentId, new Narration.Thinking());
     var result =
         audience.listening()
-            ? config.provider.infer(shown, options, narratorFor(agentId))
-            : config.provider.infer(shown, options);
+            ? config.shared.provider.infer(shown, options, narratorFor(agentId))
+            : config.shared.provider.infer(shown, options);
     var spent = usage(result);
     return TaskOutcome.tell(
         switch (result) {
@@ -728,7 +719,7 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
     ToolRun<?> run;
     try {
       run = knowledge.forTool(agentId, effect.turn(), call, effect.idempotencyKey());
-    } catch (FactFamily.UnreadableFact e) {
+    } catch (RecordFamily.UnreadableRecord e) {
       return notRun(agentId, effect, context, e.getMessage());
     }
     ToolResult result;
@@ -989,11 +980,11 @@ final class AgentTasks implements TaskHandler<AgentTask, AgentCommand> {
 
     private final String kind;
 
-    Unquoted(Exception failure) {
+    Unquoted(Throwable failure) {
       super(failure.getClass().getName(), null, false, true);
       this.kind =
-          failure instanceof FactFamily.UnreadableFact unreadable
-              ? "a fact that cannot be read: " + unreadable.getMessage()
+          failure instanceof RecordFamily.UnreadableRecord unreadable
+              ? "a " + unreadable.noun() + " that cannot be read: " + unreadable.getMessage()
               : failure.getClass().getName();
       setStackTrace(failure.getStackTrace());
     }

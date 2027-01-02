@@ -32,7 +32,7 @@ record FactLog<F>(List<Row<F>> rows) {
   /**
    * One fact as it was saved.
    *
-   * @param fact reads the fact, and throws {@link FactFamily.UnreadableFact} if it cannot
+   * @param fact reads the fact, and throws {@link RecordFamily.UnreadableRecord} if it cannot
    */
   record Row<F>(
       Supplier<F> fact, Seq establishedAt, Optional<Seq> refutedAt, Optional<Seq> clearedAt) {

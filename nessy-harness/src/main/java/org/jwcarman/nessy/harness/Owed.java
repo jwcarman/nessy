@@ -63,15 +63,27 @@ final class Owed {
         > 0;
   }
 
-  /** How many outcomes of this type of agent are still to be delivered, or to be owed. */
-  int outstanding() {
+  /** How many outcomes that the application is to be handed are still owed, or to be owed. */
+  int owedToApplication() {
+    return outstanding("<>");
+  }
+
+  /** How many outcomes that calls of other agents are to be given are still owed, or to be owed. */
+  int owedToCalls() {
+    return outstanding("=");
+  }
+
+  private int outstanding(String compared) {
     return jdbc.sql(
             """
             SELECT (SELECT count(*) FROM nessy_backlog
-                    WHERE agent_type = :type AND recipient_type IS NOT NULL)
-                 + (SELECT count(*) FROM nessy_owed WHERE agent_type = :type)
-            """)
+                    WHERE agent_type = :type AND recipient_type %1$s :call)
+                 + (SELECT count(*) FROM nessy_owed
+                    WHERE agent_type = :type AND recipient_type %1$s :call)
+            """
+                .formatted(compared))
         .param("type", type.value())
+        .param("call", CallRecipient.TYPE)
         .query(Integer.class)
         .single();
   }

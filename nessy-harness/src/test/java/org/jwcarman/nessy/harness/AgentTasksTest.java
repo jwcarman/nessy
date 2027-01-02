@@ -81,14 +81,15 @@ class AgentTasksTest {
   }
 
   private AgentTasks tasksOf(AgentState state, JdbcTemplate approvals, Owed owed) {
-    var config = new HarnessConfig<String, Void>().instructions("Hi.").inference(model, OPTIONS);
+    var config =
+        new BuilderSteps.Chosen<String, Void>().instructions("Hi.").inference(model, OPTIONS);
     config.tools(
         Harnesses.echo("pay"),
         request -> {
           asked.incrementAndGet();
           return Awaited.ready(ApprovalResult.approved());
         });
-    var bindings = Bindings.of(config.tools);
+    var bindings = Bindings.of(config.offers());
     return new AgentTasks(
         TYPE,
         config,
@@ -98,7 +99,6 @@ class AgentTasksTest {
             new Backlog(nothing, TYPE),
             new Contents(nothing, TYPE, transactions(nothing)),
             new ApprovalTasks(approvals, TYPE, transactions(approvals)),
-            new Answers(nothing, TYPE, transactions(nothing), null, Duration.ofDays(1)),
             owed),
         AgentKnowledge.of(config, null, bindings, nothing, TYPE),
         new SubagentCalls(

@@ -31,7 +31,7 @@ final class InputRun<F> implements InputContext<F> {
 
   private final AgentId agentId;
   private final TurnId turn;
-  private final FactFamily<F> family;
+  private final RecordFamily<F> family;
   private final Facts<F> facts;
   private final Changes<F> changes;
   private List<F> known;
@@ -40,7 +40,7 @@ final class InputRun<F> implements InputContext<F> {
   /**
    * @param turn the turn that the input will start
    */
-  InputRun(AgentId agentId, TurnId turn, FactFamily<F> family, Facts<F> facts) {
+  InputRun(AgentId agentId, TurnId turn, RecordFamily<F> family, Facts<F> facts) {
     this.agentId = agentId;
     this.turn = turn;
     this.family = family;
@@ -59,7 +59,7 @@ final class InputRun<F> implements InputContext<F> {
   }
 
   /**
-   * @throws FactFamily.UnreadableFact if a fact that is still known cannot be read
+   * @throws RecordFamily.UnreadableRecord if a fact that is still known cannot be read
    */
   @Override
   public synchronized Knowledge<F> knowledge() {
@@ -101,7 +101,7 @@ final class InputRun<F> implements InputContext<F> {
   /**
    * Has the facts of the input found, and takes no more changes afterwards.
    *
-   * @throws FactFamily.UnreadableFact if the changes need what is known and it cannot be read
+   * @throws RecordFamily.UnreadableRecord if the changes need what is known and it cannot be read
    */
   <I> void find(I input, BiConsumer<I, InputContext<F>> finder) {
     try {

@@ -31,6 +31,7 @@ import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceResult;
@@ -45,8 +46,8 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 /**
  * A process that is told two things and dies in the middle of the first: during a model call,
  * during a tool call, or just after a tool's result was saved. Or one that is asked something and
- * dies once its turn has ended, before the answer is in its slot. Nothing is closed or rolled back:
- * the process is halted.
+ * dies once its turn has ended, before the outcome is delivered, or while the handler has it.
+ * Nothing is closed or rolled back: the process is halted.
  */
 final class DoomedAgent {
 
@@ -55,15 +56,19 @@ final class DoomedAgent {
   static final String USERNAME = "NESSY_CHILD_USERNAME";
   static final String PASSWORD = "NESSY_CHILD_PASSWORD";
 
-  /** What the child prints before the id of the answer it asked for. */
-  static final String ANSWER_ID = "ANSWER_ID=";
+  /** Who the asked child names as the one to hear. */
+  static final Ref ASKER = new Ref("the asker");
+
+  /** What the child prints before the key of the delivery it had when it died. */
+  static final String KEY = "KEY=";
 
   /** Where to die. */
   enum During {
     A_MODEL_CALL,
     A_TOOL_CALL,
     AFTER_A_RESULT,
-    BEFORE_THE_ANSWER
+    BEFORE_THE_DELIVERY,
+    THE_DELIVERY
   }
 
   /** What paying establishes. */
@@ -129,7 +134,7 @@ final class DoomedAgent {
         .single();
   }
 
-  /** Asks one thing, says where the answer will be, and dies in the commit after its turn's. */
+  /** Asks one thing, and dies in the first commit after its turn's, with nothing delivered. */
   private static void askAndDie(AgentType type, AgentId agent, DataSource dataSource)
       throws InterruptedException {
     var elsewhere =
@@ -142,39 +147,52 @@ final class DoomedAgent {
 
           @Override
           protected void doCommit(DefaultTransactionStatus status) {
-            // Before the commit, so what this one would put in the mailbox is never there.
             if (turnEnded(elsewhere, agent)) {
               Runtime.getRuntime().halt(HALTED);
             }
             super.doCommit(status);
           }
         };
-    var said = new CountDownLatch(1);
-    var model =
-        new ScriptedModel(context -> {
+    // The handler never returns, so what is owed is never removed here.
+    askAndStayAlive(
+        type,
+        agent,
+        HarnessFactory.of(dataSource, transactions, SHORT),
+        (to, outcome, delivery) -> {
           try {
-            said.await();
+            stayAlive();
           } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
           }
-          return Samples.answer("paid");
         });
-    var notifier = Harnesses.notifier(dataSource);
-    var mailboxes = Harnesses.mailboxes(dataSource, notifier, Duration.ofDays(30));
-    notifier.start();
-    var factory = HarnessFactory.of(dataSource, transactions, mailboxes, SHORT);
+  }
+
+  /** Asks one thing, and dies in the handler, having said which delivery it was. */
+  private static void askAndDieDelivering(AgentType type, AgentId agent, DataSource dataSource)
+      throws InterruptedException {
+    askAndStayAlive(
+        type,
+        agent,
+        HarnessFactory.of(dataSource, new DataSourceTransactionManager(dataSource), SHORT),
+        (to, outcome, delivery) -> {
+          System.out.println(KEY + delivery.key());
+          System.out.flush();
+          Runtime.getRuntime().halt(HALTED);
+        });
+  }
+
+  private static void askAndStayAlive(
+      AgentType type, AgentId agent, HarnessFactory factory, OutcomeHandler<Ref, String> handler)
+      throws InterruptedException {
     factory.start();
-    var harness =
-        factory.createAsk(
-            type,
-            String.class,
-            String.class,
-            config -> config.instructions("You pay bills.").inference(model, OPTIONS));
-    var pending = harness.ask(agent, "one");
-    System.out.println(ANSWER_ID + pending.id());
-    System.out.flush();
-    said.countDown();
+    factory
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You pay bills.")
+        .inference(new ScriptedModel(_ -> Samples.answer("paid")), OPTIONS)
+        .deliver(Ref.class, handler)
+        .build()
+        .ask(agent, "one", ASKER);
     stayAlive();
   }
 
@@ -205,8 +223,12 @@ final class DoomedAgent {
     dataSource.setJdbcUrl(System.getenv(URL));
     dataSource.setUsername(System.getenv(USERNAME));
     dataSource.setPassword(System.getenv(PASSWORD));
-    if (during == During.BEFORE_THE_ANSWER) {
+    if (during == During.BEFORE_THE_DELIVERY) {
       askAndDie(type, agent, dataSource);
+      return;
+    }
+    if (during == During.THE_DELIVERY) {
+      askAndDieDelivering(type, agent, dataSource);
       return;
     }
     // Not before both have been told, so that one is waiting when the process dies.

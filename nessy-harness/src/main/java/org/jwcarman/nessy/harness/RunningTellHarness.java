@@ -23,7 +23,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
@@ -62,7 +61,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   private final Backlog backlog;
   private final Contents contents;
   private final ApprovalTasks approvals;
-  private final Answers answers;
   private final AgentKnowledge<I, ?> knowledge;
   private final TransactionTemplate transactions;
   private final SubagentCalls subagentCalls;
@@ -77,7 +75,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
   RunningTellHarness(
       AgentType type,
       Class<I> inputType,
-      HarnessConfig<I, ?> config,
+      BuilderSteps.Chosen<I, ?> config,
       Bindings<?> bindings,
       Timing timing,
       Pawl pawl,
@@ -94,13 +92,12 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     this.backlog = tables.backlog();
     this.contents = tables.contents();
     this.approvals = tables.approvals();
-    this.answers = tables.answers();
     this.knowledge = knowledge;
     this.transactions = transactions;
     // Work may be found at once, before the machine is assigned.
     var started = new CompletableFuture<RunningTellHarness<I>>();
     this.subagentCalls = subagents.apply(id -> started.join().state(id));
-    this.audience = new Audience(type, config.listeners);
+    this.audience = new Audience(type, config.shared.listeners);
     this.owed = tables.owed();
     var deliverOutcome = outcomes.apply(id -> started.join().events(id));
     if (begun) {
@@ -110,7 +107,7 @@ final class RunningTellHarness<I> implements TellHarness<I> {
     // The work after turns, which only a harness with a summaries contributor has. Built before
     // the machine that tells it of turns.
     var after =
-        Optional.ofNullable(config.summaries)
+        Optional.ofNullable(config.shared.summaries)
             .map(summaries ->
                 pawl.stateMachine(AfterTurns.nameFor(type))
                     .states(AfterTurns.State.class, AfterTurns::initial)
@@ -156,13 +153,10 @@ final class RunningTellHarness<I> implements TellHarness<I> {
                     transactions))
             .decider(
                 new PawlCore(
-                    config.turnPolicy,
+                    config.shared.turnPolicy,
                     timing.retryPauses(),
                     new Reports(
-                        reports.answer(),
-                        reports.outcome(),
-                        audience.listening(),
-                        config.summaries != null)))
+                        reports.outcome(), audience.listening(), config.shared.summaries != null)))
             .build();
     started.complete(this);
   }
@@ -174,44 +168,29 @@ final class RunningTellHarness<I> implements TellHarness<I> {
 
   @Override
   public TellOutcome tell(AgentId agentId, I input) {
-    save(agentId, input, () -> null);
+    save(agentId, input, null);
     return new TellOutcome.Accepted();
-  }
-
-  /**
-   * How an input was saved.
-   *
-   * @param slot what {@code answerTo} gave
-   * @param joined whether it was saved in a transaction that the caller already had
-   */
-  record Saved(String slot, boolean joined) {}
-
-  /**
-   * Saves an input, and starts its turn if the agent is idle.
-   *
-   * @param answerTo gives the slot that the input's turn has to fill, or null if it is told. It is
-   *     called inside the transaction that saves the input.
-   */
-  Saved save(AgentId agentId, I input, Supplier<String> answerTo) {
-    return save(agentId, input, answerTo, null);
   }
 
   /** Saves an input whose turn owes its outcome to a recipient. */
   void saveOwed(AgentId agentId, I input, StoredRecipient recipient) {
-    save(agentId, input, () -> null, recipient);
+    save(agentId, input, Objects.requireNonNull(recipient, "recipient"));
   }
 
-  private Saved save(
-      AgentId agentId, I input, Supplier<String> answerTo, StoredRecipient recipient) {
+  /**
+   * Saves an input, and starts its turn if the agent is idle.
+   *
+   * @param recipient who its turn owes an outcome, or null if it is told
+   */
+  private void save(AgentId agentId, I input, StoredRecipient recipient) {
     Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(input, "input");
     byte[] written = codec.encode(input);
     // Tried now, so that an input that cannot be used fails for whoever sent it.
     content(codec.decode(written));
-    return transactions.execute(status -> {
+    transactions.executeWithoutResult(status -> {
       backlog.lock(agentId);
-      var slot = answerTo.get();
-      long place = backlog.add(agentId, written, Instant.now(), slot, recipient);
+      long place = backlog.add(agentId, written, Instant.now(), recipient);
       // A failed statement while feeding would spoil the transaction, and the input just added
       // would be lost at the commit. Going back to here keeps it.
       backlog.savepoint();
@@ -227,7 +206,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
         report(agentId, e);
       }
       backlog.releaseSavepoint();
-      return new Saved(slot, !status.isNewTransaction());
     });
   }
 
@@ -313,8 +291,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
           failedCall(CallFailure.FAILED, "The other agent's model declined.");
       case AskOutcome.Failed<?> failed ->
           failedCall(CallFailure.FAILED, "The other agent failed: " + failed.reason());
-      case AskOutcome.Terminated<?> _, AskOutcome.Expired<?> _ ->
-          throw new IllegalStateException("no turn comes to " + outcome.getClass().getSimpleName());
     };
   }
 
@@ -408,9 +384,6 @@ final class RunningTellHarness<I> implements TellHarness<I> {
           if (!recorded.isEmpty()) {
             start.facts().accept(recorded.getFirst().event().seq());
             backlog.remove(front);
-            if (front.answerTo() != null) {
-              answers.owe(agentId, turn, front.answerTo());
-            }
             if (front.recipient() != null) {
               owed.add(agentId, turn, front.recipient());
             }

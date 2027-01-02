@@ -103,10 +103,31 @@ public interface HarnessBuilder {
     Settings<I, F> tools(
         ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer);
 
-    /** A subagent as a tool, as {@link HarnessConfig#tools(SubagentHarness, Approver)} explains. */
+    /**
+     * Makes a subagent a tool of this agent. The model writes what the subagent is asked, and reads
+     * its answer as the tool's result. Any other outcome is a failed call. The tool has the name
+     * and description the subagent was made with.
+     *
+     * <p>Each call is put to a new agent, whose id is the call's idempotency key, and a call that
+     * is tried again asks once. The call is put aside while it waits, so nothing is held, and both
+     * agents can be restarted in the meantime. The outcome is saved until it is delivered, which
+     * takes a server that has this harness too. The call is given up on when it has waited as long
+     * as an approval may.
+     *
+     * @param subagent made by the same factory as this harness
+     * @param approver says whether each call may be made
+     */
     Settings<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver);
 
-    /** As {@link HarnessConfig#enricher(KnowledgeEnricher)} explains. */
+    /**
+     * Adds evidence to each approval request before the approver is asked, from what is known or
+     * from anywhere else. Each one given runs, in order, before those of {@link
+     * ToolsConfig#enricher}. If it throws, the request is tried three times and then the call is
+     * not approved.
+     *
+     * <p>The evidence is then saved and closed. The approver cannot add to it, and if the approver
+     * fails it is asked again with the same evidence.
+     */
     Settings<I, F> enricher(KnowledgeEnricher<F> enricher);
 
     /** An enricher that uses no facts, in its place among the others. */
@@ -121,11 +142,31 @@ public interface HarnessBuilder {
     /** As {@link HarnessConfig#turnPolicy} explains. */
     Settings<I, F> turnPolicy(TurnPolicy policy);
 
-    /** As {@link HarnessConfig#whenTurnEnds} explains. */
+    /**
+     * Called when a turn is over. It may be called twice for one turn, and is called again if it
+     * throws.
+     */
     Settings<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback);
 
     /** Something that hears what these agents do, as {@link HarnessConfig#listener} explains. */
     Settings<I, F> listener(NarrationListener listener);
+
+    /**
+     * Agents that are asked, and answer in plain text. Each ask names who hears how it turned out,
+     * and the handler is given that and the outcome.
+     *
+     * @param recipientType what an ask names: a record, or a sealed interface of records
+     * @param handler hears each outcome, as {@link OutcomeHandler} describes
+     * @throws IllegalArgumentException if the type is neither, or two of its records have one name
+     */
+    <R> Finish<AskHarness<I, String, R>> deliver(
+        Class<R> recipientType, BiConsumer<? super R, ? super AskOutcome<String>> handler);
+
+    /**
+     * As {@link #deliver(Class, BiConsumer)}, for a handler that also hears which delivery it is.
+     */
+    <R> Finish<AskHarness<I, String, R>> deliver(
+        Class<R> recipientType, OutcomeHandler<R, String> handler);
 
     /**
      * Agents that answer each input with this. For {@code String} the model writes plain text. For
@@ -144,6 +185,22 @@ public interface HarnessBuilder {
    * @param <O> what they answer
    */
   interface Answer<I, O> {
+
+    /**
+     * Agents that are asked. Each ask names who hears how it turned out, and the handler is given
+     * that and the outcome.
+     *
+     * @param recipientType what an ask names: a record, or a sealed interface of records
+     * @param handler hears each outcome, as {@link OutcomeHandler} describes
+     * @throws IllegalArgumentException if the type is neither, or two of its records have one name
+     */
+    <R> Finish<AskHarness<I, O, R>> deliver(
+        Class<R> recipientType, BiConsumer<? super R, ? super AskOutcome<O>> handler);
+
+    /**
+     * As {@link #deliver(Class, BiConsumer)}, for a handler that also hears which delivery it is.
+     */
+    <R> Finish<AskHarness<I, O, R>> deliver(Class<R> recipientType, OutcomeHandler<R, O> handler);
 
     /**
      * Agents that only other agents ask, as a tool.
@@ -171,7 +228,7 @@ public interface HarnessBuilder {
      *     what a subagent is asked or answers cannot be described, if the facts are not a sealed
      *     family of records, or if the name ends in {@code " after turns"}
      * @throws IllegalStateException if the factory is closed, or if agents of this name were of
-     *     another kind and answers or outcomes are still owed. Nothing is started then.
+     *     another kind and outcomes are still owed. Nothing is started then.
      */
     H build();
   }

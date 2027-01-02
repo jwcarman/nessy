@@ -47,13 +47,4 @@ public sealed interface AskOutcome<O> {
    * @param stats what the turn did and what it cost
    */
   record Failed<O>(String reason, TurnStats stats) implements AskOutcome<O> {}
-
-  /** The agent was terminated before it could answer. */
-  record Terminated<O>() implements AskOutcome<O> {}
-
-  /**
-   * The answer is not there any more, or never came in the time answers are kept, or the id names
-   * no answer.
-   */
-  record Expired<O>() implements AskOutcome<O> {}
 }

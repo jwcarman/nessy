@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.ask;
 import static org.jwcarman.nessy.harness.Harnesses.call;
 import static org.jwcarman.nessy.harness.Harnesses.callingThenAnswering;
 import static org.jwcarman.nessy.harness.Harnesses.running;
@@ -42,6 +43,8 @@ import org.jwcarman.nessy.api.NarrationListener;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.CallId;
 import org.jwcarman.nessy.engine.core.StoryEvents;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
@@ -318,22 +321,23 @@ class ListenerTest {
   class An_asked_agent {
 
     @Test
-    void is_heard_too() throws InterruptedException {
+    void is_heard_too() {
       server = Harnesses.server();
+      var outcomes = new Outcomes<String>();
       var harness =
-          server.factory.createAsk(
-              type,
-              String.class,
-              String.class,
-              config ->
-                  config
-                      .instructions("You answer.")
-                      .inference(answering(), OPTIONS)
-                      .listener(heard::add));
+          server
+              .factory
+              .harness(type.value())
+              .input(String.class)
+              .instructions("You answer.")
+              .inference(answering(), OPTIONS)
+              .listener(heard::add)
+              .deliver(Ref.class, outcomes)
+              .build();
 
-      var outcome = harness.ask(agent, "what is it").await(LIMIT);
+      var recipient = ask(harness, agent, "what is it");
 
-      assertThat(outcome).get().isInstanceOf(AskOutcome.Answered.class);
+      assertThat(outcomes.of(recipient)).isInstanceOf(AskOutcome.Answered.class);
       await().atMost(LIMIT).until(() -> heard.size() >= 3);
       assertThat(kinds(heard)).containsExactlyInAnyOrder("TurnStarted", "Thinking", "Answered");
     }

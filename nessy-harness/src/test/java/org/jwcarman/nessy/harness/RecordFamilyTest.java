@@ -30,7 +30,7 @@ import org.jwcarman.nessy.harness.ReturnFact.OrderConfirmed;
 import org.jwcarman.nessy.harness.ReturnFact.ReasonGiven;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class FactFamilyTest {
+class RecordFamilyTest {
 
   interface Open {}
 
@@ -91,35 +91,35 @@ class FactFamilyTest {
 
     @Test
     void is_refused_if_it_is_not_sealed() {
-      assertThatThrownBy(() -> FactFamily.of(Open.class))
+      assertThatThrownBy(() -> RecordFamily.facts(Open.class))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("Open");
     }
 
     @Test
     void is_refused_if_it_has_anything_but_records_in_it() {
-      assertThatThrownBy(() -> FactFamily.of(Layered.class))
+      assertThatThrownBy(() -> RecordFamily.facts(Layered.class))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("Inner");
     }
 
     @Test
     void is_refused_if_two_of_its_records_have_one_name() {
-      assertThatThrownBy(() -> FactFamily.of(Doubled.class))
+      assertThatThrownBy(() -> RecordFamily.facts(Doubled.class))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("Same");
     }
 
     @Test
     void says_what_type_it_is() {
-      assertThat(FactFamily.of(ReturnFact.class).type()).isEqualTo(ReturnFact.class);
+      assertThat(RecordFamily.facts(ReturnFact.class).type()).isEqualTo(ReturnFact.class);
     }
   }
 
   @Nested
   class A_fact {
 
-    private final FactFamily<ReturnFact> family = FactFamily.of(ReturnFact.class);
+    private final RecordFamily<ReturnFact> family = RecordFamily.facts(ReturnFact.class);
 
     @Test
     void is_named_for_its_record() {
@@ -138,7 +138,7 @@ class FactFamilyTest {
 
     @Test
     void is_refused_if_it_would_not_read_back_equal() {
-      var scored = FactFamily.of(Scored.class);
+      var scored = RecordFamily.facts(Scored.class);
       var scores = new Scored.Scores(new int[] {1, 2});
 
       assertThatThrownBy(() -> scored.write(scores))
@@ -148,7 +148,7 @@ class FactFamilyTest {
 
     @Test
     void is_refused_if_it_cannot_be_read_back_at_all() {
-      var drawn = FactFamily.of(Drawn.class);
+      var drawn = RecordFamily.facts(Drawn.class);
       var drawing = new Drawn.Drawing(new Square(2));
 
       assertThatThrownBy(() -> drawn.write(drawing))
@@ -162,7 +162,7 @@ class FactFamilyTest {
       byte[] body = "{}".getBytes(UTF_8);
 
       assertThatThrownBy(() -> family.read("Gone", body))
-          .isInstanceOf(FactFamily.UnreadableFact.class)
+          .isInstanceOf(RecordFamily.UnreadableRecord.class)
           .hasMessageContaining("Gone");
     }
 
@@ -171,7 +171,7 @@ class FactFamilyTest {
       byte[] body = "{\"reason\":hush".getBytes(UTF_8);
 
       assertThatThrownBy(() -> family.read("ReasonGiven", body))
-          .isInstanceOf(FactFamily.UnreadableFact.class)
+          .isInstanceOf(RecordFamily.UnreadableRecord.class)
           .hasMessageContaining("ReasonGiven")
           .hasMessageNotContaining("hush")
           .hasNoCause();
@@ -182,7 +182,7 @@ class FactFamilyTest {
       byte[] body = "{\"why\":\"damaged\"}".getBytes(UTF_8);
 
       assertThatThrownBy(() -> family.read("ReasonGiven", body))
-          .isInstanceOf(FactFamily.UnreadableFact.class);
+          .isInstanceOf(RecordFamily.UnreadableRecord.class);
     }
 
     @Test
@@ -190,7 +190,7 @@ class FactFamilyTest {
       byte[] body = "null".getBytes(UTF_8);
 
       assertThatThrownBy(() -> family.read("ReasonGiven", body))
-          .isInstanceOf(FactFamily.UnreadableFact.class);
+          .isInstanceOf(RecordFamily.UnreadableRecord.class);
     }
 
     @Test
@@ -198,22 +198,22 @@ class FactFamilyTest {
       byte[] body = "{\"reason\":\"damaged\",\"why\":\"hush\"}".getBytes(UTF_8);
 
       assertThatThrownBy(() -> family.read("ReasonGiven", body))
-          .isInstanceOf(FactFamily.UnreadableFact.class)
+          .isInstanceOf(RecordFamily.UnreadableRecord.class)
           .hasMessageNotContaining("hush");
     }
 
     @Test
     void a_body_that_lacks_a_component_is_unreadable() {
-      var noted = FactFamily.of(Noted.class);
+      var noted = RecordFamily.facts(Noted.class);
       byte[] body = "{\"text\":\"late\"}".getBytes(UTF_8);
 
       assertThatThrownBy(() -> noted.read("Note", body))
-          .isInstanceOf(FactFamily.UnreadableFact.class);
+          .isInstanceOf(RecordFamily.UnreadableRecord.class);
     }
 
     @Test
     void reads_back_a_null_component_and_an_empty_one() {
-      var noted = FactFamily.of(Noted.class);
+      var noted = RecordFamily.facts(Noted.class);
       List<Noted> notes =
           List.of(
               new Noted.Note(null, Optional.of("dana")), new Noted.Note("late", Optional.empty()));
@@ -225,7 +225,7 @@ class FactFamilyTest {
 
     @Test
     void may_have_methods_of_its_own() {
-      var helped = FactFamily.of(Helped.class);
+      var helped = RecordFamily.facts(Helped.class);
       var amount = new Helped.Amount(500, true);
 
       byte[] body = helped.write(amount);
@@ -236,7 +236,7 @@ class FactFamilyTest {
 
     @Test
     void may_hold_a_record_that_has_methods_of_its_own() {
-      var helped = FactFamily.of(Helped.class);
+      var helped = RecordFamily.facts(Helped.class);
       var paid = new Helped.Paid(new Money(5));
 
       byte[] body = helped.write(paid);

@@ -548,8 +548,7 @@ class LoggingTest {
             owed,
             new Contents(database, childType, Harnesses.transactions()),
             id -> List.of(),
-            null,
-            type -> null);
+            OutcomeDelivery.nowhere(childType));
 
     assertThatThrownBy(() -> delivery.accept(agent, turn))
         .isInstanceOf(IllegalStateException.class);

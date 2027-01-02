@@ -17,17 +17,17 @@ package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.ask;
 
-import java.time.Duration;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** A type whose agents were asked, and are told after the next start. */
@@ -38,24 +38,25 @@ class AskedThenToldTest {
   private final AgentType type = Harnesses.freshType();
   private final AgentId agent = AgentId.random();
 
-  private AskHarness<String, String> asked(Harnesses.Server server) {
-    return server.factory.createAsk(
-        type,
-        String.class,
-        String.class,
-        config ->
-            config
-                .instructions("You answer.")
-                .inference(new ScriptedModel(_ -> Samples.answer("fine")), OPTIONS));
+  private final Outcomes<String> outcomes = new Outcomes<>();
+
+  private AskHarness<String, String, Ref> asked(Harnesses.Server server) {
+    return server
+        .factory
+        .harness(type.value())
+        .input(String.class)
+        .instructions("You answer.")
+        .inference(new ScriptedModel(_ -> Samples.answer("fine")), OPTIONS)
+        .deliver(Ref.class, outcomes)
+        .build();
   }
 
   @Test
-  void a_type_with_a_question_waiting_is_not_told_until_it_is_answered()
-      throws InterruptedException {
-    String id;
+  void a_type_with_a_question_waiting_is_not_told_until_it_is_answered() {
+    Ref first;
     try (var server = Harnesses.server()) {
       asked(server);
-      id = waiting(server);
+      first = waiting();
     }
 
     try (var server = Harnesses.server()) {
@@ -69,32 +70,26 @@ class AskedThenToldTest {
       assertThatThrownBy(told::build)
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining(type.value())
-          .hasMessageContaining("its agents were asked and 1 questions are still to be answered");
+          .hasMessageContaining("its agents were asked and 1 outcome is still to be delivered");
 
       // Nothing was started, so this factory can still be given the type, and be asked.
       var harness = asked(server);
-      harness.ask(agent, "and?");
+      ask(harness, agent, "and?");
 
-      assertThat(harness.answer(id).await(LIMIT)).get().isInstanceOf(AskOutcome.Answered.class);
+      assertThat(outcomes.of(first)).isInstanceOf(AskOutcome.Answered.class);
     }
   }
 
   /** A question as it is left when the process stops before the question's turn begins. */
-  private String waiting(Harnesses.Server server) {
-    var answers =
-        new Answers(
-            new JdbcTemplate(Harnesses.dataSource()),
-            type,
-            Harnesses.transactions(),
-            server.mailboxes,
-            Duration.ofDays(1));
-    var id = answers.open();
+  private Ref waiting() {
+    var recipient = Ref.fresh();
     JdbcClient.create(Harnesses.dataSource())
         .sql(
-            "INSERT INTO nessy_backlog (agent_type, agent_id, input, arrived_at, answer_to)"
-                + " VALUES (?, ?, convert_to('\"well?\"', 'UTF8'), now(), ?)")
-        .params(type.value(), agent.value(), id)
+            "INSERT INTO nessy_backlog"
+                + " (agent_type, agent_id, input, arrived_at, recipient_type, recipient)"
+                + " VALUES (?, ?, convert_to('\"well?\"', 'UTF8'), now(), 'Ref', ?)")
+        .params(type.value(), agent.value(), StoredJson.FACTS.create(Ref.class).encode(recipient))
         .update();
-    return id;
+    return recipient;
   }
 }

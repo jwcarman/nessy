@@ -18,6 +18,7 @@ package org.jwcarman.nessy.harness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.jwcarman.nessy.harness.Harnesses.ask;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -36,6 +37,8 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.ReplyOutcome;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
@@ -175,35 +178,37 @@ class LocalModelTest {
                     .baseUrl(System.getProperty("nessy.live.base-url", "http://localhost:1234/v1"))
                     .vendor("lmstudio"));
         var server = Harnesses.server(Timing.USUAL)) {
+      var outcomes = new Outcomes<Payable>();
       var clerk =
-          server.factory.createAsk(
-              Harnesses.freshType(),
-              String.class,
-              Payable.class,
-              config ->
-                  config
-                      .instructions("You look up what is owed on an invoice.")
-                      .inference(
-                          recording(provider), InferenceOptions.of(model).withMaxOutputTokens(4000))
-                      .tools(read, Approver.allow())
-                      .listener(narrated -> {
-                        if (narrated.event() instanceof Narration.ContentDelta) {
-                          pieces.incrementAndGet();
-                        }
-                      }));
+          server
+              .factory
+              .harness(Harnesses.freshType().value())
+              .input(String.class)
+              .instructions("You look up what is owed on an invoice.")
+              .inference(recording(provider), InferenceOptions.of(model).withMaxOutputTokens(4000))
+              .tools(read, Approver.allow())
+              .listener(narrated -> {
+                if (narrated.event() instanceof Narration.ContentDelta) {
+                  pieces.incrementAndGet();
+                }
+              })
+              .answer(Payable.class)
+              .deliver(Ref.class, outcomes)
+              .build();
 
-      var outcome = clerk.ask(agent, "What do we owe on invoice INV-4471?").await(A_TURN);
+      var recipient = ask(clerk, agent, "What do we owe on invoice INV-4471?");
+
+      await().atMost(A_TURN).until(() -> !outcomes.to(recipient).isEmpty());
+      var outcome = outcomes.to(recipient).getFirst().outcome();
 
       System.out.println("LIVE " + outcome);
       assertThat(reads.get()).as("invoices read").isPositive();
       assertThat(outcome)
-          .hasValueSatisfying(it ->
-              assertThat(it)
-                  .isInstanceOfSatisfying(
-                      AskOutcome.Answered.class,
-                      answered ->
-                          assertThat(((Payable) answered.value()).amount())
-                              .isEqualByComparingTo("1250.00")));
+          .isInstanceOfSatisfying(
+              AskOutcome.Answered.class,
+              answered ->
+                  assertThat(((Payable) answered.value()).amount())
+                      .isEqualByComparingTo("1250.00"));
       await().atMost(Harnesses.LIMIT).until(() -> pieces.get() > 0);
     }
   }

@@ -37,7 +37,7 @@ import org.jwcarman.nessy.inference.Failure;
 import org.jwcarman.varve.Block;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** What is put in a slot for a turn that is over. */
+/** What a turn that is over came to, as it is delivered. */
 @Tag("container")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class StoredAnswerTest {

@@ -255,7 +255,6 @@ class SubagentHarnessTest {
     assertThat(model.shown).hasSize(2);
     await().atMost(LIMIT).until(() -> owed() == 0 && openCalls() == 0);
     assertThat(rows("nessy_backlog", childType)).isZero();
-    assertThat(rows("nessy_asked", childType)).isZero();
   }
 
   @Test

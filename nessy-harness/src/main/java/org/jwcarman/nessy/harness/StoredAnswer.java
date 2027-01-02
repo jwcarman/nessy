@@ -15,10 +15,8 @@
  */
 package org.jwcarman.nessy.harness;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Collectors;
-import org.jwcarman.codec.Codec;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.PayloadRef;
 import org.jwcarman.nessy.api.TurnId;
@@ -28,8 +26,7 @@ import org.jwcarman.nessy.engine.core.TurnTally;
 import org.jwcarman.varve.Block;
 
 /**
- * What a turn came to, for whoever is to hear of it. A slot holds it as a string, written and read
- * here.
+ * What a turn came to, for whoever is to hear of it.
  *
  * @param body the answer's text, the category of a refusal, or why there is no answer
  */
@@ -42,8 +39,6 @@ record StoredAnswer(Kind kind, String body, TurnStats stats) {
   }
 
   private static final String CUT_OFF = "the answer was cut off";
-
-  private static final Codec<StoredAnswer> CODEC = StoredJson.CODECS.create(StoredAnswer.class);
 
   /**
    * @param events everything that happened to the agent
@@ -73,14 +68,6 @@ record StoredAnswer(Kind kind, String body, TurnStats stats) {
       }
     }
     throw new IllegalStateException("turn " + turn + " is not over");
-  }
-
-  static StoredAnswer read(String written) {
-    return CODEC.decode(written.getBytes(StandardCharsets.UTF_8));
-  }
-
-  String written() {
-    return new String(CODEC.encode(this), StandardCharsets.UTF_8);
   }
 
   private static String text(AgentId agentId, PayloadRef answer, Contents contents) {

@@ -110,10 +110,6 @@
       <version>${pawl.version}</version>
     </dependency>
     <dependency>
-      <groupId>org.jwcarman.substrate</groupId>
-      <artifactId>substrate-api</artifactId>
-    </dependency>
-    <dependency>
       <groupId>org.jwcarman.codec</groupId>
       <artifactId>codec-jackson</artifactId>
     </dependency>
@@ -157,16 +153,6 @@
       <groupId>org.jwcarman.varve</groupId>
       <artifactId>varve-tool-annotation</artifactId>
       <version>${varve.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.jwcarman.substrate</groupId>
-      <artifactId>substrate-core</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.jwcarman.substrate</groupId>
-      <artifactId>substrate-postgresql</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

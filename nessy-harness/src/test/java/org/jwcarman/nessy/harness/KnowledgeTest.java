@@ -571,11 +571,11 @@ class KnowledgeTest {
                 ran.incrementAndGet();
                 return "done";
               }));
-      var changes = new Changes<ReturnFact>(FactFamily.of(ReturnFact.class));
+      var changes = new Changes<ReturnFact>(RecordFamily.facts(ReturnFact.class));
       changes.establish(ORDER);
       var facts =
           new Facts<>(
-              new JdbcTemplate(Harnesses.dataSource()), type, FactFamily.of(ReturnFact.class));
+              new JdbcTemplate(Harnesses.dataSource()), type, RecordFamily.facts(ReturnFact.class));
       Harnesses.transactions()
           .executeWithoutResult(status ->
               facts.save(agent, Seq.of(1), TurnId.of(1), Optional.of(CallId.of("z")), changes));
@@ -1182,11 +1182,11 @@ class KnowledgeTest {
 
     /** A fact that is known, stored under a name that the family no longer has. */
     private void storeOneThatCannotBeRead() {
-      var changes = new Changes<ReturnFact>(FactFamily.of(ReturnFact.class));
+      var changes = new Changes<ReturnFact>(RecordFamily.facts(ReturnFact.class));
       changes.establish(ORDER);
       var facts =
           new Facts<>(
-              new JdbcTemplate(Harnesses.dataSource()), type, FactFamily.of(ReturnFact.class));
+              new JdbcTemplate(Harnesses.dataSource()), type, RecordFamily.facts(ReturnFact.class));
       Harnesses.transactions()
           .executeWithoutResult(status ->
               facts.save(agent, Seq.of(1), TurnId.of(1), Optional.of(CallId.of("z")), changes));
@@ -1280,7 +1280,7 @@ class KnowledgeTest {
       var harness = harness((input, context) -> context.establish(VERIFIED));
 
       assertThatThrownBy(() -> harness.tell(agent, "one"))
-          .isInstanceOf(FactFamily.UnreadableFact.class);
+          .isInstanceOf(RecordFamily.UnreadableRecord.class);
       assertThat(events(harness)).isEmpty();
       assertThat(Harnesses.rowsWaiting(agent)).isZero();
       assertThat(rows()).isEqualTo(1);

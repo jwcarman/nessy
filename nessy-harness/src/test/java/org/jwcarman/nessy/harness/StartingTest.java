@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
 import static org.jwcarman.nessy.harness.Harnesses.QUICK;
+import static org.jwcarman.nessy.harness.Harnesses.ask;
 import static org.jwcarman.nessy.harness.Harnesses.running;
 
 import java.time.Duration;
@@ -42,6 +43,8 @@ import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.api.tool.ReplyOutcome;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.nessy.harness.Harnesses.Server;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
@@ -131,23 +134,28 @@ class StartingTest {
   }
 
   @Test
-  void a_question_asked_before_the_start_is_answered_after_it() throws InterruptedException {
-    var server = opened(Harnesses.unstartedServer());
+  void a_question_asked_before_the_start_is_answered_after_it() {
+    var factory = unstarted();
+    var outcomes = new Outcomes<String>();
     var harness =
-        server.factory.createAsk(
-            type,
-            String.class,
-            String.class,
-            config -> config.instructions("You answer.").inference(model, OPTIONS));
+        factory
+            .harness(type.value())
+            .input(String.class)
+            .instructions("You answer.")
+            .inference(model, OPTIONS)
+            .deliver(Ref.class, outcomes)
+            .build();
 
-    var pending = harness.ask(agent, "one");
+    var recipient = ask(harness, agent, "one");
 
-    assertThat(pending.await(Duration.ofMillis(300))).isEmpty();
-    assertThat(model.shown).isEmpty();
+    await()
+        .during(QUIET)
+        .atMost(LIMIT)
+        .until(() -> model.shown.isEmpty() && outcomes.all.isEmpty());
 
-    server.factory.start();
+    factory.start();
 
-    assertThat(pending.await(LIMIT)).containsInstanceOf(AskOutcome.Answered.class);
+    assertThat(outcomes.of(recipient)).isInstanceOf(AskOutcome.Answered.class);
   }
 
   @Test
@@ -270,30 +278,6 @@ class StartingTest {
         .tools(child, Approver.allow())
         .whenTurnEnds(turns)
         .build();
-  }
-
-  @Test
-  void an_answer_that_is_already_there_is_heard_before_the_start() throws InterruptedException {
-    var first = opened(Harnesses.server());
-    var asked = answering(first).ask(agent, "one");
-    assertThat(asked.await(LIMIT)).containsInstanceOf(AskOutcome.Answered.class);
-    first.close();
-
-    var second = opened(Harnesses.unstartedServer());
-    List<AskOutcome<String>> heard = new CopyOnWriteArrayList<>();
-
-    answering(second).answer(asked.id()).whenAnswered(heard::add);
-
-    await().atMost(LIMIT).until(() -> !heard.isEmpty());
-    assertThat(heard).singleElement().isInstanceOf(AskOutcome.Answered.class);
-  }
-
-  private AskHarness<String, String> answering(Server server) {
-    return server.factory.createAsk(
-        type,
-        String.class,
-        String.class,
-        config -> config.instructions("You answer.").inference(model, OPTIONS));
   }
 
   @Test

@@ -18,6 +18,7 @@ package org.jwcarman.nessy.harness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.jwcarman.nessy.harness.Harnesses.ask;
 
 import java.time.Duration;
 import java.util.List;
@@ -30,12 +31,15 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.nessy.harness.AnthropicModelTest.InvoiceFact;
 import org.jwcarman.nessy.harness.AnthropicModelTest.InvoiceFact.InvoiceRead;
 import org.jwcarman.nessy.harness.AnthropicModelTest.Office;
 import org.jwcarman.nessy.harness.AnthropicModelTest.Payable;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.varve.InferenceContext;
 import org.jwcarman.varve.InferenceNarrator;
 import org.jwcarman.varve.InferenceOptions;
@@ -75,28 +79,31 @@ class OpenAiModelTest {
               }
             });
         var server = Harnesses.server(Timing.USUAL)) {
+      var outcomes = new Outcomes<Payable>();
       var asked =
-          server.factory.createAsk(
-              type,
-              String.class,
-              Payable.class,
-              InvoiceFact.class,
-              config ->
-                  config
-                      .instructions("You look up what is owed on an invoice.")
-                      .inference(
-                          recording(provider), InferenceOptions.of(MODEL).withMaxOutputTokens(8000))
-                      .tools(
-                          AnnotatedTools.of(
-                              new Office(), tools -> tools.resolver(ToolContexts.resolver())),
-                          Approver.allow())
-                      .listener(narrated -> {
-                        if (narrated.event() instanceof Narration.ContentDelta) {
-                          pieces.incrementAndGet();
-                        }
-                      }));
+          server
+              .factory
+              .harness(type.value())
+              .input(String.class)
+              .facts(InvoiceFact.class, Customizer.withDefaults())
+              .instructions("You look up what is owed on an invoice.")
+              .inference(recording(provider), InferenceOptions.of(MODEL).withMaxOutputTokens(8000))
+              .tools(
+                  AnnotatedTools.of(new Office(), tools -> tools.resolver(ToolContexts.resolver())),
+                  Approver.allow())
+              .listener(narrated -> {
+                if (narrated.event() instanceof Narration.ContentDelta) {
+                  pieces.incrementAndGet();
+                }
+              })
+              .answer(Payable.class)
+              .deliver(Ref.class, outcomes)
+              .build();
 
-      var outcome = asked.ask(agent, "What do we owe on invoice INV-1001?").await(A_TURN);
+      var recipient = ask(asked, agent, "What do we owe on invoice INV-1001?");
+
+      await().atMost(A_TURN).until(() -> !outcomes.to(recipient).isEmpty());
+      var outcome = outcomes.to(recipient).getFirst().outcome();
 
       System.out.println("LIVE " + outcome);
       report();
@@ -104,13 +111,11 @@ class OpenAiModelTest {
           .extracting(InvoiceRead::number)
           .contains("INV-1001");
       assertThat(outcome)
-          .hasValueSatisfying(it ->
-              assertThat(it)
-                  .isInstanceOfSatisfying(
-                      AskOutcome.Answered.class,
-                      answered ->
-                          assertThat(((Payable) answered.value()).amount())
-                              .isEqualByComparingTo("1250.00")));
+          .isInstanceOfSatisfying(
+              AskOutcome.Answered.class,
+              answered ->
+                  assertThat(((Payable) answered.value()).amount())
+                      .isEqualByComparingTo("1250.00"));
       await().atMost(Harnesses.LIMIT).until(() -> pieces.get() > 0);
     }
   }

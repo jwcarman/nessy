@@ -69,14 +69,14 @@ final class Changes<F> {
     }
   }
 
-  private final FactFamily<F> family;
+  private final RecordFamily<F> family;
   private final List<Written> changes = new ArrayList<>();
   private boolean cleared;
 
   /**
    * @param family what the facts are written with, or null if there will be no changes
    */
-  Changes(FactFamily<F> family) {
+  Changes(RecordFamily<F> family) {
     this.family = family;
   }
 

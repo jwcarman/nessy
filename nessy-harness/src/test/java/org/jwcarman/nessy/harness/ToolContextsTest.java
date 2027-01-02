@@ -85,7 +85,7 @@ class ToolContextsTest {
         TurnId.of(1),
         CALL,
         IdempotencyKey.of(UUID.randomUUID()),
-        FactFamily.of(ReturnFact.class),
+        RecordFamily.facts(ReturnFact.class),
         null,
         List.of(new CustomerVerified()));
   }

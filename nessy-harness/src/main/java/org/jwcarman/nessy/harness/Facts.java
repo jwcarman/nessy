@@ -40,9 +40,9 @@ final class Facts<F> {
 
   private final JdbcClient jdbc;
   private final AgentType type;
-  private final FactFamily<F> family;
+  private final RecordFamily<F> family;
 
-  Facts(JdbcTemplate operations, AgentType type, FactFamily<F> family) {
+  Facts(JdbcTemplate operations, AgentType type, RecordFamily<F> family) {
     this.jdbc = JdbcClient.create(operations);
     this.type = type;
     this.family = family;
@@ -65,7 +65,7 @@ final class Facts<F> {
    * Makes the changes, as of the event they came with. Needs a transaction and the backlog's lock.
    *
    * @param callId the call that made them, or empty for an input
-   * @throws FactFamily.UnreadableFact if a fact that is still known cannot be read, unless the
+   * @throws RecordFamily.UnreadableRecord if a fact that is still known cannot be read, unless the
    *     changes clear it
    */
   void save(AgentId agentId, Seq at, TurnId turn, Optional<CallId> callId, Changes<F> changes) {

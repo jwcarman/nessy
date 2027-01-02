@@ -26,10 +26,10 @@ import java.util.function.BiConsumer;
  */
 public final class FactsConfig<I, F> {
 
-  private final HarnessConfig<I, F> config;
+  private final BuilderSteps.Chosen<I, F> chosen;
 
-  FactsConfig(HarnessConfig<I, F> config) {
-    this.config = config;
+  FactsConfig(BuilderSteps.Chosen<I, F> chosen) {
+    this.chosen = chosen;
   }
 
   /**
@@ -45,7 +45,7 @@ public final class FactsConfig<I, F> {
    * <p>The last one given is used.
    */
   public FactsConfig<I, F> fromInput(BiConsumer<I, InputContext<F>> facts) {
-    config.factsFromInput(facts);
+    chosen.factsFromInput(facts);
     return this;
   }
 
@@ -58,7 +58,7 @@ public final class FactsConfig<I, F> {
    * at most before the turn fails. The last one given is used.
    */
   public FactsConfig<I, F> shownAs(KnowledgeRenderer<F> renderer) {
-    config.knowledgeRenderer(renderer);
+    chosen.knowledgeRenderer(renderer);
     return this;
   }
 }

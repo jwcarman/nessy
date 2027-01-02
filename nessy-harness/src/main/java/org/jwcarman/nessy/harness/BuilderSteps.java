@@ -15,8 +15,12 @@
  */
 package org.jwcarman.nessy.harness;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 import org.jwcarman.nessy.api.AgentId;
 import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Customizer;
@@ -37,6 +41,172 @@ final class BuilderSteps {
 
   static HarnessBuilder.Input start(HarnessFactory factory, AgentType type) {
     return new Input(factory, type);
+  }
+
+  /**
+   * What has been chosen for one kind of agent: what suits every agent, and what is typed to its
+   * inputs and facts.
+   *
+   * @param <I> what its agents are told
+   * @param <F> its family of facts, or {@link Void} if they are told none and can learn none
+   */
+  static final class Chosen<I, F> {
+
+    final HarnessConfig shared;
+    String instructions;
+    InputRenderer<I> renderer = InputRenderer.asString();
+    BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
+    final List<Bindings.Offer<F>> tools = new ArrayList<>();
+    final List<SubagentCalls.Subagent> subagents = new ArrayList<>();
+    final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
+    BiConsumer<I, InputContext<F>> factsFromInput;
+    KnowledgeRenderer<F> knowledgeRenderer;
+
+    Chosen() {
+      this(new HarnessConfig());
+    }
+
+    private Chosen(HarnessConfig shared) {
+      this.shared = shared;
+    }
+
+    /**
+     * What is chosen now, which nothing chosen later on this object changes. A harness is built on
+     * a copy, so that it shares none with the builder's steps or a customizer.
+     */
+    Chosen<I, F> copy() {
+      var copy = new Chosen<I, F>(shared.copy());
+      copy.instructions = instructions;
+      copy.renderer = renderer;
+      copy.whenTurnEnds = whenTurnEnds;
+      copy.tools.addAll(tools);
+      copy.subagents.addAll(subagents);
+      copy.enrichers.addAll(enrichers);
+      copy.factsFromInput = factsFromInput;
+      copy.knowledgeRenderer = knowledgeRenderer;
+      return copy;
+    }
+
+    /** Every source of tools and how its calls are handled, those of every agent first. */
+    List<Bindings.Offer<F>> offers() {
+      Stream<Bindings.Offer<F>> everyAgents =
+          shared.tools.stream()
+              .map(added ->
+                  new Bindings.Offer<>(
+                      added.source(),
+                      new Binding<F>(
+                          added.approver(), List.of(), added.policy(), Optional.empty())));
+      return Stream.concat(everyAgents, tools.stream()).toList();
+    }
+
+    /** What adds evidence to every approval request, in order, those of every agent first. */
+    List<KnowledgeEnricher<F>> allEnrichers() {
+      Stream<KnowledgeEnricher<F>> everyAgents =
+          shared.enrichers.stream().map(enricher -> without(enricher));
+      return Stream.concat(everyAgents, enrichers.stream()).toList();
+    }
+
+    private static <F> KnowledgeEnricher<F> without(ApprovalEnricher enricher) {
+      return (request, context) -> enricher.enrich(request);
+    }
+
+    Chosen<I, F> instructions(String text) {
+      this.instructions = text;
+      return this;
+    }
+
+    Chosen<I, F> inputRenderer(InputRenderer<I> inputRenderer) {
+      this.renderer = Objects.requireNonNull(inputRenderer, "inputRenderer");
+      return this;
+    }
+
+    Chosen<I, F> inference(InferenceProvider model, InferenceOptions settings) {
+      shared.inference(model, settings);
+      return this;
+    }
+
+    Chosen<I, F> tools(ToolSource source, Approver approver) {
+      return tools(source, approver, Customizer.withDefaults());
+    }
+
+    Chosen<I, F> tools(ToolSource source, Approver approver, TaskPolicy policy) {
+      Objects.requireNonNull(policy, "policy");
+      return tools(source, approver, settings -> settings.taskPolicy(policy));
+    }
+
+    Chosen<I, F> tools(
+        ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer) {
+      Objects.requireNonNull(source, "source");
+      Objects.requireNonNull(approver, "approver");
+      Objects.requireNonNull(customizer, "customizer");
+      var settings = new ToolsConfig<F>();
+      customizer.customize(settings);
+      tools.add(
+          new Bindings.Offer<>(
+              source,
+              new Binding<>(
+                  approver,
+                  List.copyOf(settings.enrichers),
+                  settings.taskPolicy,
+                  settings.offered)));
+      return this;
+    }
+
+    Chosen<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver) {
+      Objects.requireNonNull(subagent, "subagent");
+      Objects.requireNonNull(approver, "approver");
+      var source = new SubagentCalls.Subagent(subagent);
+      subagents.add(source);
+      tools.add(
+          new Bindings.Offer<>(
+              source, new Binding<>(approver, List.of(), Optional.empty(), Optional.empty())));
+      return this;
+    }
+
+    Chosen<I, F> enricher(KnowledgeEnricher<F> enricher) {
+      enrichers.add(Objects.requireNonNull(enricher, "enricher"));
+      return this;
+    }
+
+    Chosen<I, F> enricher(ApprovalEnricher enricher) {
+      Objects.requireNonNull(enricher, "enricher");
+      return enricher((request, _) -> enricher.enrich(request));
+    }
+
+    Chosen<I, F> history(HistoryContributor history) {
+      shared.history(history);
+      return this;
+    }
+
+    Chosen<I, F> history(HistoryContributor history, SummariesContributor summaries) {
+      shared.history(history, summaries);
+      return this;
+    }
+
+    Chosen<I, F> turnPolicy(TurnPolicy policy) {
+      shared.turnPolicy(policy);
+      return this;
+    }
+
+    Chosen<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
+      this.whenTurnEnds = Objects.requireNonNull(callback, "callback");
+      return this;
+    }
+
+    Chosen<I, F> listener(NarrationListener listener) {
+      shared.listener(listener);
+      return this;
+    }
+
+    Chosen<I, F> factsFromInput(BiConsumer<I, InputContext<F>> facts) {
+      this.factsFromInput = Objects.requireNonNull(facts, "facts");
+      return this;
+    }
+
+    Chosen<I, F> knowledgeRenderer(KnowledgeRenderer<F> renderer) {
+      this.knowledgeRenderer = Objects.requireNonNull(renderer, "renderer");
+      return this;
+    }
   }
 
   private record Input(HarnessFactory factory, AgentType type) implements HarnessBuilder.Input {
@@ -63,18 +233,18 @@ final class BuilderSteps {
         Class<F> factType, Customizer<FactsConfig<I, F>> facts) {
       Objects.requireNonNull(factType, "factType");
       Objects.requireNonNull(facts, "facts");
-      HarnessConfig<I, F> config = config(shownAs);
-      facts.customize(new FactsConfig<>(config));
-      return text -> new Settings<>(factory, type, inputType, factType, config.copy(), text);
+      Chosen<I, F> chosen = chosen(shownAs);
+      facts.customize(new FactsConfig<>(chosen));
+      return text -> new Settings<>(factory, type, inputType, factType, chosen.copy(), text);
     }
 
     @Override
     public HarnessBuilder.Settings<I, Void> instructions(String text) {
-      return new Settings<>(factory, type, inputType, null, config(shownAs), text);
+      return new Settings<>(factory, type, inputType, null, chosen(shownAs), text);
     }
 
-    private static <I, F> HarnessConfig<I, F> config(InputRenderer<I> shownAs) {
-      return new HarnessConfig<I, F>().inputRenderer(shownAs);
+    private static <I, F> Chosen<I, F> chosen(InputRenderer<I> shownAs) {
+      return new Chosen<I, F>().inputRenderer(shownAs);
     }
   }
 
@@ -84,7 +254,7 @@ final class BuilderSteps {
     private final AgentType type;
     private final Class<I> inputType;
     private final Class<F> factType;
-    private final HarnessConfig<I, F> config;
+    private final Chosen<I, F> chosen;
 
     /**
      * @param factType the family of facts, or null if the agents have no knowledge
@@ -94,106 +264,156 @@ final class BuilderSteps {
         AgentType type,
         Class<I> inputType,
         Class<F> factType,
-        HarnessConfig<I, F> config,
+        Chosen<I, F> chosen,
         String instructions) {
       this.factory = factory;
       this.type = type;
       this.inputType = inputType;
       this.factType = factType;
-      this.config = config.instructions(instructions);
+      this.chosen = chosen.instructions(instructions);
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> inference(
         InferenceProvider model, InferenceOptions settings) {
-      config.inference(model, settings);
+      chosen.inference(model, settings);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> tools(ToolSource source, Approver approver) {
-      config.tools(source, approver);
+      chosen.tools(source, approver);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> tools(
         ToolSource source, Approver approver, TaskPolicy policy) {
-      config.tools(source, approver, policy);
+      chosen.tools(source, approver, policy);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> tools(
         ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer) {
-      config.tools(source, approver, customizer);
+      chosen.tools(source, approver, customizer);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver) {
-      config.tools(subagent, approver);
+      chosen.tools(subagent, approver);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> enricher(KnowledgeEnricher<F> enricher) {
-      config.enricher(enricher);
+      chosen.enricher(enricher);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> enricher(ApprovalEnricher enricher) {
-      config.enricher(enricher);
+      chosen.enricher(enricher);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> history(HistoryContributor history) {
-      config.history(history);
+      chosen.history(history);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> history(
         HistoryContributor history, SummariesContributor summaries) {
-      config.history(history, summaries);
+      chosen.history(history, summaries);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> turnPolicy(TurnPolicy policy) {
-      config.turnPolicy(policy);
+      chosen.turnPolicy(policy);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
-      config.whenTurnEnds(callback);
+      chosen.whenTurnEnds(callback);
       return this;
     }
 
     @Override
     public HarnessBuilder.Settings<I, F> listener(NarrationListener listener) {
-      config.listener(listener);
+      chosen.listener(listener);
       return this;
+    }
+
+    @Override
+    public <R> HarnessBuilder.Finish<AskHarness<I, String, R>> deliver(
+        Class<R> recipientType, BiConsumer<? super R, ? super AskOutcome<String>> handler) {
+      return answer(String.class).deliver(recipientType, handler);
+    }
+
+    @Override
+    public <R> HarnessBuilder.Finish<AskHarness<I, String, R>> deliver(
+        Class<R> recipientType, OutcomeHandler<R, String> handler) {
+      return answer(String.class).deliver(recipientType, handler);
     }
 
     @Override
     public <O> HarnessBuilder.Answer<I, O> answer(Class<O> outputType) {
       Objects.requireNonNull(outputType, "outputType");
-      return (name, description) -> {
-        Objects.requireNonNull(name, "name");
-        Objects.requireNonNull(description, "description");
-        return () ->
-            factory.subagentHarness(
-                type, inputType, factType, config, outputType, name, description);
-      };
+      return new Answering<>(this, outputType);
     }
 
     @Override
     public TellHarness<I> build() {
-      return factory.tellHarness(type, inputType, factType, config);
+      return factory.tellHarness(type, inputType, factType, chosen);
+    }
+  }
+
+  private record Answering<I, F, O>(Settings<I, F> settings, Class<O> outputType)
+      implements HarnessBuilder.Answer<I, O> {
+
+    @Override
+    public <R> HarnessBuilder.Finish<AskHarness<I, O, R>> deliver(
+        Class<R> recipientType, BiConsumer<? super R, ? super AskOutcome<O>> handler) {
+      Objects.requireNonNull(handler, "handler");
+      return deliver(
+          recipientType, (recipient, outcome, delivery) -> handler.accept(recipient, outcome));
+    }
+
+    @Override
+    public <R> HarnessBuilder.Finish<AskHarness<I, O, R>> deliver(
+        Class<R> recipientType, OutcomeHandler<R, O> handler) {
+      // Looked at now, so that a type that cannot be a recipient is refused where it is named.
+      var recipients = RecordFamily.recipients(recipientType);
+      Objects.requireNonNull(handler, "handler");
+      return () ->
+          settings.factory.askHarness(
+              settings.type,
+              settings.inputType,
+              settings.factType,
+              settings.chosen,
+              outputType,
+              recipients,
+              handler);
+    }
+
+    @Override
+    public HarnessBuilder.Finish<SubagentHarness<I, O>> subagent(String name, String description) {
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(description, "description");
+      return () ->
+          settings.factory.subagentHarness(
+              settings.type,
+              settings.inputType,
+              settings.factType,
+              settings.chosen,
+              outputType,
+              name,
+              description);
     }
   }
 }

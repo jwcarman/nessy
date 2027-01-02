@@ -50,6 +50,8 @@ import org.jwcarman.nessy.backend.event.AgentEvent;
 import org.jwcarman.nessy.engine.core.AgentState;
 import org.jwcarman.nessy.harness.DoomedAgent.During;
 import org.jwcarman.nessy.harness.DoomedAgent.PaymentFact;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.nessy.harness.Harnesses.Turns;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.ToolResult;
@@ -178,33 +180,42 @@ class CrashTest {
   class An_asked_agent_killed {
 
     @Test
-    void after_a_turn_ended_but_before_its_slot_was_filled_the_slot_is_still_filled()
-        throws InterruptedException {
-      var id = answerAskedFor(kill(During.BEFORE_THE_ANSWER));
+    void after_a_turn_ended_but_before_its_outcome_was_delivered_it_is_still_delivered() {
+      kill(During.BEFORE_THE_DELIVERY);
 
-      server = Harnesses.server(SHORT);
-      var harness =
-          server.factory.createAsk(
-              type,
-              String.class,
-              String.class,
-              config -> config.instructions("You pay bills.").inference(model, OPTIONS));
+      var outcomes = deliveries();
 
-      assertThat(harness.answer(id).await(LIMIT))
-          .get()
+      assertThat(outcomes.of(DoomedAgent.ASKER))
           .isInstanceOfSatisfying(
               AskOutcome.Answered.class, it -> assertThat(it.value()).isEqualTo("paid"));
       assertThat(model.shown).isEmpty();
     }
-  }
 
-  private static String answerAskedFor(String output) {
-    return output
-        .lines()
-        .filter(line -> line.startsWith(DoomedAgent.ANSWER_ID))
-        .map(line -> line.substring(DoomedAgent.ANSWER_ID.length()))
-        .findFirst()
-        .orElseThrow(() -> new AssertionError("the child named no answer: " + output));
+    @Test
+    void while_the_handler_ran_it_is_called_again_with_the_same_key() {
+      var output = kill(During.THE_DELIVERY);
+
+      var outcomes = deliveries();
+
+      outcomes.of(DoomedAgent.ASKER);
+      var key = outcomes.to(DoomedAgent.ASKER).getFirst().delivery().key();
+      assertThat(output.lines()).contains(DoomedAgent.KEY + key);
+      assertThat(model.shown).isEmpty();
+    }
+
+    private Outcomes<String> deliveries() {
+      server = Harnesses.server(SHORT);
+      var outcomes = new Outcomes<String>();
+      server
+          .factory
+          .harness(type.value())
+          .input(String.class)
+          .instructions("You pay bills.")
+          .inference(model, OPTIONS)
+          .deliver(Ref.class, outcomes)
+          .build();
+      return outcomes;
+    }
   }
 
   private int facts() {

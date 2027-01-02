@@ -16,5 +16,4 @@
 package org.jwcarman.nessy.harness;
 
 /** The tables one kind of agent keeps, beside those its state machine keeps. */
-record Tables(
-    Backlog backlog, Contents contents, ApprovalTasks approvals, Answers answers, Owed owed) {}
+record Tables(Backlog backlog, Contents contents, ApprovalTasks approvals, Owed owed) {}

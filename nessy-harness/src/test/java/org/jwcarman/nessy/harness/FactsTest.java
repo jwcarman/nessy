@@ -32,7 +32,7 @@ import org.jwcarman.nessy.api.AgentType;
 import org.jwcarman.nessy.api.Seq;
 import org.jwcarman.nessy.api.TurnId;
 import org.jwcarman.nessy.api.tool.CallId;
-import org.jwcarman.nessy.harness.FactFamily.UnreadableFact;
+import org.jwcarman.nessy.harness.RecordFamily.UnreadableRecord;
 import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
 import org.jwcarman.nessy.harness.ReturnFact.OrderConfirmed;
 import org.jwcarman.nessy.harness.ReturnFact.ReasonGiven;
@@ -59,11 +59,11 @@ class FactsTest {
   private final Facts<ReturnFact> facts = factsOf(type);
 
   private Facts<ReturnFact> factsOf(AgentType of) {
-    return new Facts<>(operations, of, FactFamily.of(ReturnFact.class));
+    return new Facts<>(operations, of, RecordFamily.facts(ReturnFact.class));
   }
 
   private static Changes<ReturnFact> changes(Consumer<Changes<ReturnFact>> made) {
-    var changes = new Changes<ReturnFact>(FactFamily.of(ReturnFact.class));
+    var changes = new Changes<ReturnFact>(RecordFamily.facts(ReturnFact.class));
     made.accept(changes);
     return changes;
   }
@@ -373,7 +373,7 @@ class FactsTest {
       var changes = changes(made -> made.establish(DAMAGED));
 
       assertThatThrownBy(() -> facts.save(agent, Seq.of(5), TURN, Optional.empty(), changes))
-          .isInstanceOf(UnreadableFact.class);
+          .isInstanceOf(UnreadableRecord.class);
     }
 
     @Test

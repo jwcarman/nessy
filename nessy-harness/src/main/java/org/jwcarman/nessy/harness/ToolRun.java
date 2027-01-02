@@ -37,7 +37,7 @@ final class ToolRun<F> implements ToolContext<F> {
   private final TurnId turn;
   private final Block.ToolCall toolCall;
   private final IdempotencyKey key;
-  private final FactFamily<F> family;
+  private final RecordFamily<F> family;
   private final Facts<F> facts;
   private final List<F> known;
   private final Changes<F> changes;
@@ -56,7 +56,7 @@ final class ToolRun<F> implements ToolContext<F> {
       TurnId turn,
       Block.ToolCall toolCall,
       IdempotencyKey key,
-      FactFamily<F> family,
+      RecordFamily<F> family,
       Facts<F> facts,
       List<F> known) {
     this.agentId = agentId;

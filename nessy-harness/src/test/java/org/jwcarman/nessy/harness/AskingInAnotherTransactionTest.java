@@ -16,18 +16,17 @@
 package org.jwcarman.nessy.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
-import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.ask;
 
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.AgentId;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -37,17 +36,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 class AskingInAnotherTransactionTest {
 
   private final AgentId agent = AgentId.random();
-  private final List<AskOutcome<String>> heard = new CopyOnWriteArrayList<>();
+  private final Outcomes<String> outcomes = new Outcomes<>();
   private final Harnesses.Server server = Harnesses.server();
-  private final AskHarness<String, String> harness =
-      server.factory.createAsk(
-          Harnesses.freshType(),
-          String.class,
-          String.class,
-          config ->
-              config
-                  .instructions("You answer.")
-                  .inference(new ScriptedModel(_ -> Samples.answer("fine")), OPTIONS));
+  private final AskHarness<String, String, Ref> harness =
+      server
+          .factory
+          .harness(Harnesses.freshType().value())
+          .input(String.class)
+          .instructions("You answer.")
+          .inference(new ScriptedModel(_ -> Samples.answer("fine")), OPTIONS)
+          .deliver(Ref.class, outcomes)
+          .build();
 
   @AfterEach
   void close() {
@@ -55,33 +54,20 @@ class AskingInAnotherTransactionTest {
   }
 
   /** Rolls back a transaction of another database's manager, which the question never joined. */
-  private PendingAnswer<String> askWhileAnotherDatabaseRollsBack() {
+  private Ref askWhileAnotherDatabaseRollsBack() {
     var elsewhere =
         new TransactionTemplate(new DataSourceTransactionManager(Harnesses.anotherDataSource()));
     return elsewhere.execute(status -> {
-      var pending = harness.ask(agent, "well?");
-      pending.whenAnswered(heard::add);
+      var recipient = ask(harness, agent, "well?");
       status.setRollbackOnly();
-      return pending;
+      return recipient;
     });
   }
 
   @Test
-  void a_question_that_was_saved_is_answered_though_another_databases_transaction_rolls_back()
-      throws InterruptedException {
-    var pending = askWhileAnotherDatabaseRollsBack();
+  void a_question_that_was_saved_is_answered_though_another_databases_transaction_rolls_back() {
+    var recipient = askWhileAnotherDatabaseRollsBack();
 
-    assertThat(harness.answer(pending.id()).await(LIMIT))
-        .get()
-        .isInstanceOf(AskOutcome.Answered.class);
-    assertThat(pending.await(LIMIT)).get().isInstanceOf(AskOutcome.Answered.class);
-  }
-
-  @Test
-  void its_listener_hears_the_answer_too() {
-    askWhileAnotherDatabaseRollsBack();
-
-    await().atMost(LIMIT).until(() -> !heard.isEmpty());
-    assertThat(heard.getFirst()).isInstanceOf(AskOutcome.Answered.class);
+    assertThat(outcomes.of(recipient)).isInstanceOf(AskOutcome.Answered.class);
   }
 }

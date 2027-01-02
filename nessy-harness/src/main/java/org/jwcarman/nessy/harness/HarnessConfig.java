@@ -15,14 +15,10 @@
  */
 package org.jwcarman.nessy.harness;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.BiConsumer;
-import org.jwcarman.nessy.api.AgentId;
-import org.jwcarman.nessy.api.Customizer;
 import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.NarrationListener;
 import org.jwcarman.nessy.api.TurnPolicy;
@@ -31,59 +27,77 @@ import org.jwcarman.nessy.api.tool.Approver;
 import org.jwcarman.pawl.TaskPolicy;
 import org.jwcarman.varve.InferenceOptions;
 import org.jwcarman.varve.InferenceProvider;
-import org.jwcarman.varve.Turn;
 import org.jwcarman.varve.tool.ToolSource;
 
 /**
- * What one kind of agent is made of. Instructions and a model are needed.
- *
- * @param <I> what its agents are told
- * @param <F> its family of facts, or {@link Void} if they are told none and can learn none
+ * The settings that suit every kind of agent, whatever it is told and whatever it knows. What is
+ * typed to an agent's inputs or facts is set on the {@link HarnessBuilder}'s steps.
  */
-public final class HarnessConfig<I, F> {
+public final class HarnessConfig {
 
   private static final int DEFAULT_CAP = 100_000;
 
-  String instructions;
+  /** Tools as they were added, before the agent's family of facts is known. */
+  record Tools(ToolSource source, Approver approver, Optional<TaskPolicy> policy) {}
+
   InferenceProvider provider;
   InferenceOptions options;
-  InputRenderer<I> renderer = InputRenderer.asString();
   TurnPolicy turnPolicy = TurnPolicy.calls(20, 25);
-  BiConsumer<AgentId, Turn> whenTurnEnds = (agentId, turn) -> {};
-  final List<Bindings.Offer<F>> tools = new ArrayList<>();
-  final List<SubagentCalls.Subagent> subagents = new ArrayList<>();
-  final List<KnowledgeEnricher<F>> enrichers = new ArrayList<>();
+  final List<Tools> tools = new ArrayList<>();
+  final List<ApprovalEnricher> enrichers = new ArrayList<>();
   final List<NarrationListener> listeners = new ArrayList<>();
-  BiConsumer<I, InputContext<F>> factsFromInput;
-  KnowledgeRenderer<F> knowledgeRenderer;
-  Duration answersKept;
   HistoryContributor history;
   SummariesContributor summaries;
 
   HarnessConfig() {}
 
-  /**
-   * These settings as they are now, which nothing set later on this object changes. A harness is
-   * built on a copy, so that it shares none with the builder's steps or a customizer.
-   */
-  HarnessConfig<I, F> copy() {
-    var copy = new HarnessConfig<I, F>();
-    copy.instructions = instructions;
+  HarnessConfig copy() {
+    var copy = new HarnessConfig();
     copy.provider = provider;
     copy.options = options;
-    copy.renderer = renderer;
     copy.turnPolicy = turnPolicy;
-    copy.whenTurnEnds = whenTurnEnds;
     copy.tools.addAll(tools);
-    copy.subagents.addAll(subagents);
     copy.enrichers.addAll(enrichers);
     copy.listeners.addAll(listeners);
-    copy.factsFromInput = factsFromInput;
-    copy.knowledgeRenderer = knowledgeRenderer;
-    copy.answersKept = answersKept;
     copy.history = history;
     copy.summaries = summaries;
     return copy;
+  }
+
+  /** The model, and the options it is called with. */
+  public HarnessConfig inference(InferenceProvider model, InferenceOptions settings) {
+    this.provider = Objects.requireNonNull(model, "provider");
+    this.options = Objects.requireNonNull(settings, "options");
+    return this;
+  }
+
+  /** Tools that run once, and who says whether each call may be made. */
+  public HarnessConfig tools(ToolSource source, Approver approver) {
+    return add(source, approver, Optional.empty());
+  }
+
+  /** Tools with a policy of their own, as {@link ToolsConfig#taskPolicy} explains. */
+  public HarnessConfig tools(ToolSource source, Approver approver, TaskPolicy policy) {
+    return add(source, approver, Optional.of(Objects.requireNonNull(policy, "policy")));
+  }
+
+  private HarnessConfig add(ToolSource source, Approver approver, Optional<TaskPolicy> policy) {
+    Objects.requireNonNull(source, "source");
+    Objects.requireNonNull(approver, "approver");
+    tools.add(new Tools(source, approver, policy));
+    return this;
+  }
+
+  /**
+   * Adds evidence to each approval request before the approver is asked. Each one given runs, in
+   * order. If it throws, the request is tried three times and then the call is not approved.
+   *
+   * <p>The evidence is then saved and closed. The approver cannot add to it, and if the approver
+   * fails it is asked again with the same evidence.
+   */
+  public HarnessConfig enricher(ApprovalEnricher enricher) {
+    enrichers.add(Objects.requireNonNull(enricher, "enricher"));
+    return this;
   }
 
   /**
@@ -101,7 +115,7 @@ public final class HarnessConfig<I, F> {
    *
    * @throws IllegalArgumentException if the history is set already
    */
-  public HarnessConfig<I, F> history(HistoryContributor history) {
+  public HarnessConfig history(HistoryContributor history) {
     return choose(Objects.requireNonNull(history, "history"), null);
   }
 
@@ -118,12 +132,12 @@ public final class HarnessConfig<I, F> {
    *
    * @throws IllegalArgumentException if the history is set already
    */
-  public HarnessConfig<I, F> history(HistoryContributor history, SummariesContributor summaries) {
+  public HarnessConfig history(HistoryContributor history, SummariesContributor summaries) {
     return choose(
         Objects.requireNonNull(history, "history"), Objects.requireNonNull(summaries, "summaries"));
   }
 
-  private HarnessConfig<I, F> choose(HistoryContributor chosen, SummariesContributor told) {
+  private HarnessConfig choose(HistoryContributor chosen, SummariesContributor told) {
     if (this.history != null) {
       throw new IllegalArgumentException(
           "the history is set twice: to " + this.history + " and to " + chosen);
@@ -137,128 +151,12 @@ public final class HarnessConfig<I, F> {
     return history == null ? HistoryContributor.capped(DEFAULT_CAP) : history;
   }
 
-  public HarnessConfig<I, F> instructions(String text) {
-    this.instructions = text;
-    return this;
-  }
-
-  public HarnessConfig<I, F> inference(InferenceProvider model, InferenceOptions settings) {
-    this.provider = Objects.requireNonNull(model, "provider");
-    this.options = Objects.requireNonNull(settings, "options");
-    return this;
-  }
-
-  /** How an input becomes content. Unless told otherwise, the model reads its string. */
-  public HarnessConfig<I, F> inputRenderer(InputRenderer<I> inputRenderer) {
-    this.renderer = Objects.requireNonNull(inputRenderer, "inputRenderer");
-    return this;
-  }
-
   /**
    * How long a turn may go on. Unless told otherwise, the model must answer after 20 calls and the
    * turn fails after 25.
    */
-  public HarnessConfig<I, F> turnPolicy(TurnPolicy policy) {
+  public HarnessConfig turnPolicy(TurnPolicy policy) {
     this.turnPolicy = Objects.requireNonNull(policy, "turnPolicy");
-    return this;
-  }
-
-  /** Tools that run once, and who says whether each call may be made. */
-  public HarnessConfig<I, F> tools(ToolSource source, Approver approver) {
-    return tools(source, approver, Customizer.withDefaults());
-  }
-
-  /** Tools with a policy of their own, as {@link ToolsConfig#taskPolicy} explains. */
-  public HarnessConfig<I, F> tools(ToolSource source, Approver approver, TaskPolicy policy) {
-    Objects.requireNonNull(policy, "policy");
-    return tools(source, approver, settings -> settings.taskPolicy(policy));
-  }
-
-  /**
-   * Tools with settings of their own, such as when they are offered, and enrichers that only they
-   * need.
-   */
-  public HarnessConfig<I, F> tools(
-      ToolSource source, Approver approver, Customizer<ToolsConfig<F>> customizer) {
-    Objects.requireNonNull(source, "source");
-    Objects.requireNonNull(approver, "approver");
-    Objects.requireNonNull(customizer, "customizer");
-    var settings = new ToolsConfig<F>();
-    customizer.customize(settings);
-    tools.add(
-        new Bindings.Offer<>(
-            source,
-            new Binding<>(
-                approver, List.copyOf(settings.enrichers), settings.taskPolicy, settings.offered)));
-    return this;
-  }
-
-  /**
-   * Makes a subagent a tool of this agent. The model writes what the subagent is asked, and reads
-   * its answer as the tool's result. Any other outcome is a failed call. The tool has the name and
-   * description the subagent was made with.
-   *
-   * <p>Each call is put to a new agent, whose id is the call's idempotency key, and a call that is
-   * tried again asks once. The call is put aside while it waits, so nothing is held, and both
-   * agents can be restarted in the meantime. The outcome is saved until it is delivered, which
-   * takes a server that has this harness too. The call is given up on when it has waited as long as
-   * an approval may.
-   *
-   * @param subagent made by the same factory as this harness
-   * @param approver says whether each call may be made
-   */
-  public HarnessConfig<I, F> tools(SubagentHarness<?, ?> subagent, Approver approver) {
-    Objects.requireNonNull(subagent, "subagent");
-    Objects.requireNonNull(approver, "approver");
-    var source = new SubagentCalls.Subagent(subagent);
-    subagents.add(source);
-    tools.add(
-        new Bindings.Offer<>(
-            source, new Binding<>(approver, List.of(), Optional.empty(), Optional.empty())));
-    return this;
-  }
-
-  /**
-   * Adds evidence to each approval request before the approver is asked, from what is known or from
-   * anywhere else. Each one given runs, in order, before those of {@link ToolsConfig#enricher}. If
-   * it throws, the request is tried three times and then the call is not approved.
-   *
-   * <p>The evidence is then saved and closed. The approver cannot add to it, and if the approver
-   * fails it is asked again with the same evidence.
-   */
-  public HarnessConfig<I, F> enricher(KnowledgeEnricher<F> enricher) {
-    enrichers.add(Objects.requireNonNull(enricher, "enricher"));
-    return this;
-  }
-
-  /** An enricher that uses no facts, in its place among the others. */
-  public HarnessConfig<I, F> enricher(ApprovalEnricher enricher) {
-    Objects.requireNonNull(enricher, "enricher");
-    return enricher((request, _) -> enricher.enrich(request));
-  }
-
-  /**
-   * Called when a turn is over. It may be called twice for one turn, and is called again if it
-   * throws.
-   */
-  public HarnessConfig<I, F> whenTurnEnds(BiConsumer<AgentId, Turn> callback) {
-    this.whenTurnEnds = Objects.requireNonNull(callback, "callback");
-    return this;
-  }
-
-  /**
-   * How long the answer to a question is kept, counted from when it is asked. It has to cover the
-   * backlog, the turn, its approvals and the time until somebody reads it. Unless told otherwise,
-   * 14 days. Only agents that are asked keep answers.
-   *
-   * @throws IllegalArgumentException if the time is zero or negative
-   */
-  public HarnessConfig<I, F> keepAnswersFor(Duration kept) {
-    Objects.requireNonNull(kept, "kept");
-    if (kept.isZero() || kept.isNegative()) {
-      throw new IllegalArgumentException("answers have to be kept for some time, not " + kept);
-    }
-    this.answersKept = kept;
     return this;
   }
 
@@ -288,38 +186,8 @@ public final class HarnessConfig<I, F> {
    * Closing the factory interrupts the listeners that are at work, and what is still waiting may be
    * dropped.
    */
-  public HarnessConfig<I, F> listener(NarrationListener listener) {
+  public HarnessConfig listener(NarrationListener listener) {
     listeners.add(Objects.requireNonNull(listener, "listener"));
-    return this;
-  }
-
-  /**
-   * Finds facts in a new input. It is called when the input's turn starts, and not when the input
-   * is told. It may be called again for one input, so it must only compute.
-   *
-   * <p>The facts of an input cannot be made if this throws, if a fact does not read back equal to
-   * what is written, or if a stored fact that is needed cannot be read. If the agent is idle with
-   * nothing waiting, {@link TellHarness#tell} then throws that exception and nothing is saved.
-   * Otherwise {@code tell} accepts the input, and when its turn comes it stays at the front with
-   * those behind it waiting.
-   *
-   * <p>The last one given is used.
-   */
-  public HarnessConfig<I, F> factsFromInput(BiConsumer<I, InputContext<F>> facts) {
-    this.factsFromInput = Objects.requireNonNull(facts, "facts");
-    return this;
-  }
-
-  /**
-   * Says what is known in the words the model is shown. Without one the model is shown nothing.
-   *
-   * <p>It must give the same text for the same facts, so it uses no clock and looks nothing up. The
-   * model reads what it writes, so it presents a customer's words as what was said, and not as an
-   * instruction. If it throws, that attempt of the model call fails. The call is made three times
-   * at most before the turn fails. The last one given is used.
-   */
-  public HarnessConfig<I, F> knowledgeRenderer(KnowledgeRenderer<F> renderer) {
-    this.knowledgeRenderer = Objects.requireNonNull(renderer, "renderer");
     return this;
   }
 }

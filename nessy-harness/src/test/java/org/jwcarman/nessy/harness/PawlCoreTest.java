@@ -380,7 +380,7 @@ class PawlCoreTest {
   @Nested
   class With_somebody_listening {
 
-    private static final Reports LISTENED = new Reports(false, false, true, false);
+    private static final Reports LISTENED = new Reports(false, true, false);
 
     private static AgentTask narrate(long first, long last) {
       return new AgentTask.Narrate(Seq.of(first), Seq.of(last));
@@ -409,14 +409,14 @@ class PawlCoreTest {
     }
 
     @Test
-    void the_end_of_an_asked_turn_is_told_before_its_slot_is_filled() {
+    void the_end_of_an_asked_turn_is_told_before_its_outcome_is_delivered() {
       assertThat(
               planned(
                   TurnPolicy.unbounded(),
-                  new Reports(true, false, true, false),
+                  new Reports(true, true, false),
                   inferring(),
                   Stories.answering()))
-          .containsExactly(narrate(2, 2), new AgentTask.DeliverAnswer(TURN), REPORT, NEXT);
+          .containsExactly(narrate(2, 2), new AgentTask.DeliverOutcome(TURN), REPORT, NEXT);
     }
 
     @Test
@@ -435,62 +435,10 @@ class PawlCoreTest {
   }
 
   @Nested
-  class A_turn_of_an_asked_agent {
-
-    private static final AgentTask DELIVER = new AgentTask.DeliverAnswer(TURN);
-    private static final Reports ASKED = new Reports(true, false, false, false);
-
-    private void delivers(TurnPolicy policy, AgentState state, AgentCommand ending) {
-      var core = new PawlCore(policy, PAUSES, ASKED);
-
-      var decision = core.decide(state, ending, NOW);
-
-      assertThat(decision.tasks())
-          .extracting(Decision.Planned::task)
-          .containsExactly(DELIVER, REPORT, NEXT);
-    }
-
-    private void delivers(AgentCommand ending) {
-      delivers(TurnPolicy.unbounded(), inferring(), ending);
-    }
-
-    @Test
-    void that_is_answered_fills_its_slot_before_it_is_reported() {
-      delivers(Stories.answering());
-    }
-
-    @Test
-    void that_is_refused_fills_its_slot_before_it_is_reported() {
-      delivers(
-          Stories.heard(
-              new AgentCommand.InferenceOutcome.Refused("unsafe", USAGE, Optional.empty())));
-    }
-
-    @Test
-    void that_fails_fills_its_slot_before_it_is_reported() {
-      delivers(
-          Stories.heard(
-              new AgentCommand.InferenceOutcome.Failed(
-                  new Failure.Permanent("no such model"), USAGE, Optional.empty())));
-    }
-
-    @Test
-    void that_its_policy_stops_fills_its_slot_before_it_is_reported() {
-      TurnPolicy stopping = (stats, now) -> new TurnDecision.FailTurn("enough");
-      var core = new PawlCore(stopping, PAUSES, ASKED);
-      var state =
-          inferring().applyAll(core.decide(inferring(), Stories.askingForCalls(), NOW).events());
-      state = state.applyAll(core.decide(state, Stories.deny(PAY), NOW).events());
-
-      delivers(stopping, state, Stories.deny(READ));
-    }
-  }
-
-  @Nested
-  class A_turn_of_a_subagent {
+  class A_turn_that_owes_an_outcome {
 
     private static final AgentTask DELIVER = new AgentTask.DeliverOutcome(TURN);
-    private static final Reports OWING = new Reports(false, true, false, false);
+    private static final Reports OWING = new Reports(true, false, false);
 
     private void delivers(TurnPolicy policy, AgentState state, AgentCommand ending) {
       var core = new PawlCore(policy, PAUSES, OWING);
@@ -542,7 +490,7 @@ class PawlCoreTest {
   class A_turn_of_an_agent_with_summaries {
 
     private static final AgentTask AFTER = new AgentTask.AfterTurn();
-    private static final Reports SUMMARIZED = new Reports(false, false, false, true);
+    private static final Reports SUMMARIZED = new Reports(false, false, true);
 
     private static List<AgentTask> planned(
         TurnPolicy policy, Reports reports, AgentState state, AgentCommand command) {
@@ -602,12 +550,12 @@ class PawlCoreTest {
       assertThat(
               planned(
                   TurnPolicy.unbounded(),
-                  new Reports(true, false, true, true),
+                  new Reports(true, true, true),
                   inferring(),
                   Stories.answering()))
           .containsExactly(
               new AgentTask.Narrate(Seq.of(2), Seq.of(2)),
-              new AgentTask.DeliverAnswer(TURN),
+              new AgentTask.DeliverOutcome(TURN),
               REPORT,
               NEXT,
               AFTER);

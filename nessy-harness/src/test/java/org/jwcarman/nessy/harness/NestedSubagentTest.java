@@ -19,10 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.jwcarman.nessy.harness.Harnesses.LIMIT;
 import static org.jwcarman.nessy.harness.Harnesses.OPTIONS;
+import static org.jwcarman.nessy.harness.Harnesses.ask;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
@@ -38,6 +38,8 @@ import org.jwcarman.nessy.api.Narration;
 import org.jwcarman.nessy.api.tool.ApprovalRequest;
 import org.jwcarman.nessy.api.tool.ApprovalResult;
 import org.jwcarman.nessy.api.tool.Approver;
+import org.jwcarman.nessy.harness.Harnesses.Outcomes;
+import org.jwcarman.nessy.harness.Harnesses.Ref;
 import org.jwcarman.nessy.harness.Harnesses.Server;
 import org.jwcarman.varve.Block;
 import org.jwcarman.varve.InferenceContext;
@@ -65,7 +67,7 @@ class NestedSubagentTest {
   private final List<Server> servers = new ArrayList<>();
   private final List<Narrated> heard = new CopyOnWriteArrayList<>();
   private final List<ApprovalRequest> inbox = new CopyOnWriteArrayList<>();
-  private final List<AskOutcome<Decision>> told = new CopyOnWriteArrayList<>();
+  private final Outcomes<Decision> told = new Outcomes<>();
   private final AtomicInteger lookups = new AtomicInteger();
   private final AtomicInteger modelCalls = new AtomicInteger();
 
@@ -92,7 +94,7 @@ class NestedSubagentTest {
         : Samples.answer(answer);
   }
 
-  private AskHarness<Return, Decision> desk(Server server) {
+  private AskHarness<Return, Decision, Ref> desk(Server server) {
     var lookUp =
         Harnesses.tool(
             "look_up",
@@ -130,17 +132,17 @@ class NestedSubagentTest {
             .answer(Quote.class)
             .subagent("get_quote", "Quotes.")
             .build();
-    return server.factory.createAsk(
-        desk,
-        Return.class,
-        Decision.class,
-        config ->
-            config
-                .instructions("You decide.")
-                .inference(
-                    callingThen("get_quote", "{\"order\":\"A1\"}", "{\"refund\":true}"), OPTIONS)
-                .tools(middle, Approver.allow())
-                .listener(heard::add));
+    return server
+        .factory
+        .harness(desk.value())
+        .input(Return.class)
+        .instructions("You decide.")
+        .inference(callingThen("get_quote", "{\"order\":\"A1\"}", "{\"refund\":true}"), OPTIONS)
+        .tools(middle, Approver.allow())
+        .listener(heard::add)
+        .answer(Decision.class)
+        .deliver(Ref.class, told)
+        .build();
   }
 
   private static int rows(String table, AgentType type) {
@@ -152,10 +154,9 @@ class NestedSubagentTest {
   }
 
   @Test
-  void an_answer_comes_up_through_two_agents_though_everything_restarts_on_the_way()
-      throws InterruptedException {
+  void an_answer_comes_up_through_two_agents_though_everything_restarts_on_the_way() {
     var first = start();
-    var id = desk(first).ask(agent, new Return("A1")).id();
+    var recipient = ask(desk(first), agent, new Return("A1"));
     await()
         .atMost(LIMIT)
         .until(() ->
@@ -166,8 +167,7 @@ class NestedSubagentTest {
     first.close();
 
     var second = start();
-    var harness = desk(second);
-    harness.answer(id).whenAnswered(told::add);
+    desk(second);
     var request = inbox.getFirst();
     second
         .factory
@@ -175,21 +175,16 @@ class NestedSubagentTest {
         .approve(
             fraud, request.agentId(), request.idempotencyKey(), ApprovalResult.approvedBy("dana"));
 
-    Optional<AskOutcome<Decision>> outcome = harness.answer(id).await(LIMIT);
-
-    assertThat(outcome)
-        .hasValueSatisfying(it ->
-            assertThat(it)
-                .isInstanceOfSatisfying(
-                    AskOutcome.Answered.class,
-                    answered -> assertThat(answered.value()).isEqualTo(new Decision(true))));
-    await().atMost(LIMIT).until(() -> told.size() == 1);
-    assertThat(told).isEqualTo(List.of(outcome.orElseThrow()));
+    assertThat(told.of(recipient))
+        .isInstanceOfSatisfying(
+            AskOutcome.Answered.class,
+            answered -> assertThat(answered.value()).isEqualTo(new Decision(true)));
+    await().atMost(LIMIT).until(() -> Harnesses.openTasks(agent) == 0);
+    assertThat(told.all).hasSize(1);
     assertThat(lookups).hasValue(1);
     assertThat(modelCalls).hasValue(6);
     for (var type : List.of(desk, quotes, fraud)) {
       assertThat(rows("nessy_subagent_call", type)).isZero();
-      assertThat(rows("nessy_asked", type)).isZero();
       assertThat(rows("nessy_backlog", type)).isZero();
       assertThat(rows("nessy_owed", type)).isZero();
     }

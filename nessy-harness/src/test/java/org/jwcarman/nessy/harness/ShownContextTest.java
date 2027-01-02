@@ -67,7 +67,8 @@ class ShownContextTest {
   private final AgentType type = Harnesses.freshType();
   private final AgentId agent = AgentId.random();
   private final JdbcTemplate jdbc = new JdbcTemplate(Harnesses.dataSource());
-  private final Facts<ReturnFact> facts = new Facts<>(jdbc, type, FactFamily.of(ReturnFact.class));
+  private final Facts<ReturnFact> facts =
+      new Facts<>(jdbc, type, RecordFamily.facts(ReturnFact.class));
   private final List<AgentEvent> events = new ArrayList<>();
   private final List<ShownPast.Shown> history = new ArrayList<>();
   private Turn active;
@@ -76,16 +77,16 @@ class ShownContextTest {
     return new ToolDescriptor(name, "Does " + name, new Schema("{\"type\":\"object\"}"));
   }
 
-  private static HarnessConfig<String, ReturnFact> settings() {
-    return new HarnessConfig<>();
+  private static BuilderSteps.Chosen<String, ReturnFact> settings() {
+    return new BuilderSteps.Chosen<>();
   }
 
-  private static HarnessConfig<String, ReturnFact> shownByName() {
+  private static BuilderSteps.Chosen<String, ReturnFact> shownByName() {
     return settings().knowledgeRenderer(KnowledgeRenderer.eachFact(Object::toString));
   }
 
   /** Both tools, offered when this says so. */
-  private static HarnessConfig<String, ReturnFact> offering(
+  private static BuilderSteps.Chosen<String, ReturnFact> offering(
       BiPredicate<ToolDescriptor, AgentContext<ReturnFact>> when) {
     return settings()
         .tools(Harnesses.echo("look"), Approver.allow(), tools -> tools.offerWhen(when))
@@ -96,18 +97,22 @@ class ShownContextTest {
     return new Section("knowledge", String.join("\n", lines));
   }
 
-  private ShownContext showing(HarnessConfig<String, ReturnFact> settings) {
+  private ShownContext showing(BuilderSteps.Chosen<String, ReturnFact> settings) {
     var knowledge =
         AgentKnowledge.of(
-            settings, FactFamily.of(ReturnFact.class), Bindings.of(settings.tools), jdbc, type);
+            settings,
+            RecordFamily.facts(ReturnFact.class),
+            Bindings.of(settings.offers()),
+            jdbc,
+            type);
     return new ShownContext("Take returns.", OWN, knowledge);
   }
 
-  private ShownContext showingWithoutKnowledge(HarnessConfig<String, Void> settings) {
+  private ShownContext showingWithoutKnowledge(BuilderSteps.Chosen<String, Void> settings) {
     return new ShownContext(
         "Take returns.",
         OWN,
-        AgentKnowledge.of(settings, null, Bindings.of(settings.tools), jdbc, type));
+        AgentKnowledge.of(settings, null, Bindings.of(settings.offers()), jdbc, type));
   }
 
   private Seq next() {
@@ -154,7 +159,7 @@ class ShownContextTest {
   }
 
   private void save(Seq at, TurnId turn, Consumer<Changes<ReturnFact>> found) {
-    var changes = new Changes<ReturnFact>(FactFamily.of(ReturnFact.class));
+    var changes = new Changes<ReturnFact>(RecordFamily.facts(ReturnFact.class));
     found.accept(changes);
     Harnesses.transactions()
         .executeWithoutResult(
@@ -407,7 +412,7 @@ class ShownContextTest {
   @Nested
   class Tools_offered {
 
-    private final HarnessConfig<String, ReturnFact> none = offering((tool, context) -> false);
+    private final BuilderSteps.Chosen<String, ReturnFact> none = offering((tool, context) -> false);
 
     private List<String> stoodIn(InferenceContext context) {
       return context.tools().stream()
@@ -488,7 +493,7 @@ class ShownContextTest {
       var turn = turnBegins();
       var known = new ArrayList<Object>();
       var payHidden =
-          new HarnessConfig<String, Void>()
+          new BuilderSteps.Chosen<String, Void>()
               .tools(
                   Harnesses.echo("pay"),
                   Approver.allow(),
@@ -507,7 +512,7 @@ class ShownContextTest {
       var turn = turnBegins();
       round(turn, "gone");
 
-      var request = shown(showingWithoutKnowledge(new HarnessConfig<>()), turn);
+      var request = shown(showingWithoutKnowledge(new BuilderSteps.Chosen<>()), turn);
 
       assertThat(offered(request)).containsExactly("look", "pay", "gone");
       assertThat(request.state()).isEmpty();

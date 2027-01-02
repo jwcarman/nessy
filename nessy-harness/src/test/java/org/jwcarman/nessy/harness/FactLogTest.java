@@ -25,8 +25,8 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.nessy.api.Seq;
-import org.jwcarman.nessy.harness.FactFamily.UnreadableFact;
 import org.jwcarman.nessy.harness.FactLog.Row;
+import org.jwcarman.nessy.harness.RecordFamily.UnreadableRecord;
 import org.jwcarman.nessy.harness.ReturnFact.CustomerVerified;
 import org.jwcarman.nessy.harness.ReturnFact.OrderConfirmed;
 import org.jwcarman.nessy.harness.ReturnFact.ReasonGiven;
@@ -55,7 +55,7 @@ class FactLogTest {
 
   /** A row whose body no longer says what it did. */
   private static Row<ReturnFact> unreadable(Optional<Seq> cleared) {
-    var family = FactFamily.of(ReturnFact.class);
+    var family = RecordFamily.facts(ReturnFact.class);
     return new Row<>(
         () -> family.read("NoSuchFact", new byte[0]), Seq.of(2), Optional.empty(), cleared);
   }
@@ -220,7 +220,7 @@ class FactLogTest {
 
     @Test
     void is_not_read_to_say_what_was_refuted_in_turns_that_are_gone() {
-      var family = FactFamily.of(ReturnFact.class);
+      var family = RecordFamily.facts(ReturnFact.class);
       var log =
           log(
               new Row<>(
@@ -236,7 +236,7 @@ class FactLogTest {
     void is_an_error_while_it_is_known() {
       var log = log(unreadable(Optional.empty()));
 
-      assertThatThrownBy(log::knownNow).isInstanceOf(UnreadableFact.class);
+      assertThatThrownBy(log::knownNow).isInstanceOf(UnreadableRecord.class);
     }
   }
 
