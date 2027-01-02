@@ -324,7 +324,7 @@ needs these:
 |---|---|
 | sends a message | `chat.tell(id, message)` |
 | watches | `streams.resume(CHAT, id, lastEventId)` |
-| reads what was said | `factory.turns(CHAT, id)`, every turn, the one under way included |
+| reads what was said | `factory.turns(CHAT, id)`, every turn by its id, oldest first, the one under way included |
 | reads what the agent is doing, and what waits for a person | `factory.work().status(CHAT, id)` |
 | answers an approval | `factory.replies().approve(request.agentType(), request.agentId(), key, result)` |
 
@@ -448,7 +448,7 @@ James has said yes to all of these.
    builder and on `HarnessConfig`.
 10. `tool(Tool, ..)`, `tool(Subagent, ..)`, `toolSource(..)` and `toolMethods(..)`, each with and without
    settings. `ToolContexts` goes from the public API.
-11. `HarnessFactory.turns(AgentType, AgentId)` and `HarnessFactory.work()`.
+11. `SequencedMap<TurnId, Turn> HarnessFactory.turns(AgentType, AgentId)` and `HarnessFactory.work()`.
 
 ## What this does to the starter
 

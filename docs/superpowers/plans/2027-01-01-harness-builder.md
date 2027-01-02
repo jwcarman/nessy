@@ -498,7 +498,7 @@ An approval is listed from the moment its row is marked as put off (see Task 10'
 
 **Files:** modify `HarnessFactory.java`; create the implementation of `AgentWork` in `nessy-harness`, package-private.
 
-**Interfaces:** `List<Turn> HarnessFactory.turns(AgentType, AgentId)`, oldest first, the one under way included with no result yet, and empty for an agent nobody told. `AgentWork HarnessFactory.work()`. An unknown type is refused, as `knowledge(..)` refuses it.
+**Interfaces:** `SequencedMap<TurnId, Turn> HarnessFactory.turns(AgentType, AgentId)`, oldest first, the one under way included with no result yet, and empty for an agent nobody told. `AgentWork HarnessFactory.work()`. An unknown type is refused, as `knowledge(..)` refuses it.
 
 - [ ] **Step 1: Write the failing tests:**
 
